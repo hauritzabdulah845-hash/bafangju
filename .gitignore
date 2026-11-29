@@ -23,3 +23,6 @@ __pycache__/
 .tmp-*
 *.tar.gz
 *.tgz
+
+# 微信开发者工具在项目根目录误生成的配置（真正的小程序配置在两个子目录，已入库）
+/project.config.json
