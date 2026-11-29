@@ -198,7 +198,11 @@ function renderPendingProducts(list) {
   tb.innerHTML = list.map((p) =>
     `<tr><td class="muted">${escHtml(String(p.submittedAt || '').slice(0, 16).replace('T', ' '))}</td>
       <td>${escHtml(p.merchantName || '-')}</td>
-      <td><div class="prod-cell">${thumbHtml(p.imageUrl, p.name)}<div class="p-name">${escHtml(p.name)}</div></div></td>
+      <td><div class="prod-cell">${thumbHtml(p.imageUrl, p.name)}<div class="p-name">${escHtml(p.name)}</div></div>
+        <div>${p.imageUrl && /^\/(?:uploads|img)\/[\w\-./]+$/.test(p.imageUrl) && !p.imageUrl.includes('..') ? `<a href="${escHtml(p.imageUrl)}" target="_blank" rel="noopener">查看主图</a>` : ''}</div>
+        <div style="white-space:pre-wrap">商品说明：${escHtml(p.description || '未填写（历史商品）')}</div>
+        <div style="white-space:pre-wrap">履约说明：${escHtml(p.fulfillmentNote || '未填写')}</div>
+        <div>${(p.detailImages || []).filter((url) => /^\/(?:uploads|img)\/[\w\-./]+$/.test(url) && !url.includes('..')).map((url, i) => `<a href="${escHtml(url)}" target="_blank" rel="noopener">查看详情图${i + 1}</a> `).join('')}</div></td>
       <td>${escHtml(p.categoryName || '-')}（n=${p.n ?? '-'}）</td>
       <td class="money">${yuan(p.priceFen)}</td><td class="money">${yuan(p.costFen)}</td>
       <td>${p.deliveryType === 'store' ? '<span class="tag blue">到店</span>' : '<span class="tag orange">快递</span>'}</td>

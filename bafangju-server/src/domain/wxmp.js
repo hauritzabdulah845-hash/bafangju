@@ -86,6 +86,23 @@ async function getAccessToken(cfg, fetchImpl = globalThis.fetch) {
   return tokenCache.token;
 }
 
+/** 微信手机号凭一次性 code 换取；不允许从客户端直接提交手机号。 */
+async function exchangePhoneCode(cfg, code, fetchImpl = globalThis.fetch) {
+  if (!cfg.appid || !cfg.secret) throw new Error('微信手机号服务未配置');
+  if (typeof code !== 'string' || !code.trim() || code.length > 256) throw new Error('手机号授权凭证无效');
+  const token = await getAccessToken(cfg, fetchImpl);
+  const res = await fetchImpl('https://api.weixin.qq.com/wxa/business/getuserphonenumber?access_token=' + encodeURIComponent(token), {
+    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ code: code.trim() }),
+  });
+  if (!res.ok) throw new Error('微信手机号服务暂不可用');
+  const data = await res.json();
+  const info = data && data.phone_info;
+  if (data.errcode !== 0 || !info || !/^\d{4,20}$/.test(String(info.purePhoneNumber || '')) || !/^\d{1,4}$/.test(String(info.countryCode || ''))) {
+    throw new Error('手机号授权失败或已过期，请重新授权');
+  }
+  return { phone: String(info.purePhoneNumber), countryCode: String(info.countryCode) };
+}
+
 /**
  * 生成用户专属小程序码（getwxacodeunlimit，无数量限制）。
  * scene = userId（≤32 字符），page = pages/index/index，进入后 index 读取 inviter 绑定直推关系。
@@ -138,4 +155,4 @@ async function getQrcode(db, { userId, appid, secret, fetchImpl = globalThis.fet
   return { devMode: false, url: `/qrcodes/${scene}.png`, base64: buf.toString('base64'), scene, cached: false };
 }
 
-module.exports = { KEY, QR_DIR, getConfig, mask, saveConfig, getQrcode, clearQrCache, getAccessToken };
+module.exports = { KEY, QR_DIR, getConfig, mask, saveConfig, getQrcode, clearQrCache, getAccessToken, exchangePhoneCode };

@@ -18,8 +18,7 @@
     <view class="row p-tags">
       <text class="tag tag-gray">已购 {{p.soldCount || 0}} 件</text>
       <block wx:if="{{p.deliveryType !== 'store'}}">
-        <text class="tag tag-gray">全场包邮</text>
-        <text class="tag tag-gray">7天无理由</text>
+        <text class="tag tag-gray">快递配送</text>
       </block>
       <block wx:else>
         <text class="tag tag-gray">到店使用</text>
@@ -59,25 +58,15 @@
     </view>
   </view>
 
-  <!-- 履约说明 -->
+  <view class="card" wx:if="{{p.description || p.fulfillmentNote || p.detailImageUrls.length}}">
+    <view class="t1">商品详情</view>
+    <view class="product-description" wx:if="{{p.description}}">{{p.description}}</view>
+    <view class="product-description" wx:if="{{p.fulfillmentNote}}">履约说明：{{p.fulfillmentNote}}</view>
+    <image class="detail-image" wx:for="{{p.detailImageUrls}}" wx:key="*this" src="{{item}}" mode="widthFix" />
+  </view>
   <view class="card seller-card">
-    <view class="row">
-      <view class="seller-avatar">八</view>
-      <view class="seller-info">
-        <view class="t2 t-bold">八方聚联盟商家</view>
-        <view class="t-weak">平台统一发货 · 售后由平台协调</view>
-      </view>
-    </view>
-    <view class="divider"></view>
-    <view class="row service-row">
-      <text class="t3" wx:if="{{p.deliveryType !== 'store'}}">7天无理由</text>
-      <text class="t3" wx:else>到店使用</text>
-      <text class="t3">极速退款</text>
-      <text class="t3">正品保障</text>
-      <view class="row service-link" bindtap="goRules">
-        <text class="t-weak t-accent">优惠规则</text><text class="t-accent">›</text>
-      </view>
-    </view>
+    <view class="t2 t-bold">{{p.deliveryType === 'store' ? '到店使用' : '快递配送'}}</view>
+    <view class="t-weak">具体配送、使用与售后条件请以商品说明及平台规则为准。</view>
   </view>
 
   <!-- 收货信息：快递到家需选地址；到店商品提示核销 -->

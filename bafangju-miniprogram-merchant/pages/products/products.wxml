@@ -17,7 +17,16 @@
     <image class="preview" src="{{imageFull}}" mode="aspectFill" />
     <view class="img-del" bindtap="clearImage">换一张</view>
   </view>
-  <view class="btn ghost" wx:else bindtap="chooseImage">{{uploading ? '上传中…' : '＋ 添加商品图片（选填）'}}</view>
+  <view class="btn ghost" wx:else bindtap="chooseImage">{{uploading ? '上传中…' : '＋ 上传商品主图（必填）'}}</view>
+  <textarea class="ipt product-text" placeholder="商品文字说明（必填，最多2000字）：规格、特点及购买须知" maxlength="2000" value="{{description}}" data-k="description" bindinput="onInput" />
+  <textarea class="ipt product-text" placeholder="履约说明（选填）：配送范围、发货时间或到店使用条件" maxlength="500" value="{{fulfillmentNote}}" data-k="fulfillmentNote" bindinput="onInput" />
+  <view class="t-weak">商品详情图（选填，最多9张；点击图片预览）</view>
+  <view class="img-row" wx:for="{{detailImages}}" wx:key="index">
+    <image class="preview" src="{{item.full}}" mode="aspectFill" bindtap="previewImage" data-url="{{item.full}}" />
+    <view class="img-del" wx:if="{{index > 0}}" bindtap="moveDetail" data-index="{{index}}">前移</view>
+    <view class="img-del" bindtap="removeDetail" data-index="{{index}}">删除</view>
+  </view>
+  <view class="btn ghost" wx:if="{{detailImages.length < 9}}" bindtap="chooseImage" data-detail="1">{{uploading ? '上传中…' : '＋ 添加详情图'}}</view>
   <view class="btn" bindtap="submit">{{submitting ? '提交中…' : (editingId ? '保存并重新提交审核' : '提交审核')}}</view>
   <view class="btn plain" wx:if="{{editingId}}" bindtap="cancelEdit">取消修改</view>
 </view>

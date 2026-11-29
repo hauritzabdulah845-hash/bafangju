@@ -1,6 +1,14 @@
 <!-- 我的 · 拼多多配色（规范板推断：渐变头 + 订单宫格 + 功能菜单 + 合规声明）
      数据：/api/orders/list（订单宫格角标为真实状态计数） -->
-<view class="profile">
+<view class="phone-gate card" wx:if="{{phoneStatus !== 'authorized'}}">
+  <view class="t1">微信手机号授权</view>
+  <view class="phone-copy">使用“我的”页面功能前，请授权微信绑定的手机号，用于账号联系与服务。手机号授权不等同于姓名或身份证实名认证。</view>
+  <view class="phone-copy">授权后手机号由平台保存；你可先阅读<text class="phone-link" bindtap="goAgreement" data-type="privacy">隐私政策</text>和<text class="phone-link" bindtap="goAgreement" data-type="terms">用户协议</text>。拒绝授权时可继续使用其他页面。</view>
+  <view wx:if="{{phoneStatus === 'loading'}}" class="phone-copy">正在检查授权状态…</view>
+  <button wx:elif="{{phoneStatus === 'error'}}" class="phone-button" bindtap="checkPhoneStatus">检查失败，点击重试</button>
+  <button wx:else class="phone-button" open-type="getPhoneNumber" bindgetphonenumber="onPhoneNumber" disabled="{{phoneBusy}}">{{phoneBusy ? '正在授权…' : '授权微信手机号'}}</button>
+</view>
+<view class="profile" wx:if="{{phoneStatus === 'authorized'}}">
 
   <!-- 渐变带：只承载头像图标，文字移到下方上浮白卡 -->
   <view class="grad-header" style="padding:40rpx 32rpx 96rpx;border-radius:0 0 32rpx 32rpx">
@@ -17,6 +25,7 @@
       <view catchtap="goCoupons" style="display:flex;align-items:center;margin-left:20rpx">
         <view style="text-align:left">
           <view style="font-size: 30rpx;font-weight:600;color:#3F3E3E">{{nickname}}</view>
+          <view class="t-weak" wx:if="{{maskedPhone}}">已授权手机号 {{maskedPhone}}</view>
           <view style="margin-top:6rpx;display:flex;align-items:center" catchtap="copyId">
             <text style="font-size:22rpx;color:#666666">ID: {{userId || '登录中…'}}</text>
             <text style="font-size:20rpx;color:#8F1F26;margin-left:10rpx">复制</text>

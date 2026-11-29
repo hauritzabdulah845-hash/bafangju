@@ -109,6 +109,7 @@ GET /api/user/promotion/profile
 GET /api/user/promotion/qrcode
 GET /api/user/promotion/team
 GET /api/user/profile
+GET /api/user/phone-status
 GET /api/user/rebuy
 GET /api/user/withdraw/status
 POST /api/admin/adslots/create
@@ -221,6 +222,7 @@ POST /api/user/bind-referral
 POST /api/user/login
 POST /api/user/logout
 POST /api/user/profile
+POST /api/user/phone-authorize
 POST /api/user/realname
 POST /api/user/reward-withdraw
 POST /api/user/rules/confirm

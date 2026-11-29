@@ -17,7 +17,7 @@ function setup() {
   return db;
 }
 
-const VALID = { categoryId: 'c1', name: '农家大米 5kg', priceFen: 5000, costFen: 3000, deliveryType: 'express' };
+const VALID = { categoryId: 'c1', name: '农家大米 5kg', priceFen: 5000, costFen: 3000, deliveryType: 'express', imageUrl: '/uploads/main.jpg', description: '优质大米' };
 
 test('商家提交商品：默认待审核，税费/运营成本按平台默认值计', () => {
   const db = setup();
@@ -115,4 +115,41 @@ test('平台待审队列：含商家名与类目阶梯参数，先提交先审',
   assert.strictEqual(pending[0].categoryName, '粮油食品');
   assert.strictEqual(pending[0].r, 0.2);
   assert.ok(pending[0].n >= 1);
+});
+
+test('图文必填、详情图白名单及数量校验；失败不创建商品', () => {
+  const db = setup();
+  for (const patch of [
+    { imageUrl: '' }, { description: '   ' }, { description: 'x'.repeat(2001) },
+    { detailImages: Array(10).fill('/uploads/a.jpg') },
+    { detailImages: ['https://example.com/a.jpg'] }, { detailImages: ['/uploads/../secret'] },
+    { detailImages: 'not-array' }, { fulfillmentNote: 'x'.repeat(501) },
+  ]) {
+    assert.throws(() => catalog.submitProductByMerchant(db, { merchantId: 'm1', ...VALID, ...patch }));
+    assert.strictEqual(db.products.all().length, 0);
+  }
+  const p = catalog.submitProductByMerchant(db, { merchantId: 'm1', ...VALID, detailImages: ['/uploads/1.jpg', '/uploads/2.jpg'], fulfillmentNote: '三日内发货' });
+  assert.deepStrictEqual(p.detailImages, ['/uploads/1.jpg', '/uploads/2.jpg']);
+  assert.strictEqual(catalog.listPendingProducts(db)[0].fulfillmentNote, '三日内发货');
+});
+
+test('旧商品可读取但修改须补齐内容，失败不改变价格或上架状态', () => {
+  const db = setup();
+  const old = db.products.insert({ id: 'old', merchantId: 'm1', categoryId: 'c1', name: '旧商品', priceFen: 5000, costFen: 3000, status: 'on_sale' });
+  assert.strictEqual(catalog.listMerchantProducts(db, 'm1')[0].id, old.id);
+  assert.throws(() => catalog.merchantUpdateProduct(db, { merchantId: 'm1', productId: old.id, priceFen: 4000 }), /主图/);
+  assert.strictEqual(old.priceFen, 5000);
+  assert.strictEqual(old.status, 'on_sale');
+  catalog.merchantUpdateProduct(db, { merchantId: 'm1', productId: old.id, imageUrl: '/uploads/main.jpg', description: '商品说明' });
+  assert.strictEqual(old.status, 'pending_review');
+  assert.strictEqual(old.description, '商品说明');
+});
+
+test('修改校验全部完成后才保存，避免价格和成本不一致', () => {
+  const db = setup();
+  const p = catalog.submitProductByMerchant(db, { merchantId: 'm1', ...VALID });
+  assert.throws(() => catalog.merchantUpdateProduct(db, { merchantId: 'm1', productId: p.id, priceFen: 1000 }), /成本/);
+  assert.strictEqual(p.priceFen, 5000);
+  assert.throws(() => catalog.merchantUpdateProduct(db, { merchantId: 'm1', productId: p.id, description: '' }), /文字说明/);
+  assert.strictEqual(p.description, '优质大米');
 });

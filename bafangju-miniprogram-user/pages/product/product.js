@@ -46,7 +46,7 @@ Page({
   load() {
     const userId = app.globalData.userId;
     api.get(`/api/products/${this.productId}?userId=${userId}`).then((raw) => {
-      const p = { ...raw, nextPayYuan: api.fen2yuan(raw.nextPayFen), priceYuan: api.fen2yuan(raw.priceFen), img: raw.imageUrl ? api.BASE_URL + raw.imageUrl : '' };
+      const p = { ...raw, nextPayYuan: api.fen2yuan(raw.nextPayFen), priceYuan: api.fen2yuan(raw.priceFen), img: raw.imageUrl ? api.BASE_URL + raw.imageUrl : '', detailImageUrls: (raw.detailImages || []).map((url) => api.BASE_URL + url) };
       const cur = p.myStep;
       const steps = (p.ladderExampleFen || []).map((fen, i) => {
         const step = i + 1;

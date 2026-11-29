@@ -154,6 +154,7 @@ const AUDIT_META = {
   // 用户行为
   login: ['info', '用户登录', 'user'],
   'user.logout': ['info', '用户登出', 'user'],
+  'user.phone_authorized': ['info', '微信手机号授权', 'user'],
   'user.profile_update': ['info', '修改个人资料', 'user'],
   'address.save': ['info', '保存收货地址', 'user'],
   'address.delete': ['info', '删除收货地址', 'user'],

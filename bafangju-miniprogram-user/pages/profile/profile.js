@@ -42,6 +42,7 @@ function parseMenu(raw) {
 
 Page({
   data: {
+    phoneStatus: 'loading', maskedPhone: '', phoneBusy: false,
     downgrade: false,
     userId: '',
     nickname: '',
@@ -55,19 +56,29 @@ Page({
     filing: { icp: null, police: null }, // 备案信息（公安联网备案 / ICP），未配置则隐藏
   },
   onShow() {
-    if (typeof this.getTabBar === 'function' && this.getTabBar()) this.getTabBar().setData({ selected: 3 });
-    this.setData({
-      downgrade: app.globalData.downgrade,
-      userId: app.globalData.userId,
-      nickname: app.globalData.nickname || '未登录',
-      avatarUrl: app.globalData.avatarUrl || wx.getStorageSync('avatarUrl') || '',
-      isMerchant: !!(wx.getStorageSync('merchantId') && wx.getStorageSync('merchant_token')),
-    });
-    this.loadCounts();
-    this.loadUnread();
-    this.loadLevel();
-    this.loadFiling();
-    content.ready().then(() => this.applyContent());
+    if (typeof this.getTabBar === 'function' && this.getTabBar()) this.getTabBar().syncSelected();
+    this.checkPhoneStatus();
+  },
+  checkPhoneStatus() {
+    this.setData({ phoneStatus: 'loading', maskedPhone: '' });
+    api.get('/api/user/phone-status').then((result) => {
+      if (!result.authorized) { this.setData({ phoneStatus: 'required' }); return; }
+      this.setData({ phoneStatus: 'authorized', maskedPhone: result.maskedPhone || '',
+        downgrade: app.globalData.downgrade, userId: app.globalData.userId,
+        nickname: app.globalData.nickname || '用户', avatarUrl: app.globalData.avatarUrl || wx.getStorageSync('avatarUrl') || '',
+        isMerchant: !!(wx.getStorageSync('merchantId') && wx.getStorageSync('merchant_token')) });
+      this.loadCounts(); this.loadUnread(); this.loadLevel(); this.loadFiling();
+      content.ready().then(() => this.applyContent());
+    }).catch(() => this.setData({ phoneStatus: 'error' }));
+  },
+  onPhoneNumber(e) {
+    if (this.data.phoneBusy) return;
+    const code = e.detail && e.detail.code;
+    if (!code) { wx.showToast({ title: '未授权手机号，可稍后重试', icon: 'none' }); return; }
+    this.setData({ phoneBusy: true });
+    api.post('/api/user/phone-authorize', { code }).then(() => this.checkPhoneStatus())
+      .catch((err) => wx.showToast({ title: err.message || '授权失败，请重试', icon: 'none' }))
+      .then(() => this.setData({ phoneBusy: false }));
   },
   // 备案信息：号未下来时接口返回 null，界面整块隐藏
   loadFiling() {

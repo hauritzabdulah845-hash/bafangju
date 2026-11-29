@@ -90,7 +90,7 @@ async function doRedeem() {
 }
 
 // ==================== 商品 ====================
-let P = { cats: [], list: [], editingId: '', imageUrl: '' };
+let P = { cats: [], list: [], editingId: '', imageUrl: '', detailImages: [], uploading: false };
 
 async function loadProducts() {
   const el = document.getElementById('pane-products');
@@ -126,7 +126,7 @@ function renderProducts() {
         <div class="col-flex">
           <div class="row-between"><span class="li-title">${escHtml(p.name)}</span>${productStatusHtml(p)}</div>
           <div class="li-sub">售价 ${yuan(p.priceFen)} · 成本 ${yuan(p.costFen)} · ${p.deliveryType === 'store' ? '到店自提/核销' : '快递到家'}</div>
-          ${p.status === 'rejected' && p.reviewReason ? `<div class="li-sub" style="color:#C5221F">驳回原因：${escHtml(p.reviewReason)}</div>` : ''}
+          ${p.status === 'rejected' && p.reviewNote ? `<div class="li-sub" style="color:#C5221F">驳回原因：${escHtml(p.reviewNote)}</div>` : ''}
           <div class="li-actions"><button class="btn-outline btn-sm" onclick="editProduct('${escHtml(p.id)}')">修改重提</button></div>
         </div>
       </div>
@@ -149,11 +149,18 @@ function renderProducts() {
         <option value="express" ${editing && editing.deliveryType !== 'store' ? 'selected' : ''}>快递到家</option>
         <option value="store" ${editing && editing.deliveryType === 'store' ? 'selected' : ''}>到店自提/核销</option>
       </select>
-      <div class="form-label">商品图</div>
+      <div class="form-label">商品主图（必填）</div>
       <div class="img-picker">
         <div id="pdImgBox">${P.imageUrl ? `<img class="img-preview" src="${escHtml(P.imageUrl)}" alt="" onerror="imgFallback(this,'🖼️','thumb-ph')">` : ''}</div>
         <div class="img-btn" id="pdImgBtn" onclick="pickProductImage()">＋</div>
       </div>
+      <div class="form-label">商品文字说明（必填，最多2000字）</div>
+      <textarea id="pdDescription" class="inp" maxlength="2000" placeholder="规格、特点及购买须知">${editing ? escHtml(editing.description || '') : ''}</textarea>
+      <div class="form-label">履约说明（选填）</div>
+      <textarea id="pdFulfillment" class="inp" maxlength="500" placeholder="配送范围、发货时间或到店使用条件">${editing ? escHtml(editing.fulfillmentNote || '') : ''}</textarea>
+      <div class="form-label">详情图（选填，最多9张）</div>
+      <div id="pdDetails"></div>
+      <button class="btn-outline btn-sm" type="button" onclick="pickProductDetail()">添加详情图</button>
       <div style="display:flex;gap:10px;margin-top:16px">
         <button id="pdSubmit" class="btn-primary" style="flex:1" onclick="submitProduct()">${editing ? '保存并重新提交审核' : '提交审核'}</button>
         ${editing ? '<button class="btn-gray" onclick="cancelEditProduct()">取消</button>' : ''}
@@ -162,12 +169,16 @@ function renderProducts() {
     </div>
     <b style="display:block;margin:6px 2px 10px">我的商品（${P.list.length}）</b>
     ${listHtml}`;
+  renderProductDetails();
 }
 
 function pickProductImage() {
+  if (P.uploading) return;
+  P.uploading = true;
   const btn = document.getElementById('pdImgBtn');
   btn.textContent = '…';
   pickImage((err, url) => {
+    P.uploading = false;
     btn.textContent = '＋';
     if (err) { toast(err.message, 'err'); return; }
     P.imageUrl = url;
@@ -175,26 +186,51 @@ function pickProductImage() {
   });
 }
 
+function renderProductDetails() {
+  const el = document.getElementById('pdDetails');
+  if (!el) return;
+  el.innerHTML = P.detailImages.map((url, i) => `<div style="display:flex;align-items:center;gap:8px;margin:8px 0"><a href="${escHtml(url)}" target="_blank" rel="noopener"><img class="img-preview" src="${escHtml(url)}" alt="详情图 ${i + 1}" onerror="imgFallback(this,'图片','thumb-ph')"></a>${i ? `<button type="button" class="btn-outline btn-sm" onclick="moveProductDetail(${i})">前移</button>` : ''}<button type="button" class="btn-outline btn-sm" onclick="removeProductDetail(${i})">删除</button></div>`).join('');
+}
+function pickProductDetail() {
+  if (P.uploading) return;
+  if (P.detailImages.length >= 9) { toast('详情图最多9张', 'err'); return; }
+  P.uploading = true;
+  pickImage((err, url) => {
+    P.uploading = false;
+    if (err) { toast(err.message, 'err'); return; }
+    P.detailImages.push(url); renderProductDetails();
+  });
+}
+function removeProductDetail(i) { P.detailImages.splice(i, 1); renderProductDetails(); }
+function moveProductDetail(i) { if (i > 0) { [P.detailImages[i - 1], P.detailImages[i]] = [P.detailImages[i], P.detailImages[i - 1]]; renderProductDetails(); } }
+
 function editProduct(id) {
+  if (P.uploading) { toast('请等待图片上传完成', 'err'); return; }
   const p = P.list.find((x) => x.id === id);
   if (!p) return;
   P.editingId = id;
-  P.imageUrl = p.imageUrl || '';
+  P.imageUrl = p.imageUrl || ''; P.detailImages = (p.detailImages || []).slice();
   renderProducts();
   document.getElementById('pageBody').scrollTop = 0;
 }
 
 function cancelEditProduct() {
-  P.editingId = ''; P.imageUrl = '';
+  if (P.uploading) { toast('请等待图片上传完成', 'err'); return; }
+  P.editingId = ''; P.imageUrl = ''; P.detailImages = [];
   renderProducts();
 }
 
 async function submitProduct() {
+  if (P.uploading) { toast('请等待图片上传完成', 'err'); return; }
   const name = document.getElementById('pdName').value.trim();
+  const description = document.getElementById('pdDescription').value.trim();
+  const fulfillmentNote = document.getElementById('pdFulfillment').value.trim();
   const priceYuan = Number(document.getElementById('pdPrice').value);
   const costYuan = Number(document.getElementById('pdCost').value);
   if (!P.cats.length) { toast('平台还没有可选类目，请联系平台客服', 'err'); return; }
   if (!name) { toast('请填写商品名称', 'err'); return; }
+  if (!P.imageUrl) { toast('请上传商品主图', 'err'); return; }
+  if (!description) { toast('请填写商品文字说明', 'err'); return; }
   if (!(priceYuan > 0)) { toast('请填写正确的售价', 'err'); return; }
   if (!(costYuan >= 0) || costYuan >= priceYuan) { toast('成本价需低于售价', 'err'); return; }
   const body = {
@@ -203,7 +239,7 @@ async function submitProduct() {
     priceFen: Math.round(priceYuan * 100),
     costFen: Math.round(costYuan * 100),
     deliveryType: document.getElementById('pdDelivery').value,
-    imageUrl: P.imageUrl,
+    imageUrl: P.imageUrl, description, fulfillmentNote, detailImages: P.detailImages.slice(),
   };
   const btn = document.getElementById('pdSubmit');
   btn.disabled = true;
@@ -211,7 +247,7 @@ async function submitProduct() {
     if (P.editingId) await apiPost('/api/merchant/products/update', { ...body, productId: P.editingId });
     else await apiPost('/api/merchant/products/create', body);
     toast('已提交，等平台审核');
-    P.editingId = ''; P.imageUrl = '';
+    P.editingId = ''; P.imageUrl = ''; P.detailImages = [];
     loadProducts();
   } catch (e) {
     toast(e.message, 'err');

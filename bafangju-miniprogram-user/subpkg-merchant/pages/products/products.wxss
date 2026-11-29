@@ -19,3 +19,5 @@
 .btn.ghost { background: #FAFAFA; color: #666666; margin-bottom: 14rpx; }
 .btn.plain { background: transparent; color: #666666; }
 .btn.sm { width: auto; padding: 8rpx 36rpx; font-size: 26rpx; margin: 0; }
+
+.product-text { box-sizing: border-box; width: 100%; height: 160rpx; }

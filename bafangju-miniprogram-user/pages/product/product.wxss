@@ -64,3 +64,6 @@
 }
 .ab-primary.disabled { background: #F5CFCB; box-shadow: none; }
 .ab-gold { background: linear-gradient(90deg, #FFC940, #B7791F); color: #5C3D00; font-weight: 600; }
+
+.product-description { white-space: pre-wrap; line-height: 1.7; margin-top: 20rpx; overflow-wrap: anywhere; }
+.detail-image { width: 100%; display: block; margin-top: 16rpx; }

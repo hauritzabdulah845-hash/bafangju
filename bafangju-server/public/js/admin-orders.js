@@ -75,8 +75,9 @@ function renderOrders(list) {
     if (anomaly) btns.push(`<button class="sm" data-act="retryRefund" data-id="${escHtml(o.id)}">重试</button>`);
     if (o.afterSaleStatus === 'applying' && !refunding && !anomaly) btns.push(`<button class="sm" data-act="handleAfterSale" data-id="${escHtml(o.id)}" data-p1="true">受理</button>`, `<button class="sm ghost" data-act="handleAfterSale" data-id="${escHtml(o.id)}" data-p1="false">驳回</button>`);
     const statusCell = `<span class="tag ${sc}">${st}</span>${at ? `<div><span class="tag ${ac}" style="margin-top:3px">${at}</span></div>` : ''}`;
-    const anomalyLine = anomaly
-      ? `<div class="muted" style="color:var(--danger)">异常：${escHtml(anomaly.reason || '')} · 已重试 ${anomaly.attempts || 0} 次</div>` : '';
+    const anomalyLine = (anomaly
+      ? `<div class="muted" style="color:var(--danger)">异常：${escHtml(anomaly.reason || '')} · 已重试 ${anomaly.attempts || 0} 次</div>` : '')
+      + (o.latePayment ? `<div class="muted" style="color:var(--danger)">取消后支付，待人工核对退款；微信交易号：${escHtml(o.latePayment.transactionId || '未提供')}</div>` : '');
     return `<tr>
       <td><div class="prod-cell">${thumbHtml(o.imageUrl, o.name)}<div><div class="p-name">${escHtml(o.name || o.productId)}</div><div class="muted">ID ${escHtml(o.id || '')} · ${escHtml(o.userId || '')}</div></div></div></td>
       <td><span class="tag ${pc}">${pt}</span></td>
