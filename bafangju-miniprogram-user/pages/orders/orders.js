@@ -75,12 +75,12 @@ Page({
           timeText: fmtTime(o.createdAt),
           paying: false,
           statusText: o.deliveryType === 'store' && o.status === 'paid' ? '待到店使用' : (STATUS_TEXT[o.status] || o.status),
-          canConfirm: o.status === 'shipped',
+          canConfirm: o.status === 'shipped' && o.afterSaleStatus !== 'applying' && !o.refundPending && o.refundStatus !== 'PROCESSING',
           showCode: o.deliveryType === 'store' && o.status === 'paid' && !!o.verifyCode,
           verifyCode: o.verifyCode || '',
           expressText: o.expressNo ? (o.expressCompany || '快递') + ' ' + o.expressNo : '',
           afterSaleText: AFTER_SALE_TEXT[o.afterSaleStatus] || '',
-          canAfterSale: o.payType !== 'FREE' && ['paid', 'shipped', 'done'].includes(o.status) && !o.afterSaleStatus
+          canAfterSale: o.payType !== 'FREE' && ['paid', 'shipped', 'done'].includes(o.status) && (!o.afterSaleStatus || o.afterSaleStatus === 'rejected') && !o.refundPending && o.refundStatus !== 'PROCESSING'
             && (o.status !== 'done' || o.afterSaleOpen !== false),
         }));
         this.setData({ orders, loading: false });
@@ -98,14 +98,14 @@ Page({
     api.payOrder(id)
       .then(() => api.waitPaid(id))
       .then((o) => {
-        const paid = !!(o && o.status && o.status !== 'pending_pay');
+        const paid = !!(o && ['paid', 'shipped', 'done'].includes(o.status));
         if (paid) {
           // 支付结果页：本单实付/步位 + 下一单实付 + 周期进度（V3.3 §5.1）
           wx.navigateTo({ url: '/pages/pay-result/pay-result?orderId=' + id });
           this.load();
           return;
         }
-        wx.showToast({ title: '支付确认中，请稍后刷新', icon: 'none' });
+        wx.showToast({ title: o && o.status === 'cancelled' ? '订单已取消，请联系客服核对支付' : '支付确认中，请稍后刷新', icon: 'none' });
         this.load();
       })
       .catch((err) => {

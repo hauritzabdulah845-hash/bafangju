@@ -146,6 +146,7 @@ function settleDue(db, { now = Date.now(), afterHours = 168 } = {}) {
       const order = db.orders.get(ref);
       if (!order) continue;
       if (order.status === 'refunded' || order.status === 'cancelled') continue;
+      if (order.refundPending || order.refundStatus === 'PROCESSING') continue;
       if (order.afterSaleStatus === 'applying') continue; // 售后处理中不解冻，避免退款后追不回
       // 售后期起点：收货 > 到店核销 > 发货 > 支付（V3.5 履约口径）
       start = order.receivedAt || order.storeVerifiedAt || order.shippedAt || order.paidAt;

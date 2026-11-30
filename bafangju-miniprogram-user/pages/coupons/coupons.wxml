@@ -18,7 +18,8 @@
         <view class="coupon-foot">有效期 {{item.validDays}} 天 · 剩余 {{item.remain === null ? '不限' : item.remain}} 张</view>
       </view>
     </view>
-    <view class="empty" wx:if="{{!available.length && !loading}}">暂无可领取的券</view>
+    <view class="empty" wx:if="{{availableError && !loading}}" bindtap="load">可领取券加载失败，点击重试</view>
+    <view class="empty" wx:elif="{{!available.length && !loading}}">暂无可领取的券</view>
   </view>
 
   <view class="wrap" wx:else>
@@ -29,17 +30,19 @@
           <view class="t2 t-bold">{{item.coupon.title}}</view>
           <text class="tag {{item.status === 'unused' ? 'tag-green' : 'tag-gray'}}">{{item.statusText}}</text>
         </view>
-        <view class="t-weak">{{item.merchantName}}<text wx:if="{{item.timesText}}" class="times-left"> · {{item.timesText}}</text></view>
-        <view wx:if="{{item.status === 'unused' || item.status === 'using'}}" class="code" bindtap="copyCode" data-code="{{item.code}}">
+        <view class="t-weak">{{item.merchantName}} · {{item.minText}}<text wx:if="{{item.timesText}}" class="times-left"> · {{item.timesText}}</text></view>
+        <view class="t-weak" wx:if="{{item.merchantUnavailable && (item.status === 'unused' || item.status === 'using')}}">商家暂不可用，券仍保留，请联系平台客服处理</view>
+        <view wx:if="{{!item.merchantUnavailable && (item.status === 'unused' || item.status === 'using')}}" class="code" bindtap="copyCode" data-code="{{item.code}}">
           消费码 <text class="code-num">{{item.code}}</text> · 到店出示，点击复制
         </view>
-        <view class="store-row" wx:if="{{(item.status === 'unused' || item.status === 'using') && item.merchantAddress}}">
+        <view class="store-row" wx:if="{{!item.merchantUnavailable && (item.status === 'unused' || item.status === 'using') && item.merchantAddress}}">
           <text class="store-addr">{{item.merchantAddress}}</text>
           <text class="store-nav" bindtap="goStore" data-lat="{{item.merchantLat}}" data-lng="{{item.merchantLng}}" data-name="{{item.merchantName}}" data-address="{{item.merchantAddress}}">导航 ›</text>
         </view>
         <view class="coupon-foot" wx:if="{{item.expireText}}">有效期至 {{item.expireText}}</view>
       </view>
     </view>
-    <view class="empty" wx:if="{{!mine.length && !loading}}">还没有领券，去「可领取」看看</view>
+    <view class="empty" wx:if="{{mineError && !loading}}" bindtap="load">我的券加载失败，点击重试</view>
+    <view class="empty" wx:elif="{{!mine.length && !loading}}">还没有领券，去「可领取」看看</view>
   </view>
 </view>

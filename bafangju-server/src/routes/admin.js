@@ -18,7 +18,7 @@ module.exports = function register(app, ctx) {
     db, audit, svc, adminAuth, loginLimiter, bizdate, wxmp, risk, coupon, ad, ladder, quarter, dividend,
     commission, transfer, merchant, fulfillment, orderIndex, withdraw, levelDomain, catalog, ops, content,
     fenToYuan, ensureWxRefund, PRIVATE_UPLOAD_DIR, UPLOAD_DIR, upload, adReward, adCenter, adminUsers,
-    refund, applyRefundResult, syncRefundOrder,
+    refund, applyRefundResult, syncRefundOrder, switchCenter,
   } = ctx;
 
   // ---------- 管理后台鉴权（必须先于本文件所有 /api/admin/* 路由注册） ----------
@@ -200,7 +200,7 @@ module.exports = function register(app, ctx) {
   app.post('/api/admin/rules/version', (req, res) => {
     try {
       const v = String(req.body.version || '').trim();
-      if (!/^\d{4}-\d{2}-\d{2}$/.test(v)) throw new Error('版本号格式应为 YYYY-MM-DD');
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(v) || !Number.isFinite(Date.parse(v)) || new Date(v).toISOString().slice(0, 10) !== v) throw new Error('版本号应为有效日期 YYYY-MM-DD');
       db.switches.set('rulesVersion', v);
       db.switches.set('rulesUpdatedAt', new Date().toISOString());
       audit(db, req.admin.username, 'rules.version', { version: v });
@@ -214,8 +214,8 @@ module.exports = function register(app, ctx) {
   });
   app.post('/api/admin/settings/wxmp', (req, res) => {
     try {
-      const { appid, secret, operator = 'admin' } = req.body || {};
-      res.json(wxmp.saveConfig(db, { appid, secret, operator }));
+      const { appid, secret } = req.body || {};
+      res.json(wxmp.saveConfig(db, { appid, secret, operator: req.admin.username }));
     } catch (e) { res.status(400).json({ error: e.message }); }
   });
   app.post('/api/admin/settings/wxmp/test', async (req, res) => {
@@ -237,12 +237,23 @@ module.exports = function register(app, ctx) {
   });
 
   // ---------- 开关与审计 ----------
+  app.get('/api/admin/switches', (req, res) => {
+    const canEdit = req.admin.role === 'super' || (req.admin.permissions || []).includes('switches');
+    res.json({ switches: switchCenter.state(db), canEdit });
+  });
   app.post('/api/admin/switches', (req, res) => {
-    const { key, value, operator = 'admin' } = req.body || {};
-    if (!db.switches.has(key)) return res.status(400).json({ error: 'unknown switch: ' + key });
+    const { key, value } = req.body || {};
+    // This endpoint serves the toggle panel only; structured and financial settings
+    // must not bypass their dedicated permissions and validation.
+    const allowed = switchCenter.DEFINITIONS.filter((item) => item.editable).map((item) => item.key);
+    if (!allowed.includes(key)) return res.status(400).json({ error: '此配置不能通过功能开关接口修改' });
+    if (typeof value !== 'boolean') return res.status(400).json({ error: '开关值必须为布尔值' });
+    if (key === 'withdrawEnabled' && value && String(process.env.NODE_ENV || '').toLowerCase() === 'production') {
+      return res.status(400).json({ error: '提现结果对账与超时处理尚未完成，生产环境暂不能开启提现' });
+    }
     const old = db.switches.get(key);
     db.switches.set(key, value);
-    audit(db, operator, 'switch.change', { key, from: old, to: value });
+    audit(db, req.admin.username, 'switch.change', { key, from: old, to: value });
     res.json({ ok: true });
   });
 
@@ -254,29 +265,37 @@ module.exports = function register(app, ctx) {
       rewards: db.switches.get('taskRewards'),
       streakBonus: db.switches.get('taskStreakBonus'),
       adTaskEnabled: db.switches.get('adTaskEnabled') === true,
+      adTaskProductionPaused: switchCenter.isProduction(),
     });
   });
   app.post('/api/admin/task-config', (req, res) => {
     try {
       const body = req.body || {};
-      if (body.rewards) {
-        const next = { ...(db.switches.get('taskRewards') || {}) };
-        for (const k of ['sign_in', 'browse', 'ad', 'share']) {
-          if (body.rewards[k] === undefined) continue;
-          const v = Number(body.rewards[k]);
-          if (!Number.isFinite(v) || v < 0 || v > 10000) throw new Error(`${k} 奖励值需为 0-10000`);
-          next[k] = Math.floor(v);
+      let nextRewards;
+      let nextStreak;
+      if (body.rewards !== undefined) {
+        if (!body.rewards || typeof body.rewards !== 'object' || Array.isArray(body.rewards)) throw new Error('奖励配置格式无效');
+        nextRewards = { ...(db.switches.get('taskRewards') || {}) };
+        for (const k of Object.keys(body.rewards)) {
+          if (!['sign_in', 'browse', 'ad', 'share'].includes(k)) throw new Error('未知奖励类型: ' + k);
+          const v = body.rewards[k];
+          if (!Number.isInteger(v) || v < 0 || v > 10000) throw new Error(`${k} 奖励值需为 0-10000 的整数`);
+          nextRewards[k] = v;
         }
-        db.switches.set('taskRewards', next);
       }
-      if (body.streakBonus) {
-        const days = Number(body.streakBonus.days);
-        const reward = Number(body.streakBonus.reward);
+      if (body.streakBonus !== undefined) {
+        if (!body.streakBonus || typeof body.streakBonus !== 'object' || Array.isArray(body.streakBonus)) throw new Error('连击配置格式无效');
+        const { days, reward } = body.streakBonus;
         if (!Number.isInteger(days) || days < 1 || days > 365) throw new Error('连击天数需为 1-365 的整数');
-        if (!Number.isFinite(reward) || reward < 0 || reward > 10000) throw new Error('连击奖励需为 0-10000');
-        db.switches.set('taskStreakBonus', { days, reward: Math.floor(reward) });
+        if (!Number.isInteger(reward) || reward < 0 || reward > 10000) throw new Error('连击奖励需为 0-10000 的整数');
+        nextStreak = { days, reward };
       }
-      if (body.adTaskEnabled !== undefined) db.switches.set('adTaskEnabled', body.adTaskEnabled === true);
+      if (body.adTaskEnabled !== undefined && typeof body.adTaskEnabled !== 'boolean') throw new Error('广告任务开关必须为布尔值');
+      if (String(process.env.NODE_ENV || '').toLowerCase() === 'production' && body.adTaskEnabled === true) throw new Error('广告任务尚未接入可信完成凭证，生产环境不可开启');
+      // Validate the complete request before making any changes.
+      if (nextRewards) db.switches.set('taskRewards', nextRewards);
+      if (nextStreak) db.switches.set('taskStreakBonus', nextStreak);
+      if (body.adTaskEnabled !== undefined) db.switches.set('adTaskEnabled', body.adTaskEnabled);
       audit(db, req.admin.username, 'task.config', body);
       res.json({
         ok: true,
@@ -342,6 +361,7 @@ module.exports = function register(app, ctx) {
   });
 
   // ---------- 商品/类目管理（运营自助上架；全部操作审计留痕） ----------
+  app.get('/api/admin/catalog/merchant-options', (req, res) => res.json(db.merchants.where((m) => m.status === 'active').map((m) => ({ id: m.id, name: m.name }))));
   app.get('/api/admin/catalog/products', (req, res) => res.json(catalog.adminListProducts(db)));
   app.get('/api/admin/catalog/categories', (req, res) => res.json(catalog.adminListCategories(db)));
 
@@ -444,6 +464,19 @@ module.exports = function register(app, ctx) {
     });
   });
 
+  // 新券审核：待审券不出现在领券列表；审核权限归商家管理模块。
+  app.get('/api/admin/merchant-coupons/pending', (req, res) => {
+    res.json(db.coupons.where((c) => c.status === 'pending_review').map((c) => ({
+      ...c, merchantName: (db.merchants.get(c.merchantId) || {}).name || '',
+    })));
+  });
+  app.post('/api/admin/merchant-coupons/review', (req, res) => {
+    try {
+      const c = coupon.reviewCoupon(db, { couponId: req.body.couponId, approved: req.body.approved, reason: req.body.reason, operator: req.admin.username });
+      res.json({ ok: true, coupon: c });
+    } catch (e) { res.status(400).json({ error: e.message }); }
+  });
+
   // 联盟服务单（后台）：券核销记录 + 服务费汇总（V3.6）
   app.get('/api/admin/alliance-orders', (req, res) => {
     const merchantId = req.query.merchantId ? String(req.query.merchantId) : null;
@@ -495,13 +528,22 @@ module.exports = function register(app, ctx) {
   });
 
   // ---------- 跑批（后台手动触发） ----------
+  app.get('/api/admin/jobs/status', (req, res) => {
+    const records = db.auditLogs.items.filter((x) => ['daily_jobs', 'daily_jobs_error'].includes(x.action)).slice(-30).reverse();
+    res.json({ withdrawalPaused: String(process.env.NODE_ENV || '').toLowerCase() === 'production', financeJobsPaused: String(process.env.NODE_ENV || '').toLowerCase() === 'production', records: records.map((x) => {
+      let detail = {}; try { detail = JSON.parse(x.detail); } catch (_) { /* retain the audit record */ }
+      return { ts: x.ts, action: x.action, detail };
+    }) });
+  });
+
   app.post('/api/admin/jobs/activity-snapshot', (req, res) => {
     const count = svc.snapshotActivity(db, req.body.date);
-    audit(db, 'admin', 'job.activity_snapshot', { date: req.body.date, users: count });
+    audit(db, req.admin.username, 'job.activity_snapshot', { date: req.body.date, users: count });
     res.json({ ok: true, activeUsers: count });
   });
 
   app.post('/api/admin/jobs/daily-dividend', (req, res) => {
+    if (String(process.env.NODE_ENV || '').toLowerCase() === 'production') return res.status(503).json({ error: '排队分红发放暂不可用：请先完成账目核对、审核和事务安全改造' });
     const date = req.body.date || bizdate.today();
     const result = dividend.dailyPayout(db, {
       date,
@@ -510,7 +552,7 @@ module.exports = function register(app, ctx) {
       maxSeats: db.switches.get('queueDividendDailySeats'),
       isUserActive: (userId, d) => svc.isUserActive(db, userId, d),
     });
-    audit(db, 'admin', 'job.daily_dividend', { date, ...result, payouts: undefined });
+    audit(db, req.admin.username, 'job.daily_dividend', { date, ...result, payouts: undefined });
     res.json(result);
   });
 
@@ -525,11 +567,12 @@ module.exports = function register(app, ctx) {
   // 团队长辅导分红池分配跑批：按辅导贡献基数×系数分配池余额（幂等：同批次键只发一次）
   app.post('/api/admin/jobs/leader-dividend', (req, res) => {
     try {
+      if (String(process.env.NODE_ENV || '').toLowerCase() === 'production') throw new Error('团队长分红暂不可用，须先完成对账及资金审核改造');
       const batchKey = req.body.batchKey || `leader_${bizdate.today()}`;
       const result = commission.distributeLeaderPoolJob(db, {
         batchKey,
         coefficient: db.switches.get('leaderPoolCoefficient'),
-        operator: req.body.operator || 'admin',
+        operator: req.admin.username,
       });
       res.json({ batchKey, ...result });
     } catch (e) { res.status(400).json({ error: e.message }); }
@@ -545,8 +588,9 @@ module.exports = function register(app, ctx) {
 
   app.post('/api/admin/reserve/deposit', (req, res) => {
     try {
+      if (String(process.env.NODE_ENV || '').toLowerCase() === 'production') throw new Error('生产手工储备登记已暂停，请先完成资金来源核对和审核改造');
       const flow = quarter.reserveDeposit(db, req.body);
-      audit(db, req.body.operator || 'admin', 'reserve.deposit', req.body);
+      audit(db, req.admin.username, 'reserve.deposit', { source: req.body.source, fen: req.body.fen, ref: req.body.ref });
       res.json({ ok: true, flow, balanceFen: quarter.reserveBalanceFen(db) });
     } catch (e) { res.status(400).json({ error: e.message }); }
   });
@@ -563,6 +607,7 @@ module.exports = function register(app, ctx) {
   // 季度分红发放（自动口径）：资格快照 -> 归一化权重 -> 储备×可分配比例；每季度持久化幂等一次
   app.post('/api/admin/quarter/payout-auto', (req, res) => {
     try {
+      if (String(process.env.NODE_ENV || '').toLowerCase() === 'production') throw new Error('季度分红发放暂不可用，请先完成对账、资格复核和资金审核改造');
       res.json(svc.runQuarterPayout(db, { quarterLabel: req.body && req.body.quarter, operator: req.admin.username || 'admin' }));
     } catch (e) { res.status(400).json({ error: e.message }); }
   });
@@ -698,7 +743,8 @@ module.exports = function register(app, ctx) {
   // ---------- 提现收款人 openid 绑定（后台补录） ----------
   app.post('/api/admin/withdraw/bind-receiver', (req, res) => {
     try {
-      const r = withdraw.bindReceiver(db, { ...req.body, operator: req.body.operator || 'admin' });
+      if (String(process.env.NODE_ENV || '').toLowerCase() === 'production') throw new Error('生产后台手工换绑已暂停，请核对收款人身份');
+      const r = withdraw.bindReceiver(db, { ...req.body, operator: req.admin.username });
       res.json({ ok: true, ...r });
     } catch (e) { res.status(400).json({ error: e.message }); }
   });
@@ -710,7 +756,7 @@ module.exports = function register(app, ctx) {
     for (const r of list) {
       if (!receivers[r.userId]) receivers[r.userId] = withdraw.receiverOf(db, r.userId);
     }
-    res.json({ requests: list, receivers });
+    res.json({ requests: list, receivers, productionPaused: String(process.env.NODE_ENV || '').toLowerCase() === 'production' });
   });
 
   app.get('/api/admin/withdraw/transfers', (req, res) => {
@@ -719,26 +765,29 @@ module.exports = function register(app, ctx) {
 
   app.post('/api/admin/withdraw/approve', (req, res) => {
     try {
-      const result = withdraw.approveWithdraw(db, { requestId: req.body.requestId, operator: req.body.operator || 'admin' });
+      const result = withdraw.approveWithdraw(db, { requestId: req.body.requestId, operator: req.admin.username });
       res.json({ ok: true, ...result });
     } catch (e) { res.status(400).json({ error: e.message }); }
   });
 
   app.post('/api/admin/jobs/issue-queued', (req, res) => {
+    if (String(process.env.NODE_ENV || '').toLowerCase() === 'production') return res.status(503).json({ error: '生产提现补发已暂停，请人工核对存量转账' });
     // 每日跑批：对所有"发放中"提现单尝试补发（顺延部分）
     const date = req.body.date || bizdate.today();
     const results = db.withdrawRequests.where((r) => ['approved', 'issuing'].includes(r.status))
       .map((r) => ({ requestId: r.id, ...withdraw.issueQueuedWithdrawals(db, { requestId: r.id, date }) }));
-    audit(db, 'admin', 'job.issue_queued', { date, count: results.length });
+    audit(db, req.admin.username, 'job.issue_queued', { date, count: results.length });
     res.json({ ok: true, date, results });
   });
 
   app.post('/api/admin/jobs/expire-transfers', (req, res) => {
+    if (String(process.env.NODE_ENV || '').toLowerCase() === 'production') return res.status(503).json({ error: '生产超时退回重发已暂停，请人工核对存量转账' });
     res.json(withdraw.expireStaleTransfers(db, { date: req.body.date }));
   });
 
   // 转账提交失败重试跑批（补齐收款人 openid 后调用）
   app.post('/api/admin/jobs/retry-transfers', (req, res) => {
+    if (String(process.env.NODE_ENV || '').toLowerCase() === 'production') return res.status(503).json({ error: '生产转账重试已暂停，请人工核对存量转账' });
     res.json({ ok: true, results: transfer.retryFailedTransfers(db) });
   });
 
@@ -782,6 +831,7 @@ module.exports = function register(app, ctx) {
     try {
       const order = db.orders.get(req.body.orderId);
       if (!order) return res.status(404).json({ error: '订单不存在' });
+      if (!['paid', 'shipped', 'done'].includes(order.status)) throw new Error('订单状态不可退款');
       // 先真退（live 模式），受理成功后再落本地状态与分佣回滚；失败则整单不动
       const wx = await ensureWxRefund(order, req.admin.username);
       // S4：微信已受理但未到账 → 仅展示"退款中"，不落 refunded、不回滚资金
@@ -791,7 +841,7 @@ module.exports = function register(app, ctx) {
         return res.json({ ok: true, pending: true, wxRefund: wx, message: '微信退款已受理，处理中；到账前订单不会显示为已退款' });
       }
       const r = svc.refundOrder(db, { orderId: req.body.orderId, operator: req.admin.username });
-      db.orders.update(order.id, { refundPending: false });
+      db.orders.update(order.id, { refundPending: false, ...(order.afterSaleStatus === 'applying' ? { afterSaleStatus: 'approved', afterSaleHandledAt: new Date().toISOString(), afterSaleHandledBy: req.admin.username } : {}) });
       res.json({ ok: true, wxRefund: wx || null, ...r });
     } catch (e) { res.status(400).json({ error: e.message }); }
   });
@@ -881,6 +931,8 @@ module.exports = function register(app, ctx) {
       // 受理前先真退（live 模式）；退款失败则不改变售后与订单状态
       if (req.body.approved === true) {
         const o = db.orders.get(req.body.orderId);
+        if (!o || o.afterSaleStatus !== 'applying') throw new Error('该订单没有待处理的售后申请');
+        if (!['paid', 'shipped', 'done'].includes(o.status)) throw new Error('订单状态不可退款');
         if (o) {
           const wx = await ensureWxRefund(o, req.admin.username);
           // S4：微信已受理但未到账 → 售后保持"售后中"，不落退款完成态、不回滚资金
@@ -913,13 +965,15 @@ module.exports = function register(app, ctx) {
 
   // 分佣结算跑批：售后期结束的订单，冻结 -> 余额（生产由定时任务按售后到期日批量调用）
   app.post('/api/admin/commission/settle', (req, res) => {
+    if (String(process.env.NODE_ENV || '').toLowerCase() === 'production') return res.status(503).json({ error: '分佣结算暂不可用，须先完成对账及资金审核改造' });
     const results = (req.body.orderIds || []).map((orderId) => ({ orderId, settled: !!commission.settleOrder(db, orderId) }));
-    audit(db, 'admin', 'commission.settle', { count: results.filter((r) => r.settled).length });
+    audit(db, req.admin.username, 'commission.settle', { count: results.filter((r) => r.settled).length });
     res.json({ ok: true, results });
   });
 
   // 分佣到期自动结算跑批（V3.4）：支付满 settleAfterHours 小时且未退款的订单，冻结 -> 余额
   app.post('/api/admin/jobs/settle-commission', (req, res) => {
+    if (String(process.env.NODE_ENV || '').toLowerCase() === 'production') return res.status(503).json({ error: '分佣结算暂不可用，须先完成对账及资金审核改造' });
     const settled = commission.settleDue(db, { afterHours: db.switches.get('settleAfterHours') });
     audit(db, req.admin.username, 'job.settle_commission', { count: settled.length });
     res.json({ ok: true, count: settled.length, settled: settled.map((s) => ({ orderId: s.orderId, baseFen: s.baseFen })) });

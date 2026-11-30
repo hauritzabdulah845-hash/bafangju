@@ -149,8 +149,17 @@ async function loadFeeBills() {
   const q = [];
   if (merchantId) q.push('merchantId=' + encodeURIComponent(merchantId));
   if (month) q.push('month=' + encodeURIComponent(month));
-  const d = await authed('/api/admin/merchant-fee-bills' + (q.length ? '?' + q.join('&') : '')).then((r) => r.json());
-  const s = d.summary || {};
+  let d;
+  try {
+    const response = await authed('/api/admin/merchant-fee-bills' + (q.length ? '?' + q.join('&') : ''));
+    d = await response.json();
+    if (!response.ok || !d.summary || !Array.isArray(d.list)) throw new Error(d.error || '读取失败');
+  } catch (e) {
+    document.getElementById('feeSummary').textContent = '服务费账单加载失败：' + (e.message || '请重试');
+    document.querySelector('#feeBills tbody').innerHTML = '<tr><td colspan="7">无法读取账单，请检查权限或重试</td></tr>';
+    return;
+  }
+  const s = d.summary;
   document.getElementById('feeSummary').innerHTML =
     ` 应缴 ${s.dueCount || 0} 笔 / <b class="money">${yuan(s.dueFen || 0)}</b> ｜ 已收 ${s.paidCount || 0} 笔 / <b class="money">${yuan(s.paidFen || 0)}</b> ｜ 累计服务费 ${yuan(s.grossFen || 0)}`;
   document.querySelector('#feeBills tbody').innerHTML = (d.list || []).map((b) => {
@@ -165,7 +174,7 @@ async function loadFeeBills() {
       <td>${paid ? '<span class="tag green">已收</span>' : '<span class="tag orange">待收</span>'}</td>
       <td>${paid
         ? `<span class="muted">${escHtml(String(b.paidAt || '').slice(0, 10))}</span>`
-        : `<button class="sm" onclick="payFeeBill('${escHtml(String(b.id))}')">标记已收</button>`}</td>
+        : `<button class="sm" data-act="payFeeBill" data-id="${escHtml(String(b.id))}">标记已收</button>`}</td>
     </tr>`;
   }).join('') || '<tr><td colspan="7"><div class="empty"><div class="e-icon">🧾</div>暂无应收账单（平台默认不向商家收取服务费，如需计费请在「参数设置」调整联盟费率）</div></td></tr>';
 }
@@ -232,3 +241,25 @@ async function resetToken(id) {
   loadMerchants();
 }
 
+
+// 新券审核：所有字段按文本转义，驳回原因商家可见。
+async function loadPendingCoupons() {
+  const tb = document.querySelector('#pendingCoupons tbody');
+  try {
+    const res = await authed('/api/admin/merchant-coupons/pending');
+    if (!res.ok) throw new Error('加载失败');
+    const list = await res.json();
+    tb.innerHTML = list.map((c) => {
+      const type = c.type === 'package' ? '次卡 ' + c.totalTimes + ' 次' : (c.type === 'discount' ? '折扣券 ' + (Number(c.discountRate) * 10) + ' 折' : '满减券 ' + yuan(c.amountOffFen));
+      return `<tr><td>${escHtml(c.merchantName || c.merchantId)}</td><td>${escHtml(c.title)} · ${escHtml(type)}</td><td>门槛 ${yuan(c.minSpendFen)}</td><td>${c.totalQty == null ? '不限量' : escHtml(c.totalQty)} · 每人 ${escHtml(c.perUserLimit)} · ${escHtml(c.validDays)} 天</td><td><button class="sm" data-act="reviewCoupon" data-id="${escHtml(c.id)}" data-p1="true">通过</button> <button class="sm ghost" data-act="reviewCoupon" data-id="${escHtml(c.id)}" data-p1="false">驳回</button></td></tr>`;
+    }).join('') || '<tr><td colspan="5">暂无待审券</td></tr>';
+  } catch (_) { tb.innerHTML = '<tr><td colspan="5">加载失败，请刷新重试</td></tr>'; }
+}
+async function reviewCoupon(id, approved) {
+  let reason = '';
+  if (!approved) { reason = prompt('请输入驳回原因（必填，商家可见）') || ''; if (!reason.trim()) return; }
+  else if (!confirm('确认通过并开始发放？')) return;
+  const result = await post('/api/admin/merchant-coupons/review', { couponId: String(id), approved, reason: reason.trim() });
+  if (result.error) toast(result.error, 'err'); else toast(approved ? '已通过并发放' : '已驳回');
+  loadPendingCoupons();
+}

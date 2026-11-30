@@ -4,10 +4,7 @@
 //       这里自动使用后台文案；后台未配置则继续用下面的合规定稿原文。
 const content = require('../../utils/content');
 
-Page({
-  data: {
-    ct: {},
-    rules: [
+const DEFAULT_RULES = [
       { no: '1', text: '阶梯优惠：同一类商品按你自己的购买进度累计，前几单按标价买，最后 4 单分别便宜 10%、20%、30%、40%（实付为标价的 90/80/70/60%）；这一轮买完后自动开始新一轮；优惠已算在售价里，不承诺现金返还、不承诺全额返、不承诺保本。' },
       { no: '2', text: '一轮结束：最后第 4 单（便宜 40%）付完，这一轮就完成了，进度归零并获得 1 个分红排队号，下一单按新一轮第 1 单计价。' },
       { no: '3', text: '退款：按实付原路退回，退款订单移出优惠进度；已享优惠不追差。' },
@@ -15,9 +12,11 @@ Page({
       { no: '5', text: '季度分红：资金来自平台储备金账户（交易服务费和广告收益存入）；需同时满足业绩、活跃、广告贡献三个标准；按业绩 60%、活跃 25%、广告贡献 15% 分配。' },
       { no: '6', text: '贡献值：只用来算活跃度，不能换现金、不提现、不转让、不交易；参考价值仅作透明公示，不构成任何兑换承诺；兑现唯一通道为季度分红；不承诺只涨不跌。' },
       { no: '7', text: '提现：推广收益经实名与税务代扣后打款；打款需用户确认收款。' },
-    ],
-  },
-  onLoad() {
+    ];
+
+Page({
+  data: { ct: {}, rules: DEFAULT_RULES },
+  onShow() {
     content.ready().then(() => this.applyContent());
   },
   // 后台配置了就用后台的（条款按行拆分自动编号），没配置保留内置合规定稿
@@ -25,7 +24,7 @@ Page({
     const ct = content.pick(['rules.header', 'rules.items', 'rules.footer']);
     const patch = { ct };
     const lines = content.lines('rules.items');
-    if (lines.length) patch.rules = lines.map((t, i) => ({ no: String(i + 1), text: t }));
+    patch.rules = lines.length ? lines.map((t, i) => ({ no: String(i + 1), text: t })) : DEFAULT_RULES;
     this.setData(patch);
   },
 });

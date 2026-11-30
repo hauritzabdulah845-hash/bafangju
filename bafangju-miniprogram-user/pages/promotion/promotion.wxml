@@ -10,7 +10,7 @@
 
   <!-- 上浮状态卡：累计推广收益 + chips -->
   <view class="card hero-card" bindtap="goWithdraw" hover-class="none">
-    <view class="gh-label">累计推广收益（元）</view>
+    <view class="gh-label">有效已结算推广佣金（元）</view>
     <view style="margin-top:8rpx">
       <text class="gh-num">{{profile.earnedYuan || '0.00'}}</text>
     </view>
@@ -48,7 +48,7 @@
         <view class="qr-tip" wx:if="{{qrcode && qrcode.devMode && qrcode.reason}}">{{qrcode.reason}}</view>
       </view>
 
-      <!-- 邀请码：小程序码的兜底（好友也可在首页手动填码） -->
+      <!-- 邀请码：小程序码的兜底（可复制邀请码留存） -->
       <view class="invite-code-row" style="margin-top:20rpx">
         <text class="t-weak">邀请码</text>
         <text class="invite-code">{{profile.inviteCode || '加载中…'}}</text>
@@ -57,7 +57,7 @@
         <view class="btn-outline btn-sm btn-block" bindtap="saveQr">保存小程序码</view>
         <button class="share-btn" open-type="share">分享给好友</button>
       </view>
-      <view class="notice" style="margin:16rpx 0 0">好友扫码进入首页即自动绑定邀请关系（一次性、不可更改）；也可分享页面给好友。</view>
+      <view class="notice" style="margin:16rpx 0 0">好友扫码或通过分享进入后，系统将尝试绑定邀请关系；绑定后不可更改。</view>
     </view>
 
     <!-- 收益卡 -->
@@ -69,18 +69,18 @@
       <view class="stat-row">
         <view class="stat">
           <view class="price-row"><text class="price-symbol">¥</text><text class="price-num sm">{{profile.earnedYuan || '0.00'}}</text></view>
-          <view class="t-weak">累计到账</view>
+          <view class="t-weak">有效已结算佣金</view>
         </view>
         <view class="stat">
           <view class="price-row"><text class="price-symbol">¥</text><text class="price-num sm">{{profile.frozenYuan || '0.00'}}</text></view>
-          <view class="t-weak">待到账（过退货期）</view>
+          <view class="t-weak">待结算佣金</view>
         </view>
         <view class="stat">
           <view class="price-row"><text class="price-symbol">¥</text><text class="price-num sm">{{withdrawYuan}}</text></view>
-          <view class="t-weak">可提现余额</view>
+          <view class="t-weak">收益账户余额</view>
         </view>
       </view>
-      <view class="notice" style="margin:20rpx 0 0">推广收益是平台给的邀请奖励：你直接邀请的好友下单，过退货期后你拿 70%，和货款完全分开；间接邀请的奖励默认关闭。</view>
+      <view class="notice" style="margin:20rpx 0 0">好友订单符合规则时，直推佣金按订单可分配收益的分佣基数计算，默认比例为该基数的 70%，并非订单金额的 70%；佣金可能因售后回滚，间推默认关闭。</view>
     </view>
 
     <!-- 团队卡 -->

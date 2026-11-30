@@ -1,6 +1,6 @@
 <view class="card">
   <view class="verify-title">到店核销（用户出示的券码）</view>
-  <input class="verify-input" placeholder="输入用户出示的 8 位券码" value="{{code}}" bindinput="onCode" maxlength="8" />
+  <input class="verify-input" placeholder="输入用户出示的 8 位券码" value="{{code}}" bindinput="onCode" maxlength="8" disabled="{{!!pending}}" />
 
   <!-- 券面信息：确认是本店券、未使用，商家再填金额 -->
   <view class="coupon-box" wx:if="{{coupon}}">
@@ -13,7 +13,7 @@
   </view>
   <view class="muted" wx:if="{{noCoupon}}" style="margin:-8rpx 0 20rpx">未识别到券，请核对券码或确认是本店发放的券</view>
 
-  <input class="verify-input amount" type="digit" placeholder="顾客本次消费总额（券前金额，元）" value="{{amount}}" bindinput="onAmount" />
+  <input class="verify-input amount" type="digit" placeholder="顾客本次消费总额（券前金额，元）" value="{{amount}}" bindinput="onAmount" disabled="{{!!pending}}" />
 
   <!-- 实时试算：优惠多少、顾客该付多少 -->
   <view class="preview" wx:if="{{preview}}">
@@ -23,8 +23,10 @@
     <view class="pv-warn" wx:if="{{preview.belowMin}}">未达到最低消费 ¥{{preview.minYuan}}，无法核销</view>
   </view>
 
-  <view class="btn {{(!usable || submitting) ? 'disabled' : ''}}" bindtap="doVerify">{{submitting ? '核销中…' : '确认核销'}}</view>
-  <view class="btn-plain" style="margin-top:20rpx;" bindtap="scan">扫码填码</view>
+  <view class="btn {{((!usable && !pending) || submitting) ? 'disabled' : ''}}" bindtap="doVerify">{{submitting ? '核销中…' : (pending ? '重试原核销请求' : '确认核销')}}</view>
+  <view wx:if="{{pending}}" class="muted">存在未确认请求，券码 {{pending.code}}，金额 {{pending.amountFen}} 分。请重试或先核查并结束。</view>
+  <view wx:if="{{pending}}" class="btn-plain" bindtap="cancelPending">核查并结束原请求</view>
+  <view wx:if="{{!pending}}" class="btn-plain" style="margin-top:20rpx;" bindtap="scan">扫码填码</view>
   <view class="muted" style="margin-top:20rpx;line-height:1.7">顾客的消费款由您线下直接收取，平台不经手货款、也不向您收取服务费。本页核销记录仅用于对账；次卡按次数核销，未用完可继续核销。</view>
 </view>
 
@@ -40,7 +42,7 @@
     <view class="muted" wx:if="{{result.totalFee !== '0.00'}}">本次服务费合计：¥{{result.totalFee}}（计入服务费账单，按月缴纳）</view>
   </view>
   <view wx:else>
-    <view class="tag danger">核销失败</view>
+    <view class="tag danger">核销结果提示</view>
     <view class="muted" style="margin-top:12rpx;">{{result.msg}}</view>
   </view>
 </view>

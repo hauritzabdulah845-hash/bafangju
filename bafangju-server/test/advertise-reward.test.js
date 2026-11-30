@@ -441,3 +441,38 @@ describe('劳务报酬预扣（简化口径）', () => {
     assert.strictEqual(t1, 4000);
   });
 });
+
+test('中断观看可重新开始，不占奖励名额；领取时重查日上限', () => {
+  const db = setup();
+  const v = mkActiveVideo(db, { dailyCap: 1 });
+  mkUser(db, 'u1'); mkUser(db, 'u2');
+  const now = Date.now();
+  adReward.startWatch(db, { videoId: v.id, userId: 'u1', ip: '1', now });
+  assert.strictEqual(adReward.listVideosForUser(db, 'u1', now)[0].claimedByUser, false);
+  assert.strictEqual(adReward.listVideosForUser(db, 'u1', now)[0].todayLeft, 1);
+  adReward.startWatch(db, { videoId: v.id, userId: 'u1', ip: '1', now });
+  adReward.startWatch(db, { videoId: v.id, userId: 'u2', ip: '2', now });
+  adReward.reward(db, { videoId: v.id, userId: 'u1', ip: '1', now: now + 10000 });
+  assert.throws(() => adReward.reward(db, { videoId: v.id, userId: 'u2', ip: '2', now: now + 10000 }), /今日名额/);
+});
+
+test('广告领奖幂等键不受客户端任意键跨用户干扰，IP使用代理配置结果', () => {
+  const db = setup(); const v = mkActiveVideo(db); const now = Date.now();
+  mkUser(db, 'u1'); mkUser(db, 'u2');
+  for (const [userId, ip] of [['u1', '1'], ['u2', '2']]) {
+    adReward.startWatch(db, { videoId: v.id, userId, ip, now });
+    assert.strictEqual(adReward.reward(db, { videoId: v.id, userId, ip, now: now + 10000, idempotencyKey: 'same' }).replay, false);
+  }
+  assert.strictEqual(adReward.ipOf({ ip: 'trusted', headers: { 'x-forwarded-for': 'fake' } }), 'trusted');
+});
+
+test('线下提现凭证不能重复登记到另一笔历史提现单', () => {
+  const db = setup();
+  db.users.insert({ id:'proof1', realnameHash:'h1' });
+  db.users.insert({ id:'proof2', realnameHash:'h2' });
+  db.rewardWithdrawals.insert({ id:'w1', userId:'proof1', fen:10000, taxFen:0, status:'pending_review' });
+  db.rewardWithdrawals.insert({ id:'w2', userId:'proof2', fen:10000, taxFen:0, status:'pending_review' });
+  adReward.markOfflinePayout(db, {withdrawalId:'w1', voucherNo:'ABC123', paidAt:new Date().toISOString(), operator:'a'});
+  assert.throws(() => adReward.markOfflinePayout(db, {withdrawalId:'w2', voucherNo:'ABC123', paidAt:new Date().toISOString(), operator:'a'}), /凭证号已登记/);
+  assert.equal(db.rewardWithdrawals.get('w2').status, 'pending_review');
+});

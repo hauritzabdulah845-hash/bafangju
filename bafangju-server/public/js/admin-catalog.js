@@ -10,13 +10,15 @@ document.querySelectorAll('#pane-catalog .tr-item').forEach((el) => el.onclick =
   if (paneData.catalog) renderProducts(paneData.catalog);
 });
 async function loadCatalog() {
-  const [cats, prods, merchants, pending] = await Promise.all([
+  let cats, prods, merchants, pending;
+  try { [cats, prods, merchants, pending] = await Promise.all([
     authed('/api/admin/catalog/categories').then((r) => r.json()),
     authed('/api/admin/catalog/products').then((r) => r.json()),
-    authed('/api/admin/merchants').then((r) => r.json()).catch(() => []),
-    authed('/api/admin/catalog/products/pending').then((r) => r.json()).catch(() => []),
-  ]);
-  renderPendingProducts(pending || []);
+    authed('/api/admin/catalog/merchant-options').then((r) => r.json()).catch(() => []),
+    authed('/api/admin/catalog/products/pending').then((r) => r.json()).catch(() => null),
+  ]); } catch (_) { toast('商品列表加载失败，请重试', 'err'); return; }
+  if (!Array.isArray(cats) || !Array.isArray(prods) || !Array.isArray(pending)) { toast('商品或待审核列表加载失败，请重试', 'err'); return; }
+  renderPendingProducts(pending);
   paneData.catalog = prods;
   const kw = document.getElementById('prodKeyword').value.trim();
   const view = prods.filter((p) => p.status === prodTab && (!kw || (p.name || '').includes(kw) || String(p.id || '').includes(kw)));
@@ -163,7 +165,7 @@ async function previewEcon(productId) {
     el.innerHTML = `<b>${escHtml(d.productName)}</b>（n=${d.n}，税率 ${d.taxFeeRate}，运营 ${d.opCostFen} 分/单）`
       + `<table style="margin-top:8px"><thead><tr><th>第几单</th><th>实付(元)</th><th>可分配收益(元)</th><th>佣金基数(元)</th></tr></thead><tbody>${rows}</tbody></table>`
       + `<p style="margin:8px 0 0" class="${bad ? 'warn' : 'ok'}">一整轮可分配 ${d.allocTotalYuan} 元 · 佣金基数合计 ${d.commissionBaseTotalYuan} 元 · <b>平台留存 ${d.platformRetainYuan} 元</b>`
-      + (bad ? ' ⚠️ 为负：必须调价 / 调 r / 降成本' : ' ✓ 不会亏') + '</p>';
+      + (bad ? ' ⚠️ 为负：必须调价 / 调 r / 降成本' : '（仅按当前配置测算，不保证实际盈利）') + '</p>';
   } catch (e) { el.textContent = '算账失败：' + e.message; }
 }
 async function editPrice(id, oldPrice, oldCost) {
@@ -198,7 +200,11 @@ function renderPendingProducts(list) {
   tb.innerHTML = list.map((p) =>
     `<tr><td class="muted">${escHtml(String(p.submittedAt || '').slice(0, 16).replace('T', ' '))}</td>
       <td>${escHtml(p.merchantName || '-')}</td>
-      <td><div class="prod-cell">${thumbHtml(p.imageUrl, p.name)}<div class="p-name">${escHtml(p.name)}</div></div></td>
+      <td><div class="prod-cell">${thumbHtml(p.imageUrl, p.name)}<div class="p-name">${escHtml(p.name)}</div></div>
+        <div>${p.imageUrl && /^\/(?:uploads|img)\/[\w\-./]+$/.test(p.imageUrl) && !p.imageUrl.includes('..') ? `<a href="${escHtml(p.imageUrl)}" target="_blank" rel="noopener">查看主图</a>` : ''}</div>
+        <div style="white-space:pre-wrap">商品说明：${escHtml(p.description || '未填写（历史商品）')}</div>
+        <div style="white-space:pre-wrap">履约说明：${escHtml(p.fulfillmentNote || '未填写')}</div>
+        <div>${(p.detailImages || []).filter((url) => /^\/(?:uploads|img)\/[\w\-./]+$/.test(url) && !url.includes('..')).map((url, i) => `<a href="${escHtml(url)}" target="_blank" rel="noopener">查看详情图${i + 1}</a> `).join('')}</div></td>
       <td>${escHtml(p.categoryName || '-')}（n=${p.n ?? '-'}）</td>
       <td class="money">${yuan(p.priceFen)}</td><td class="money">${yuan(p.costFen)}</td>
       <td>${p.deliveryType === 'store' ? '<span class="tag blue">到店</span>' : '<span class="tag orange">快递</span>'}</td>

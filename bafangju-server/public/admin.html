@@ -87,11 +87,11 @@
     分红排队
   </div>
   <div class="nav-group nav-fold" id="advNavGroup" onclick="toggleAdvNav()" aria-expanded="false" title="展开低频配置菜单">高级配置<span class="nf-arrow">▾</span></div>
-  <div class="tab" data-adv="1" data-pane="reserve" data-title="储备金账户" data-sub="只存平台真实利润（交易服务费 / 广告收益）">
+  <div class="tab" data-adv="1" data-pane="reserve" data-title="储备金账户" data-sub="人工登记储备金（须先核对真实利润与资金）">
     <svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><rect x="2" y="6.8" width="12" height="7.4" rx="1.6"/><path d="M4.4 6.8V4.6a3.6 3.6 0 0 1 7.2 0v2.2"/><circle cx="8" cy="10.5" r="1.3"/></svg>
     储备金账户
   </div>
-  <div class="tab" data-adv="1" data-pane="jobs" data-title="每日自动任务" data-sub="每天自动结算 / 手动补执行 / 季度分红（敏感）">
+  <div class="tab" data-adv="1" data-pane="jobs" data-title="每日自动任务" data-sub="任务运行状态 / 敏感资金任务暂停，待核对审核">
     <svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><circle cx="8" cy="8" r="6.2"/><path d="M8 4.4V8l2.6 1.8"/></svg>
     每日自动任务
   </div>
@@ -152,7 +152,7 @@
     <ul class="rule-list">
       <li>钱全部按"分"记账；佣金走平台收益账户结算，<b>不使用微信分账</b>（微信有 30% 上限）。</li>
       <li>以前的老免单订单不走微信支付（单独记账、单独对账；新规则下已不再产生）。</li>
-      <li>提现为平台转账到微信：单笔最多 500 元、单人单日最多 2000 元，需用户确认收款，超时退回重发。</li>
+      <li>提现结果对账及超时处理尚待完善，生产环境暂不可开启提现。</li>
       <li>贡献值只用来算活跃度和公示参考价值，<b>不能换现金、不能转让</b>；唯一兑现通道是季度分红。</li>
       <li>审核期降级开关开启时，用户端自动隐藏分红/团队入口（后台记账照常）。</li>
     </ul>
@@ -234,6 +234,11 @@
 <!-- ============ 商家管理 ============ -->
 <div class="pane" id="pane-merchants">
   <div class="card">
+    <h3>商家发券审核 <span class="h3-extra">通过后用户才可领取；驳回请填写原因</span></h3>
+    <button class="sm" onclick="loadPendingCoupons()">刷新待审券</button>
+    <table id="pendingCoupons" style="margin-top:10px"><thead><tr><th>商家</th><th>券名称/类型</th><th>优惠与门槛</th><th>数量/限领/有效期</th><th>操作</th></tr></thead><tbody></tbody></table>
+  </div>
+  <div class="card">
     <h3>入驻资质审核 <span class="h3-extra">商家在小程序提交 → 人工审核 → 通过后自动创建账号与初始密码（登录入口：「八方聚」小程序 我的 → 商家服务）</span></h3>
     <button class="sm" onclick="loadEntryApps()">刷新申请列表</button>
     <table id="entryApps" style="margin-top:10px;"><thead><tr><th>时间</th><th>名称/联系人</th><th>类目</th><th>地址</th><th>证照</th><th>状态</th><th style="width:170px">操作</th></tr></thead><tbody></tbody></table>
@@ -292,6 +297,7 @@
   </div>
 
   <div class="ad-zone on" data-zone="video">
+  <div class="hint-live">安全提示：生产环境广告额度发放、代投、预算变更、结算及退款标记暂不可用；视频奖励和广告任务暂停。请先核对历史账目，不要线下退款后再次使用同一额度。</div>
   <p class="zone-sub">按 IP 计费 · 用户完整看完视频得贡献值（不可提现）· 用户端「赚实惠」页展现</p>
   <div class="card">
     <h3>新建视频广告计划 <span class="h3-extra">商家录总预算 + 单 IP 费用，系统自动算：所需 IP 数 = 预算 ÷ 单 IP 费用；完播可得贡献值 = 单 IP 费用 × 分成比例（贡献值只算活跃度，不能提现）</span></h3>
@@ -358,7 +364,7 @@
     <table id="adQuotas" style="margin-top:10px;"><thead><tr><th>商家</th><th>累计发放</th><th>已消耗</th><th>冻结中</th><th>可用额度</th><th>计划数</th></tr></thead><tbody></tbody></table>
   </div>
   <div class="card">
-    <h3>广告结算单 <span class="h3-extra">结算后未消耗预算自动退回商家可用额度；线下退款完成后点「标记已退」</span></h3>
+    <h3>广告结算单 <span class="h3-extra">历史数据仅供核对；额度回流与线下退款存在重复风险，生产环境结算和退款标记已暂停</span></h3>
     <button class="sm" onclick="loadAdSettlements()">刷新</button>
     <table id="adSettlements" style="margin-top:10px;"><thead><tr><th>计划</th><th>商家</th><th>预算</th><th>已消耗</th><th>应退</th><th>结算时间</th><th>状态</th><th>操作</th></tr></thead><tbody></tbody></table>
   </div>
@@ -418,7 +424,7 @@
       <div class="field"><div class="f-label">分享（贡献值）</div><input id="trShare" type="number" min="0" style="width:80px"></div>
       <div class="field"><div class="f-label">连击天数</div><input id="trDays" type="number" min="1" max="365" style="width:90px"></div>
       <div class="field"><div class="f-label">连击奖励</div><input id="trBonus" type="number" min="0" style="width:90px"></div>
-      <label class="switch-item" style="align-self:flex-end;padding-bottom:7px"><input id="trAdEnabled" type="checkbox"> 开启广告任务（微信广告功能开通后）</label>
+      <label class="switch-item" style="align-self:flex-end;padding-bottom:7px"><input id="trAdEnabled" type="checkbox"> 广告任务配置（生产仍暂停，未接入可信完播凭证）</label>
       <button class="sm" onclick="saveTaskConfig()">保存</button>
       <span id="trResult" class="muted"></span>
     </div>
@@ -429,18 +435,18 @@
 <!-- ============ 提现审核 ============ -->
 <div class="pane" id="pane-withdraw">
   <div class="card">
-    <h3>提现审核 <span class="h3-extra">审核通过后按单笔/单日限额分多笔发放；收款人没绑定微信（openid）的转账会失败，补登记后重试</span></h3>
+    <h3>提现审核 <span class="h3-extra">生产提现及自动转账已暂停；历史记录须核对微信实际转账结果，不能仅凭本系统状态认定到账</span></h3>
     <button class="sm" onclick="loadWithdraws()">刷新</button>
     <table id="withdraws" style="margin-top:10px;"><thead><tr><th>ID</th><th>用户/商家</th><th>金额</th><th>状态</th><th>还没发完</th><th>申请时间</th><th>收款微信</th><th>操作</th></tr></thead><tbody></tbody></table>
   </div>
   <div class="card">
-    <h3>转账明细（逐笔） <span class="h3-extra">含失败笔；补登记收款人后可重试</span></h3>
+    <h3>转账明细（逐笔） <span class="h3-extra">历史状态须与微信通道核对；生产环境禁止自动重试</span></h3>
     <button class="sm" onclick="loadTransfers()">刷新明细</button>
     <button class="sm ghost" onclick="retryTransfers()">重试全部失败笔</button>
     <table id="transfers" style="margin-top:10px;"><thead><tr><th>ID</th><th>提现单</th><th>用户/商家</th><th>金额</th><th>状态</th><th>收款人</th><th>发放日</th><th>失败原因</th><th>操作</th></tr></thead><tbody></tbody></table>
   </div>
   <div class="card">
-    <h3>补登记收款人 openid（微信标识） <span class="h3-extra">临时通道；正式环境由用户登录小程序时自动绑定</span></h3>
+    <h3>补登记收款人 openid（微信标识） <span class="h3-extra">生产后台手工换绑已暂停，须先核对收款人身份</span></h3>
     <div class="frow">
       <div class="field"><div class="f-label">用户 / 商家 ID</div><input id="bindUser" placeholder="从提现单复制" style="width:160px"></div>
       <div class="field"><div class="f-label">openid（微信标识）</div><input id="bindOpenid" placeholder="o 开头的字符串" style="width:260px"></div>
@@ -468,7 +474,7 @@
 <!-- ============ 储备专户 ============ -->
 <div class="pane" id="pane-reserve">
   <div class="card">
-    <h3>储备金存入 <span class="h3-extra">只接受白名单来源（平台真实收益）</span></h3>
+    <h3>储备金存入 <span class="h3-extra">生产手工登记已暂停；仅为系统账面记录，不代表银行专户已收款</span></h3>
     <div class="frow">
       <div class="field"><div class="f-label">资金来源（白名单）</div>
         <select id="resSource">
@@ -481,7 +487,7 @@
       <button class="sm plain" onclick="loadReserve()">刷新</button>
       <span id="resBalance" class="muted"></span>
     </div>
-    <p class="muted" style="margin:10px 0 0">储备金只接受平台真实利润划入（交易服务费 / 广告收益 / 经审核批准），季度分红从这里出账。</p>
+    <p class="muted" style="margin:10px 0 0">此操作只增加内部账面记录，不会实际划款，也不会自动核验利润。务必先由财务核对凭证；季度分红依据此余额计算。</p>
   </div>
   <div class="card">
     <h3>储备金流水 <span class="h3-extra">近 50 笔，倒序；只读</span></h3>
@@ -492,20 +498,21 @@
 <!-- ============ 跑批任务 ============ -->
 <div class="pane" id="pane-jobs">
   <div class="card">
-    <h3>每日自动任务 <span class="h3-extra">服务器每天自动执行，这里可以手动补执行</span></h3>
+    <h3>每日自动任务 <span class="h3-extra">服务进程直接启动后每分钟检查；未验证部署状态，资金动作暂停，手动执行前须核对记录</span></h3>
+    <div id="dailyJobStatus" class="muted" style="margin-bottom:10px">任务状态加载中…</div>
     <div class="frow">
-      <div class="field"><div class="f-label">执行日期</div><input id="jobDate" type="date"></div>
-      <button class="sm" onclick="runActivity()">① 统计昨日活跃用户</button>
+      <div class="field"><div class="f-label">日期（活跃快照按所选日期，其他任务按业务日期）</div><input id="jobDate" type="date"></div>
+      <button class="sm" onclick="runActivity()">① 统计所选日期活跃用户</button>
       <button class="sm" onclick="runDividend()">② 每日排队分红</button>
       <button class="sm" onclick="runExpire()">③ 转账超时退回重发</button>
       <button class="sm" onclick="runIssueQueued()">④ 补发推迟的提现</button>
       <button class="sm" onclick="runSettle()">⑤ 到期佣金解冻（转余额）</button>
       <span id="jobResult" class="muted"></span>
     </div>
-    <p class="muted">每天自动顺序：① 统计昨日活跃 → ② 排队分红（一次事务完成，按昨日活跃数据）→ ③ 超时转账退回 → ④ 补发推迟的提现。</p>
+    <p class="muted">调度依赖服务持续运行；多实例、失败和补跑尚无可靠保障。生产排队分红及提现跑批已暂停，不能把任务记录当作真实到账证明。</p>
   </div>
   <div class="card">
-    <h3>季度分红 <span class="h3-extra">储备金账户 ×60% 为当季可分的钱；需满足 3 个标准，按 业绩60% / 活跃25% / 广告贡献15% 分配</span></h3>
+    <h3>季度分红 <span class="h3-extra">生产发放已暂停，须先完成资金对账及资格审核；可分配比例和资格按配置计算</span></h3>
     <p class="muted" style="margin:0 0 8px">资格核算与发放是敏感操作，全程留痕；同一季度重复点不会重复发。建议财务与法务共同在场操作。</p>
     <div class="frow">
       <div class="field"><div class="f-label">季度标识</div><input id="quarterLabel" placeholder="如 2026Q4" style="width:160px"></div>
@@ -517,7 +524,7 @@
     <div id="quarterDetail" class="muted" style="margin-top:8px"></div>
   </div>
   <div class="card">
-    <h3>团队长辅导分红池 <span class="h3-extra">按辅导贡献分配；池余额来自平台留存划入</span></h3>
+    <h3>团队长辅导分红池 <span class="h3-extra">生产分配已暂停；池余额为账面数据，需先对账及完成资金审核</span></h3>
     <button class="sm plain" onclick="loadLeaderPool()">刷新</button>
     <div id="leaderPoolSummary" class="muted" style="margin:8px 0"></div>
     <table id="leaderPoolTable"><thead><tr><th>团队长</th><th>辅导贡献</th></tr></thead><tbody></tbody></table>
@@ -532,13 +539,11 @@
 <!-- ============ 合规开关 ============ -->
 <div class="pane" id="pane-switches">
   <div class="card">
-    <h3>功能开关 <span class="h3-extra">改动全部留记录</span></h3>
+    <h3>功能开关 <span class="h3-extra">显示配置值及开关生效状态；生产安全暂停优先，修改留审计</span></h3>
+    <p class="muted">数值、费率和奖励规则在对应业务配置中管理，不是功能开关。微信支付、转账是否连通须单独验证。</p>
     <div id="switches"></div>
   </div>
-  <div class="card">
-    <h3>提现通道 <span class="h3-extra">默认关闭：与广告奖励提现同一合规口径，首期不开放线上提现（商户入驻满 90 天后再评估）</span></h3>
-    <label class="switch-item"><input type="checkbox" id="swWithdraw" onchange="setWithdraw(this.checked)"> withdrawEnabled（商家/推广提现总开关）</label>
-  </div>
+
 </div>
 
 <!-- ============ 风控中心 ============ -->
@@ -569,7 +574,7 @@
 <!-- ============ 内容与运营 ============ -->
 <div class="pane" id="pane-content">
   <div class="card">
-    <h3>首页轮播 · 平台运营帧 <span class="h3-extra">商家付费广告在前，这些帧兜底；改这里不用发版</span></h3>
+    <h3>首页轮播 · 平台运营帧 <span class="h3-extra">商家付费广告在前，启用的运营帧随后展示；全部停用时不显示运营帧</span></h3>
     <p class="muted" style="margin:0 0 8px">运营帧显示在用户端首页轮播。排序靠上的先播；停用后不展示。图片可上传，也可直接填站内路径（如 /img/products/p_oil.png）。</p>
     <button class="sm" onclick="openOpsEditor()">+ 新增运营帧</button>
     <button class="sm plain" onclick="loadContent()" style="margin-left:8px">刷新</button>
@@ -607,7 +612,7 @@
 
   <div class="card">
     <h3>文案配置 <span class="h3-extra">规则 / 协议 / 合规声明；留空即用小程序内置文案</span></h3>
-    <p class="muted" style="margin:0 0 8px">此前这些文案写死在小程序包里，改一个字就要发版。在这里改完，用户端下次进入即生效；「恢复内置」可随时回退到包内原文。</p>
+    <p class="muted" style="margin:0 0 8px">此前这些文案写死在小程序包里，改一个字就要发版。保存后用户端在缓存到期（约 60 秒）且网络可用时重新进入生效；「恢复内置」同样需等待缓存更新。规则或协议修改不会自动更新规则版本。</p>
     <button class="sm plain" onclick="loadContent()">刷新</button>
     <span id="ctHint" class="muted" style="margin-left:8px"></span>
     <div id="ctList" style="margin-top:12px"></div>

@@ -5,7 +5,8 @@ let OPS_ACTIONS = [];
 let OPS_EDIT_ID = '';
 
 async function loadContent() {
-  const d = await authed('/api/admin/ops-slides').then((r) => r.json()).catch(() => ({ slides: [], actions: [] }));
+  const d = await authed('/api/admin/ops-slides').then((r) => r.json()).catch(() => null);
+  if (!d || !Array.isArray(d.slides) || !Array.isArray(d.actions)) { toast('运营帧加载失败，请重试', 'err'); return; }
   OPS_ACTIONS = d.actions || [];
   const sel = document.getElementById('opsAction');
   if (sel && sel.options.length === 0) {
@@ -18,7 +19,7 @@ async function loadContent() {
     const thumb = s.imageUrl
       ? `<a href="${escHtml(s.imageUrl)}" target="_blank" title="查看大图"><img src="${escHtml(s.imageUrl)}" alt="轮播配图" style="width:125px;height:50px;object-fit:cover;border-radius:4px;display:block;border:1px solid #eee"></a>`
       : (s.emoji ? `emoji ${escHtml(s.emoji)}` : '<span class="muted">纯文字</span>');
-    const visual = thumb + `<div class="muted" style="font-size:11px">tone ${s.tone}</div>`;
+    const visual = thumb + `<div class="muted" style="font-size:11px">tone ${escHtml(s.tone)}</div>`;
     const sub = s.sub ? `<div class="muted" style="font-size:11px">${escHtml(s.sub)}</div>` : '';
     const btn = s.btn ? `<div class="muted" style="font-size:11px">按钮文字：<b>${escHtml(s.btn)}</b></div>` : '<div class="muted" style="font-size:11px">无按钮</div>';
     const titleCell = s.title ? `<b>${escHtml(s.title)}</b>${sub}` : `<span class="muted">（纯图帧）</span>${sub}`;
@@ -29,13 +30,13 @@ async function loadContent() {
       <td><span class="muted">${i + 1}</span></td>
       <td>${titleCell}</td>
       <td>${btn}${actRow}</td>
-      <td>${visual}<div class="muted" style="font-size:11px">tone ${s.tone}</div></td>
+      <td>${visual}<div class="muted" style="font-size:11px">tone ${escHtml(s.tone)}</div></td>
       <td><span class="tag ${s.enabled ? 'green' : 'gray'}">${s.enabled ? '启用' : '停用'}</span></td>
       <td>${mv}
         <button class="sm" data-act="opsEdit" data-id="${escHtml(s.id)}">编辑</button>
         <button class="sm ghost" data-act="opsToggle" data-id="${escHtml(s.id)}" data-p1="${s.enabled ? 'false' : 'true'}">${s.enabled ? '停用' : '启用'}</button>
         <button class="sm plain" data-act="opsDelete" data-id="${escHtml(s.id)}">删除</button></td></tr>`;
-  }).join('') || '<tr><td colspan="6"><div class="empty"><div class="e-icon">🖼️</div>暂无运营帧（小程序端将使用内置兜底帧）</div></td></tr>';
+  }).join('') || '<tr><td colspan="6"><div class="empty"><div class="e-icon">🖼️</div>暂无运营帧（首页不显示运营帧）</div></td></tr>';
   const hint = document.getElementById('opsHint');
   if (hint) hint.textContent = `共 ${list.length} 帧 · 启用 ${list.filter((s) => s.enabled).length} 帧`;
   await loadContentTexts();
@@ -46,7 +47,8 @@ let CT_DEFS = [];
 let CT_KEY = '';
 
 async function loadContentTexts() {
-  const d = await authed('/api/admin/content').then((r) => r.json()).catch(() => ({ defs: [] }));
+  const d = await authed('/api/admin/content').then((r) => r.json()).catch(() => null);
+  if (!d || !Array.isArray(d.defs)) { document.getElementById('ctList').textContent = '文案加载失败，请重试'; return; }
   CT_DEFS = d.defs || [];
   const groups = {};
   CT_DEFS.forEach((x) => { (groups[x.group] = groups[x.group] || []).push(x); });
@@ -99,17 +101,18 @@ async function saveContentText() {
   const d = defOf(CT_KEY);
   if (!d) return;
   const body = document.getElementById('ctBody').value || '';
+  if ((CT_KEY.startsWith('rules.') || CT_KEY.startsWith('agreement.')) && !confirm('请确认内容已完成审核。修改文案不会自动更新规则版本或要求用户重新确认；如需重新确认，请另行更新规则版本。继续保存？')) return;
   const r = await post('/api/admin/content/update', { key: CT_KEY, body });
   const el = document.getElementById('ctResult');
   if (r && r.error) { el.textContent = '失败：' + r.error; toast('保存失败：' + r.error, 'err'); return; }
-  el.textContent = body ? '已保存，用户端下次进入生效' : '已清空，回落小程序内置文案';
+  el.textContent = body ? '已保存，用户端缓存到期后重新进入生效' : '已清空，缓存到期后回落内置文案';
   toast('文案已保存');
   closeCtEditor();
   loadContentTexts();
 }
 async function ctReset(key) {
   const d = defOf(key);
-  if (!confirm(`确认把「${d ? d.title : key}」恢复为小程序内置文案？后台填写的内容将被清除。`)) return;
+  if (!confirm(`确认把「${d ? d.title : key}」恢复为小程序内置文案？后台填写的内容将被清除。规则版本不会自动变更。`)) return;
   const r = await post('/api/admin/content/reset', { key });
   r && r.error ? toast('恢复失败：' + r.error, 'err') : toast('已恢复内置');
   closeCtEditor();
@@ -125,6 +128,7 @@ function openOpsEditor(id) {
     ['opsTitle', 'opsSub', 'opsBtn', 'opsEmoji', 'opsImage'].forEach((k) => { document.getElementById(k).value = ''; });
     document.getElementById('opsEnabled').value = 'true';
     document.getElementById('opsTone').value = '1';
+    document.getElementById('opsAction').selectedIndex = 0;
     renderOpsPreview();
     return;
   }
@@ -200,7 +204,7 @@ async function opsMove(id, dir) {
 }
 
 async function opsDelete(id) {
-  if (!confirm('确认删除这一运营帧？删除后小程序端将回落到内置兜底帧。')) return;
+  if (!confirm('确认删除这一运营帧？删除后该帧将从首页移除。')) return;
   const r = await post('/api/admin/ops-slides/delete', { id });
   if (r && r.error) toast('删除失败：' + r.error, 'err'); else toast('已删除');
   closeOpsEditor();

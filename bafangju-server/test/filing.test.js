@@ -45,7 +45,9 @@ test('后台填了完整查询链接则优先使用；非法链接（非 http）
   content.setContent(db, { key: 'filing.policeLink', body: 'https://beian.mps.gov.cn/custom?q=abc' });
   assert.strictEqual(content.filingInfo(db).police.link, 'https://beian.mps.gov.cn/custom?q=abc');
 
-  content.setContent(db, { key: 'filing.policeLink', body: 'javascript:alert(1)' });
+  assert.throws(() => content.setContent(db, { key: 'filing.policeLink', body: 'javascript:alert(1)' }), /HTTPS/);
+  const old = db.content.where((r) => r.key === 'filing.policeLink')[0];
+  db.content.update(old.id, { body: 'javascript:alert(1)' }); // 兼容历史非法数据
   assert.strictEqual(
     content.filingInfo(db).police.link,
     content.POLICE_QUERY_BASE + '?recordcode=43090002001234',

@@ -14,8 +14,21 @@ function bindReferral(db, { userId, inviterUserId }) {
   if (!user) throw new Error('用户不存在');
   const inviter = db.users.get(inviterUserId);
   if (!inviter) throw new Error('邀请人不存在');
-  if (user.directUserId) throw new Error('已绑定邀请人，关系不可更改');
-  if (inviter.directUserId === userId) throw new Error('邀请关系不能成环');
+  if (user.directUserId) {
+    if (String(user.directUserId) === inviterUserId) return { userId, inviterUserId, shareReward: 0, replay: true };
+    throw new Error('已绑定邀请人，关系不可更改');
+  }
+  // 逐级核对上游：拒绝新环、历史环或断链，避免异常关系继续传播。
+  const seen = new Set();
+  let cursor = inviterUserId;
+  while (cursor) {
+    if (cursor === userId || seen.has(cursor)) throw new Error('邀请关系不能成环');
+    if (seen.size >= 10000) throw new Error('邀请关系链过长，请联系平台');
+    seen.add(cursor);
+    const upstream = db.users.get(cursor);
+    if (!upstream) throw new Error('邀请关系链异常，请联系平台');
+    cursor = upstream.directUserId ? String(upstream.directUserId) : '';
+  }
   db.users.update(userId, { directUserId: inviterUserId, boundAt: new Date().toISOString() });
   // 分享奖励（V3.3 §4.8-1）：成功邀请 1 人 +N 贡献值（后台可配），只记权重、不提现、不构成资产或债权
   const shareReward = Math.max(0, Math.floor(Number((db.switches.get('taskRewards') || {}).share ?? 10)));
@@ -32,9 +45,16 @@ function bindReferral(db, { userId, inviterUserId }) {
 /** 推广中心概览：邀请码、直推人数、推广收益汇总、绑卡状态 */
 function referralProfile(db, userId) {
   const directs = db.users.where((u) => u.directUserId === String(userId));
-  const flows = db.earningFlows.where((f) => f.userId === String(userId));
-  const totalFen = flows.reduce((s, f) => s + (f.status === 'balance' ? f.fen : 0), 0);
-  const frozenFen = flows.reduce((s, f) => s + (f.status === 'frozen' ? f.fen : 0), 0);
+  // 佣金流水只追加，冻结流水不会因结算而修改；应按分佣记录的当前状态统计。
+  const uid = String(userId);
+  let totalFen = 0; let frozenFen = 0;
+  for (const rec of db.commissionRecords.all()) {
+    const split = rec.splitFen || {};
+    const fen = (rec.directUserId === uid ? Number(split.direct) || 0 : 0)
+      + (rec.indirectUserId === uid ? Number(split.indirect) || 0 : 0);
+    if (rec.status === 'settled') totalFen += fen;
+    else if (rec.status === 'frozen') frozenFen += fen;
+  }
   const acc = db.earnings.get(String(userId)) || {};
   // 活跃直推：近 30 天有已支付订单
   const cutoff = Date.now() - 30 * 86400 * 1000;
@@ -50,7 +70,7 @@ function referralProfile(db, userId) {
     earnedYuan: (totalFen / 100).toFixed(2),
     frozenYuan: (frozenFen / 100).toFixed(2),
     balanceFen: acc.balanceFen || 0,
-    withdrawEnabled: db.switches.get('withdrawEnabled') === true,
+    withdrawEnabled: String(process.env.NODE_ENV || '').toLowerCase() !== 'production' && db.switches.get('withdrawEnabled') === true,
   };
 }
 
@@ -89,6 +109,18 @@ function promotionEarnings(db, userId) {
   };
 }
 
-// 小程序码已迁移到 domain/wxmp.js（统一配置源 + access_token/图片缓存 + 失败降级），此处不再重复实现。
+// 下单前拒绝沿用历史异常邀请链，避免向本人或异常关系发放佣金。
+function assertReferralChain(db, userId) {
+  const seen = new Set();
+  let cursor = String(userId);
+  while (cursor) {
+    if (seen.has(cursor) || seen.size >= 10000) throw new Error('邀请关系链异常，请联系平台处理');
+    seen.add(cursor);
+    const user = db.users.get(cursor);
+    if (!user) throw new Error('邀请关系链异常，请联系平台处理');
+    cursor = user.directUserId ? String(user.directUserId) : '';
+  }
+}
 
-module.exports = { bindReferral, referralProfile, teamMembers, promotionEarnings };
+// 小程序码已迁移到 domain/wxmp.js（统一配置源 + access_token/图片缓存 + 失败降级）。
+module.exports = { bindReferral, assertReferralChain, referralProfile, teamMembers, promotionEarnings };

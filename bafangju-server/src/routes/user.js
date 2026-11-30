@@ -19,6 +19,10 @@ module.exports = function register(app, ctx) {
       // 配置统一来源：后台「系统设置」优先，回退环境变量（配置一次，登录/小程序码同时生效）
       const wxCfg = wxmp.getConfig(db);
       const wxConfigured = !!(wxCfg.appid && wxCfg.secret);
+      // 生产环境绝不可按客户端提供的设备号或 code 派生开发身份。
+      if (String(process.env.NODE_ENV || '').toLowerCase() === 'production' && !wxConfigured) {
+        return res.status(503).json({ error: '微信登录未配置，请联系平台' });
+      }
       const issue = (userId, extra) => ({
         ...extra,
         userId,
@@ -63,6 +67,30 @@ module.exports = function register(app, ctx) {
       const u = db.users.get(userId) || {};
       res.json(issue(userId, { nickname: u.nickname, avatarUrl: u.avatarUrl || '', devMode: true, created }));
     } catch (e) { res.status(400).json({ error: e.message }); }
+  });
+
+  // 仅解锁“我的”页面；手机号必须由微信一次性凭证在服务端换取。
+  app.get('/api/user/phone-status', requireUser, (req, res) => {
+    const binding = db.userPhoneBindings.get(req.user.id);
+    res.set('Cache-Control', 'no-store');
+    res.json({ authorized: !!binding, maskedPhone: binding ? binding.maskedPhone : '' });
+  });
+  app.post('/api/user/phone-authorize', requireUser, async (req, res) => {
+    const code = req.body && req.body.code;
+    if (typeof code !== 'string' || !code.trim() || code.length > 256) return res.status(400).json({ error: '手机号授权凭证无效，请重新授权' });
+    try {
+      const result = await wxmp.exchangePhoneCode(wxmp.getConfig(db), code);
+      const phone = result.phone;
+      const maskedPhone = phone.slice(0, 3) + '****' + phone.slice(-4);
+      const row = { id: String(req.user.id), phone, countryCode: result.countryCode, maskedPhone, authorizedAt: new Date().toISOString() };
+      if (db.userPhoneBindings.get(row.id)) db.userPhoneBindings.update(row.id, row);
+      else db.userPhoneBindings.insert(row);
+      audit(db, req.user.id, 'user.phone_authorized', {}); // 不记录手机号或一次性 code
+      res.set('Cache-Control', 'no-store');
+      res.json({ authorized: true, maskedPhone });
+    } catch (e) {
+      res.status(503).json({ error: '手机号授权暂未完成，请稍后重新授权' });
+    }
   });
 
   // ---------- 个人资料（昵称 / 头像，登录态自改，不接受 userId 入参以免越权） ----------
@@ -131,7 +159,11 @@ module.exports = function register(app, ctx) {
     try {
       // 首次下单前必须确认当前版本规则（V3.3 §5.2-1），未确认返回 RULES_NOT_CONFIRMED 供前端引导
       svc.assertRulesConfirmed(db, req.user.id);
-      const { order, replay } = svc.createOrder(db, { ...req.body, userId: req.user.id });
+      // 客户端只可选择商品、地址和幂等键；分佣归属不能由客户端指定。
+      // 暂无可靠的团队长/间推自动归属规则，保持未归属，不从请求体采信。
+      const { productId, addressId, idempotencyKey } = req.body || {};
+      promotion.assertReferralChain(db, req.user.id);
+      const { order, replay } = svc.createOrder(db, { productId, addressId, idempotencyKey, userId: req.user.id });
       // 广告归因：从视频观看页跳商品后下单，带上 sourceVideoId 记一条 order 事件
       const src = String((req.body || {}).sourceVideoId || '');
       if (src) {
@@ -281,7 +313,7 @@ module.exports = function register(app, ctx) {
       signed,
       browses,
       ad: adRec ? { status: adRec.status, startedAt: adRec.startedAt } : null,
-      adEnabled: db.switches.get('adTaskEnabled') === true,
+      adEnabled: String(process.env.NODE_ENV || '').toLowerCase() !== 'production' && db.switches.get('adTaskEnabled') === true,
       rewards,
       streak: {
         days: streakDays,
@@ -294,24 +326,25 @@ module.exports = function register(app, ctx) {
 
   app.post('/api/tasks/browse-start', requireUser, (req, res) => {
     try {
-      res.json({ ok: true, ...svc.startBrowse(db, { ...req.body, userId: req.user.id }) });
+      if (!req.body?.productId || !db.products.get(String(req.body.productId))) throw new Error('商品不存在');
+      res.json({ ok: true, ...svc.startBrowse(db, { productId: req.body?.productId, date: bizdate.today(), userId: req.user.id }) });
     } catch (e) { res.status(400).json({ error: e.message }); }
   });
   app.post('/api/tasks/browse-finish', requireUser, (req, res) => {
     try {
-      res.json({ ok: true, ...svc.finishBrowse(db, { ...req.body, userId: req.user.id }) });
+      res.json({ ok: true, ...svc.finishBrowse(db, { productId: req.body?.productId, date: bizdate.today(), userId: req.user.id }) });
     } catch (e) { res.status(400).json({ error: e.message }); }
   });
 
   // 广告任务（V3.15，§8.2）：流量主开通后启用；服务端校验观看 ≥15 秒，防止前端伪造
   app.post('/api/tasks/ad-start', requireUser, (req, res) => {
     try {
-      res.json({ ok: true, ...svc.startAdTask(db, { userId: req.user.id, date: req.body.date }) });
+      res.json({ ok: true, ...svc.startAdTask(db, { userId: req.user.id, date: bizdate.today() }) });
     } catch (e) { res.status(400).json({ error: e.message }); }
   });
   app.post('/api/tasks/ad-finish', requireUser, (req, res) => {
     try {
-      res.json({ ok: true, ...svc.finishAdTask(db, { userId: req.user.id, date: req.body.date }) });
+      res.json({ ok: true, ...svc.finishAdTask(db, { userId: req.user.id, date: bizdate.today() }) });
     } catch (e) { res.status(400).json({ error: e.message }); }
   });
 
@@ -366,7 +399,8 @@ module.exports = function register(app, ctx) {
 
   app.post('/api/tasks/complete', requireUser, (req, res) => {
     try {
-      const { value, replay } = svc.completeTask(db, { ...req.body, userId: req.user.id });
+      if (req.body?.taskType !== 'sign_in') throw new Error('请通过对应任务流程完成');
+      const { value, replay } = svc.completeTask(db, { taskType: 'sign_in', date: bizdate.today(), userId: req.user.id });
       res.json({ ok: true, replay, ...value });
     } catch (e) { res.status(400).json({ error: e.message }); }
   });

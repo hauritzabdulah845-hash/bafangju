@@ -10,10 +10,13 @@ document.querySelectorAll('#pane-orders .tr-item').forEach((el) => el.onclick = 
 });
 async function loadOrders() {
   const payType = document.getElementById('orderFilter').value;
-  const [list, anomalies] = await Promise.all([
+  let list, anomalies;
+  try { [list, anomalies] = await Promise.all([
     authed('/api/admin/orders' + (payType ? '?payType=' + payType : '')).then((r) => r.json()),
     authed('/api/admin/refund-anomalies').then((r) => r.json()).catch(() => null),
   ]);
+  if (!Array.isArray(list)) throw new Error(list && list.error || '订单数据异常');
+  } catch (e) { document.querySelector('#orders tbody').innerHTML = '<tr><td colspan="8">订单加载失败，请刷新重试</td></tr>'; toast('订单加载失败：' + (e.message || '网络错误'), 'err'); return; }
   paneData.orders = list;
   paneData.refundAnomalies = anomalies;
   refundAnomalyMap = {};
@@ -67,22 +70,25 @@ function renderOrders(list) {
         : (o.storeVerifiedAt ? '已核销 ' + String(o.storeVerifiedAt).slice(0, 16).replace('T', ' ')
           : (o.doneAt ? '完成 ' + String(o.doneAt).slice(0, 16).replace('T', ' ') : (DLV[o.deliveryType] || '快递'))));
     const btns = [];
-    if (o.status === 'paid' && (o.deliveryType || 'express') !== 'store') btns.push(`<button class="sm" data-act="shipOrder" data-id="${escHtml(o.id)}">发货</button>`);
-    if (o.status === 'paid' && o.deliveryType === 'store') btns.push(`<button class="sm" data-act="verifyOrder" data-id="${escHtml(o.id)}">核销</button>`, `<button class="sm ghost" data-act="completeOrder" data-id="${escHtml(o.id)}">强制完成</button>`);
-    if (o.status === 'shipped') btns.push(`<button class="sm ghost" data-act="completeOrder" data-id="${escHtml(o.id)}">完成</button>`);
+    const locked = refunding || o.refundPending || o.afterSaleStatus === 'applying';
+    if (!locked && o.status === 'paid' && (o.deliveryType || 'express') !== 'store') btns.push(`<button class="sm" data-act="shipOrder" data-id="${escHtml(o.id)}">发货</button>`);
+    if (!locked && o.status === 'paid' && o.deliveryType === 'store') btns.push(`<button class="sm" data-act="verifyOrder" data-id="${escHtml(o.id)}">核销</button>`, `<button class="sm ghost" data-act="completeOrder" data-id="${escHtml(o.id)}">强制完成</button>`);
+    if (!locked && o.status === 'shipped') btns.push(`<button class="sm ghost" data-act="completeOrder" data-id="${escHtml(o.id)}">完成</button>`);
     if (['paid', 'shipped', 'done'].includes(o.status) && !refunding && !refundFailed && !anomaly) btns.push(`<button class="sm plain" data-act="refund" data-id="${escHtml(o.id)}">退款</button>`);
     if (refunding && o.refundNo) btns.push(`<button class="sm ghost" data-act="syncRefund" data-id="${escHtml(o.id)}">查询退款</button>`);
     if (anomaly) btns.push(`<button class="sm" data-act="retryRefund" data-id="${escHtml(o.id)}">重试</button>`);
     if (o.afterSaleStatus === 'applying' && !refunding && !anomaly) btns.push(`<button class="sm" data-act="handleAfterSale" data-id="${escHtml(o.id)}" data-p1="true">受理</button>`, `<button class="sm ghost" data-act="handleAfterSale" data-id="${escHtml(o.id)}" data-p1="false">驳回</button>`);
     const statusCell = `<span class="tag ${sc}">${st}</span>${at ? `<div><span class="tag ${ac}" style="margin-top:3px">${at}</span></div>` : ''}`;
-    const anomalyLine = anomaly
-      ? `<div class="muted" style="color:var(--danger)">异常：${escHtml(anomaly.reason || '')} · 已重试 ${anomaly.attempts || 0} 次</div>` : '';
+    const receiver = o.receiverName || o.receiverPhone || o.receiverAddress ? `<div>收货：${escHtml(o.receiverName || '')} ${escHtml(o.receiverPhone || '')}<br>${escHtml(o.receiverRegion || '')} ${escHtml(o.receiverAddress || '')}</div>` : '';
+    const anomalyLine = (anomaly
+      ? `<div class="muted" style="color:var(--danger)">异常：${escHtml(anomaly.reason || '')} · 已重试 ${anomaly.attempts || 0} 次</div>` : '')
+      + (o.latePayment ? `<div class="muted" style="color:var(--danger)">取消后支付，待人工核对退款；微信交易号：${escHtml(o.latePayment.transactionId || '未提供')}</div>` : '');
     return `<tr>
       <td><div class="prod-cell">${thumbHtml(o.imageUrl, o.name)}<div><div class="p-name">${escHtml(o.name || o.productId)}</div><div class="muted">ID ${escHtml(o.id || '')} · ${escHtml(o.userId || '')}</div></div></div></td>
       <td><span class="tag ${pc}">${pt}</span></td>
       <td>${statusCell}</td>
       <td>${o.priceYuan}</td><td class="money">${o.paidYuan}</td><td>${o.step || '-'}</td>
-      <td class="muted">${escHtml(info)}${anomalyLine}</td><td>${btns.join(' ') || '<span class="muted">-</span>'}</td></tr>`;
+      <td class="muted">${escHtml(info)}${receiver}${anomalyLine}</td><td>${btns.join(' ') || '<span class="muted">-</span>'}</td></tr>`;
     }).join('');
 }
 // ---------- 履约（V3.5） ----------

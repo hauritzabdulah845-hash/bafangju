@@ -44,53 +44,62 @@ async function loadHome() {
 }
 
 // ==================== 核销 ====================
+function redeemKey() { return 'bfj_redeem_pending_' + MERCHANT.id; }
+function getPendingRedeem() {
+  const raw = localStorage.getItem(redeemKey());
+  if (!raw) return null;
+  try { const p = JSON.parse(raw); if (!p || !p.requestId || !p.code || !p.amountFen) throw Error('invalid'); return p; }
+  catch (_) { return { corrupt: true }; }
+}
 function renderVerify() {
   const el = document.getElementById('pane-verify');
+  const pending = getPendingRedeem();
   el.innerHTML = `
-    <div class="card">
-      <b>到店核销</b>
-      <div class="t-weak" style="margin-top:6px">输入用户出示的核销码与本次实际消费金额</div>
-      <div class="form-label">核销码</div>
-      <input id="vfCode" class="inp" type="text" placeholder="请输入核销码" autocomplete="off">
-      <div class="form-label">实际消费金额（元）</div>
-      <input id="vfAmount" class="inp" type="number" inputmode="decimal" placeholder="0.00" min="0" step="0.01">
-      <button id="vfBtn" class="btn-primary btn-block" onclick="doRedeem()">确认核销</button>
+    <div class="card"><b>到店核销</b>
+      <div class="t-weak">输入用户出示的券码和本次券前消费总额。</div>
+      ${pending ? `<div class="t-weak">存在未确认请求${pending.corrupt ? '（本地记录异常，请联系平台）' : '：券码 ' + escHtml(pending.code) + '，金额 ' + yuan(pending.amountFen)}。请重试或核查并结束，勿重新发起。</div>` : ''}
+      <div class="form-label">核销码</div><input id="vfCode" class="inp" type="text" value="${pending && !pending.corrupt ? escHtml(pending.code) : ''}" ${pending ? 'disabled' : ''}>
+      <div class="form-label">券前消费金额（元）</div><input id="vfAmount" class="inp" type="number" inputmode="decimal" value="${pending && !pending.corrupt ? fen2yuan(pending.amountFen) : ''}" ${pending ? 'disabled' : ''}>
+      <button id="vfBtn" class="btn-primary btn-block" onclick="doRedeem()" ${pending && pending.corrupt ? 'disabled' : ''}>${pending ? '重试原请求' : '确认核销'}</button>
+      ${pending && !pending.corrupt ? '<button id="vfCancel" class="btn-outline btn-block" onclick="cancelRedeem()">核查并结束原请求</button>' : ''}
       <div id="vfResult"></div>
-    </div>
-    <div class="card">
-      <b>服务费说明</b>
-      <div class="t-weak" style="margin-top:6px">券核销按消费金额计服务费（券 3% / 次卡 5%），核销成功后从收益中扣除，明细见「我的 → 收益明细」。</div>
     </div>`;
 }
-
+function showRedeemSuccess(r) {
+  localStorage.removeItem(redeemKey());
+  renderVerify();
+  document.getElementById('vfResult').innerHTML = `<div class="verify-result ok"><b>核销成功</b><br>消费金额：${yuan(r.alliance.amountFen)}<br>剩余次数：${Number(r.remainingTimes) || 0}<br>服务费：${yuan(r.grossFeeFen)}</div>`;
+}
 async function doRedeem() {
-  const code = document.getElementById('vfCode').value.trim();
-  const amount = Number(document.getElementById('vfAmount').value);
-  const box = document.getElementById('vfResult');
-  if (!code) { toast('请输入用户出示的核销码', 'err'); return; }
-  if (!amount || amount <= 0) { toast('请填写本次实际消费金额', 'err'); return; }
-  const btn = document.getElementById('vfBtn');
-  btn.disabled = true;
-  try {
-    const r = await apiPost('/api/merchant/coupons/redeem', { code, amountFen: Math.round(amount * 100) });
-    box.innerHTML = `<div class="verify-result ok">
-      <b>✓ 核销成功</b><br>
-      消费金额：${yuan(r.alliance.amountFen)}<br>
-      券服务费：${yuan(r.couponFeeFen)}　核验费：${yuan(r.verifyFeeFen)}<br>
-      服务费合计：${yuan(r.grossFeeFen)}
-    </div>`;
-    document.getElementById('vfCode').value = '';
-    document.getElementById('vfAmount').value = '';
-    toast('核销成功');
-  } catch (e) {
-    box.innerHTML = `<div class="verify-result fail"><b>✕ 核销失败</b><br>${escHtml(e.message)}</div>`;
-  } finally {
-    btn.disabled = false;
+  let pending = getPendingRedeem();
+  if (pending && pending.corrupt) return toast('本地请求记录异常，请联系平台', 'err');
+  if (!pending) {
+    const code = document.getElementById('vfCode').value.trim();
+    const amount = Number(document.getElementById('vfAmount').value);
+    if (!code || !amount || amount <= 0) return toast('请填写券码和消费金额', 'err');
+    const requestId = 'r' + Date.now().toString(36) + Math.random().toString(36).slice(2) + Math.random().toString(36).slice(2);
+    pending = { code, amountFen: Math.round(amount * 100), requestId };
+    try { localStorage.setItem(redeemKey(), JSON.stringify(pending)); } catch (_) { return toast('无法保存请求，请勿继续', 'err'); }
+    renderVerify();
   }
+  const btn = document.getElementById('vfBtn'); btn.disabled = true;
+  const cancel = document.getElementById('vfCancel'); if (cancel) cancel.disabled = true;
+  try { showRedeemSuccess(await apiPost('/api/merchant/coupons/redeem', pending)); }
+  catch (_) { document.getElementById('vfResult').textContent = '结果未确认，请重试原请求或核查并结束。'; btn.disabled = false; if (cancel) cancel.disabled = false; }
+}
+async function cancelRedeem() {
+  const pending = getPendingRedeem(); if (!pending || pending.corrupt) return;
+  if (!confirm('将核查并封存原请求：已成功则显示结果，未成功则取消。继续？')) return;
+  const btn = document.getElementById('vfBtn'); const cancel = document.getElementById('vfCancel'); btn.disabled = true; cancel.disabled = true;
+  try {
+    const r = await apiPost('/api/merchant/coupons/redeem-cancel', { requestId: pending.requestId });
+    if (r.state === 'completed') showRedeemSuccess(r.result);
+    else if (r.state === 'cancelled') { localStorage.removeItem(redeemKey()); renderVerify(); toast('原请求已取消，未扣次'); }
+  } catch (_) { document.getElementById('vfResult').textContent = '核查失败，请保留请求并重试。'; btn.disabled = false; cancel.disabled = false; }
 }
 
 // ==================== 商品 ====================
-let P = { cats: [], list: [], editingId: '', imageUrl: '' };
+let P = { cats: [], list: [], editingId: '', imageUrl: '', detailImages: [], uploading: false };
 
 async function loadProducts() {
   const el = document.getElementById('pane-products');
@@ -126,7 +135,7 @@ function renderProducts() {
         <div class="col-flex">
           <div class="row-between"><span class="li-title">${escHtml(p.name)}</span>${productStatusHtml(p)}</div>
           <div class="li-sub">售价 ${yuan(p.priceFen)} · 成本 ${yuan(p.costFen)} · ${p.deliveryType === 'store' ? '到店自提/核销' : '快递到家'}</div>
-          ${p.status === 'rejected' && p.reviewReason ? `<div class="li-sub" style="color:#C5221F">驳回原因：${escHtml(p.reviewReason)}</div>` : ''}
+          ${p.status === 'rejected' && p.reviewNote ? `<div class="li-sub" style="color:#C5221F">驳回原因：${escHtml(p.reviewNote)}</div>` : ''}
           <div class="li-actions"><button class="btn-outline btn-sm" onclick="editProduct('${escHtml(p.id)}')">修改重提</button></div>
         </div>
       </div>
@@ -149,11 +158,18 @@ function renderProducts() {
         <option value="express" ${editing && editing.deliveryType !== 'store' ? 'selected' : ''}>快递到家</option>
         <option value="store" ${editing && editing.deliveryType === 'store' ? 'selected' : ''}>到店自提/核销</option>
       </select>
-      <div class="form-label">商品图</div>
+      <div class="form-label">商品主图（必填）</div>
       <div class="img-picker">
         <div id="pdImgBox">${P.imageUrl ? `<img class="img-preview" src="${escHtml(P.imageUrl)}" alt="" onerror="imgFallback(this,'🖼️','thumb-ph')">` : ''}</div>
         <div class="img-btn" id="pdImgBtn" onclick="pickProductImage()">＋</div>
       </div>
+      <div class="form-label">商品文字说明（必填，最多2000字）</div>
+      <textarea id="pdDescription" class="inp" maxlength="2000" placeholder="规格、特点及购买须知">${editing ? escHtml(editing.description || '') : ''}</textarea>
+      <div class="form-label">履约说明（选填）</div>
+      <textarea id="pdFulfillment" class="inp" maxlength="500" placeholder="配送范围、发货时间或到店使用条件">${editing ? escHtml(editing.fulfillmentNote || '') : ''}</textarea>
+      <div class="form-label">详情图（选填，最多9张）</div>
+      <div id="pdDetails"></div>
+      <button class="btn-outline btn-sm" type="button" onclick="pickProductDetail()">添加详情图</button>
       <div style="display:flex;gap:10px;margin-top:16px">
         <button id="pdSubmit" class="btn-primary" style="flex:1" onclick="submitProduct()">${editing ? '保存并重新提交审核' : '提交审核'}</button>
         ${editing ? '<button class="btn-gray" onclick="cancelEditProduct()">取消</button>' : ''}
@@ -162,12 +178,16 @@ function renderProducts() {
     </div>
     <b style="display:block;margin:6px 2px 10px">我的商品（${P.list.length}）</b>
     ${listHtml}`;
+  renderProductDetails();
 }
 
 function pickProductImage() {
+  if (P.uploading) return;
+  P.uploading = true;
   const btn = document.getElementById('pdImgBtn');
   btn.textContent = '…';
   pickImage((err, url) => {
+    P.uploading = false;
     btn.textContent = '＋';
     if (err) { toast(err.message, 'err'); return; }
     P.imageUrl = url;
@@ -175,26 +195,51 @@ function pickProductImage() {
   });
 }
 
+function renderProductDetails() {
+  const el = document.getElementById('pdDetails');
+  if (!el) return;
+  el.innerHTML = P.detailImages.map((url, i) => `<div style="display:flex;align-items:center;gap:8px;margin:8px 0"><a href="${escHtml(url)}" target="_blank" rel="noopener"><img class="img-preview" src="${escHtml(url)}" alt="详情图 ${i + 1}" onerror="imgFallback(this,'图片','thumb-ph')"></a>${i ? `<button type="button" class="btn-outline btn-sm" onclick="moveProductDetail(${i})">前移</button>` : ''}<button type="button" class="btn-outline btn-sm" onclick="removeProductDetail(${i})">删除</button></div>`).join('');
+}
+function pickProductDetail() {
+  if (P.uploading) return;
+  if (P.detailImages.length >= 9) { toast('详情图最多9张', 'err'); return; }
+  P.uploading = true;
+  pickImage((err, url) => {
+    P.uploading = false;
+    if (err) { toast(err.message, 'err'); return; }
+    P.detailImages.push(url); renderProductDetails();
+  });
+}
+function removeProductDetail(i) { P.detailImages.splice(i, 1); renderProductDetails(); }
+function moveProductDetail(i) { if (i > 0) { [P.detailImages[i - 1], P.detailImages[i]] = [P.detailImages[i], P.detailImages[i - 1]]; renderProductDetails(); } }
+
 function editProduct(id) {
+  if (P.uploading) { toast('请等待图片上传完成', 'err'); return; }
   const p = P.list.find((x) => x.id === id);
   if (!p) return;
   P.editingId = id;
-  P.imageUrl = p.imageUrl || '';
+  P.imageUrl = p.imageUrl || ''; P.detailImages = (p.detailImages || []).slice();
   renderProducts();
   document.getElementById('pageBody').scrollTop = 0;
 }
 
 function cancelEditProduct() {
-  P.editingId = ''; P.imageUrl = '';
+  if (P.uploading) { toast('请等待图片上传完成', 'err'); return; }
+  P.editingId = ''; P.imageUrl = ''; P.detailImages = [];
   renderProducts();
 }
 
 async function submitProduct() {
+  if (P.uploading) { toast('请等待图片上传完成', 'err'); return; }
   const name = document.getElementById('pdName').value.trim();
+  const description = document.getElementById('pdDescription').value.trim();
+  const fulfillmentNote = document.getElementById('pdFulfillment').value.trim();
   const priceYuan = Number(document.getElementById('pdPrice').value);
   const costYuan = Number(document.getElementById('pdCost').value);
   if (!P.cats.length) { toast('平台还没有可选类目，请联系平台客服', 'err'); return; }
   if (!name) { toast('请填写商品名称', 'err'); return; }
+  if (!P.imageUrl) { toast('请上传商品主图', 'err'); return; }
+  if (!description) { toast('请填写商品文字说明', 'err'); return; }
   if (!(priceYuan > 0)) { toast('请填写正确的售价', 'err'); return; }
   if (!(costYuan >= 0) || costYuan >= priceYuan) { toast('成本价需低于售价', 'err'); return; }
   const body = {
@@ -203,7 +248,7 @@ async function submitProduct() {
     priceFen: Math.round(priceYuan * 100),
     costFen: Math.round(costYuan * 100),
     deliveryType: document.getElementById('pdDelivery').value,
-    imageUrl: P.imageUrl,
+    imageUrl: P.imageUrl, description, fulfillmentNote, detailImages: P.detailImages.slice(),
   };
   const btn = document.getElementById('pdSubmit');
   btn.disabled = true;
@@ -211,7 +256,7 @@ async function submitProduct() {
     if (P.editingId) await apiPost('/api/merchant/products/update', { ...body, productId: P.editingId });
     else await apiPost('/api/merchant/products/create', body);
     toast('已提交，等平台审核');
-    P.editingId = ''; P.imageUrl = '';
+    P.editingId = ''; P.imageUrl = ''; P.detailImages = [];
     loadProducts();
   } catch (e) {
     toast(e.message, 'err');
@@ -458,8 +503,9 @@ function renderCoupons() {
   const pane = document.getElementById('pane-sub');
   const listHtml = C.list.length ? C.list.map((c) => `
     <div class="list-item">
-      <div class="row-between"><span class="li-title" style="font-size:14px">${escHtml(c.title)}</span><span class="tag ${c.status === 'valid' ? 'tag-green' : 'tag-gray'}">${c.status === 'valid' ? '发放中' : '已停发'}</span></div>
-      <div class="li-sub">${couponTypeText(c)} · 已领 ${c.claimedQty || 0}${c.totalQty ? ' / ' + c.totalQty : ''} · 已核销 ${c.redeemedQty || 0}</div>
+      <div class="row-between"><span class="li-title" style="font-size:14px">${escHtml(c.title)}</span><span class="tag ${c.status === 'valid' ? 'tag-green' : 'tag-gray'}">${({valid:'发放中',paused:'已停发',pending_review:'待审核',rejected:'已驳回'})[c.status] || escHtml(c.status)}</span></div>
+      <div class="li-sub">${couponTypeText(c)} · 已领 ${c.claimed || 0}${c.totalQty ? ' / ' + c.totalQty : ''} · 已核销 ${c.used || 0}</div>
+      ${c.status === 'rejected' ? `<div class="li-sub">驳回原因：${escHtml(c.reviewNote || '')}，请重新创建提交审核</div>` : ''}
     </div>`).join('') : '<div class="muted-empty">还没有优惠券</div>';
 
   pane.innerHTML = subHeadHtml(SUB_TITLES.coupons) + `
@@ -488,7 +534,7 @@ function renderCoupons() {
       </div>
       <div class="form-label">有效天数</div>
       <input id="cpDays" class="inp" type="number" inputmode="numeric" value="30">
-      <button id="cpBtn" class="btn-primary btn-block" onclick="createCoupon()">创建</button>
+      <button id="cpBtn" class="btn-primary btn-block" onclick="createCoupon()">提交审核</button>
     </div>
     <b style="display:block;margin:6px 2px 10px">我的券（${C.list.length}）</b>
     ${listHtml}`;
@@ -511,7 +557,7 @@ async function createCoupon() {
   btn.disabled = true;
   try {
     await apiPost('/api/merchant/coupons/create', body);
-    toast('已创建');
+    toast('已提交审核');
     loadCoupons(document.getElementById('pane-sub'));
   } catch (e) {
     toast(e.message, 'err');

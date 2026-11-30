@@ -38,6 +38,7 @@ const adReward = require('./domain/adReward');
 const adCenter = require('./domain/adCenter');
 const ops = require('./domain/ops');
 const content = require('./domain/content');
+const switchCenter = require('./domain/switchCenter');
 const { fenToYuan } = require('./domain/money');
 const loginLimiter = require('./domain/loginLimiter');
 const bizdate = require('./domain/bizdate');
@@ -135,6 +136,7 @@ function buildContext({ db, UPLOAD_DIR, PRIVATE_UPLOAD_DIR }) {
       refund.markSuccess(db, current, { refundId: r.refundId, refundNo, source });
       try {
         const local = svc.refundOrder(db, { orderId: current.id, operator });
+        if (current.afterSaleStatus === 'applying') db.orders.update(current.id, { afterSaleStatus: 'approved', afterSaleHandledAt: new Date().toISOString(), afterSaleHandledBy: operator });
         refund.closeAnomalies(db, current.id, '退款完成', operator);
         audit(db, operator, 'refund.finalize_success', { orderId: current.id, refundNo, source });
         return { ok: true, finalized: true, status, local };
@@ -226,7 +228,7 @@ function buildContext({ db, UPLOAD_DIR, PRIVATE_UPLOAD_DIR }) {
     db, UPLOAD_DIR, PRIVATE_UPLOAD_DIR,
     audit, svc, auth, pay, adminAuth, adminUsers, loginLimiter, bizdate, promotion, wxmp, risk, fulfillment, coupon, ad,
     ladder, quarter, dividend, levelDomain, nearby, orderIndex, merchant, userAccount,
-    upload, catalog, commission, transfer, withdraw, ops, content, adReward, adCenter, refund,
+    upload, catalog, commission, transfer, withdraw, ops, content, adReward, adCenter, refund, switchCenter,
     fenToYuan,
     attachUser, requireUser, pub, ensureWxRefund, applyRefundResult, syncRefundOrder, sweepProcessingRefunds,
   };

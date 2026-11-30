@@ -43,7 +43,7 @@ function couponStats(db, couponId) {
 /** 商家建券（满减 / 折扣 / 次卡）；次卡支持 totalTimes 多次核销（V4.6） */
 function createCoupon(db, {
   merchantId, title, type = 'cash', amountOffFen, discountRate,
-  minSpendFen = 0, totalQty, perUserLimit, validDays, validUntil, totalTimes,
+  minSpendFen = 0, totalQty, perUserLimit, validDays, validUntil, totalTimes, reviewRequired = false,
 }) {
   if (!db.merchants.get(String(merchantId))) throw new Error('商家不存在');
   if (!title || String(title).trim().length < 2) throw new Error('券名称必填（至少 2 字）');
@@ -78,7 +78,7 @@ function createCoupon(db, {
     perUserLimit: limit,
     validDays: days,
     validUntil: validUntil || null,
-    status: 'valid', // valid | paused
+    status: reviewRequired ? 'pending_review' : 'valid', // 待审核仅由受信调用方开启；历史券状态不变
     createdAt: nowISO(),
   });
   audit(db, `merchant:${merchantId}`, 'coupon.create', {
@@ -103,6 +103,7 @@ function setCouponStatus(db, { merchantId, couponId, status, operator = 'merchan
   if (!c) throw new Error('券不存在');
   if (String(c.merchantId) !== String(merchantId)) throw new Error('无权操作其他商家的券');
   if (!['valid', 'paused'].includes(status)) throw new Error('status 只能为 valid / paused');
+  if (!['valid', 'paused'].includes(c.status)) throw new Error('待审核或驳回的券不能自行恢复发放');
   if (c.status === status) return c; // 幂等：重复点击不改状态、不重复记审计
   c.status = status;
   c.statusUpdatedAt = nowISO();
@@ -114,12 +115,31 @@ function setCouponStatus(db, { merchantId, couponId, status, operator = 'merchan
   return c;
 }
 
+/** 审核新券；商家不能自行修改审核状态。 */
+function reviewCoupon(db, { couponId, approved, reason, operator }) {
+  const c = db.coupons.get(String(couponId));
+  if (!c) throw new Error('券不存在');
+  if (c.status !== 'pending_review') throw new Error('该券不在待审核状态');
+  if (typeof approved !== 'boolean') throw new Error('审核结果无效');
+  const note = String(reason || '').trim();
+  if (!approved && !note) throw new Error('驳回必须填写原因');
+  if (note.length > 200) throw new Error('审核原因不能超过200字');
+  const merchant = db.merchants.get(c.merchantId);
+  if (approved && (!merchant || merchant.status !== 'active')) throw new Error('商家不可用，不能通过审核');
+  db.coupons.update(c.id, { status: approved ? 'valid' : 'rejected', reviewNote: approved ? '' : note, reviewedAt: nowISO() });
+  audit(db, operator || 'admin', 'coupon.review', { couponId: c.id, merchantId: c.merchantId, approved, reason: approved ? '' : note });
+  return c;
+}
+
 /** 用户可领取的券（有效、有库存、未超限领） */
 function listAvailableCoupons(db, { userId, merchantId } = {}) {
   const now = Date.now();
   const out = [];
   for (const c of db.coupons.all()) {
     if (c.status !== 'valid') continue;
+    const merchant = db.merchants.get(c.merchantId);
+    // 停用或已不存在的商家不能继续吸引用户领券；已领券另行保留。
+    if (!merchant || merchant.status !== 'active') continue;
     if (merchantId && String(c.merchantId) !== String(merchantId)) continue;
     if (c.validUntil && new Date(c.validUntil).getTime() < now) continue;
     const stats = couponStats(db, c.id);
@@ -142,6 +162,8 @@ function listAvailableCoupons(db, { userId, merchantId } = {}) {
 function claimCoupon(db, { couponId, userId }) {
   const coupon = db.coupons.get(String(couponId));
   if (!coupon) throw new Error('券不存在');
+  const merchant = db.merchants.get(coupon.merchantId);
+  if (!merchant || merchant.status !== 'active') throw new Error('商家暂不可用，暂不能领券');
   if (coupon.status !== 'valid') throw new Error('该券已停止发放');
   const now = Date.now();
   if (coupon.validUntil && new Date(coupon.validUntil).getTime() < now) throw new Error('该券已过期');
@@ -179,6 +201,8 @@ function listUserCoupons(db, userId) {
     .map((c) => {
       const coupon = db.coupons.get(c.couponId) || {};
       const m = db.merchants.get(c.merchantId) || {};
+      // 已领券不作废；停用商家不能核销，应提示用户联系客服。
+      const merchantUnavailable = m.status !== 'active';
       // 次卡部分核销（using）同样会过期；旧数据无 totalTimes 视为 1
       const totalTimes = Math.max(1, Number(c.totalTimes) || Number(coupon.totalTimes) || 1);
       const usedTimes = Math.max(0, Number(c.usedTimes) || 0);
@@ -192,6 +216,7 @@ function listUserCoupons(db, userId) {
         remainingTimes: Math.max(0, totalTimes - usedTimes),
         status: expired ? 'expired' : (exhausted ? 'used' : c.status),
         merchantName: m.name || '',
+        merchantUnavailable,
         // 到店消费导向：带上门店位置，用户可直接导航（V4.4）
         merchantAddress: m.address || '',
         merchantLat: m.lat == null ? null : m.lat,
@@ -368,6 +393,45 @@ function redeemCoupon(db, { code, merchantId, amountFen, operator = 'merchant' }
   };
 }
 
+/** 按商家与请求号保存完整结果，重复请求只返回首次结果；写入和核销账本在同一事务。 */
+function redeemCouponAtomic(db, { code, merchantId, amountFen, requestId, operator }) {
+  if (typeof requestId !== 'string' || !/^[A-Za-z0-9_-]{16,100}$/.test(requestId)) {
+    throw new Error('请升级商家端，核销必须提供有效请求号');
+  }
+  const mid = String(merchantId || '');
+  const normalizedCode = String(code || '').trim();
+  const amount = Number(amountFen);
+  if (!mid || !normalizedCode || !Number.isInteger(amount) || amount <= 0) throw new Error('核销参数无效');
+  const key = `${mid}:${requestId}`;
+  return db.runCouponTransaction(() => {
+    const existing = db.couponRedeemRequests.get(key);
+    if (existing) {
+      if (existing.cancelled) throw new Error('核销请求已取消，请重新发起');
+      if (existing.code !== normalizedCode || existing.amountFen !== amount) throw new Error('核销请求号与原请求不一致');
+      return { ...existing.result, replay: true };
+    }
+    const result = redeemCoupon(db, { code: normalizedCode, merchantId: mid, amountFen: amount, operator });
+    // 以纯 JSON 固定返回快照，避免后续次卡核销改变首次返回结果。
+    const snapshot = JSON.parse(JSON.stringify(result));
+    db.couponRedeemRequests.insert({ id: key, merchantId: mid, requestId, code: normalizedCode, amountFen: amount, result: snapshot, createdAt: nowISO() });
+    return { ...snapshot, replay: false };
+  });
+}
+
+/** 终止未知结果的请求：先落取消标记，再允许客户端发起新的请求。 */
+function cancelRedeemRequest(db, { merchantId, requestId }) {
+  if (typeof requestId !== 'string' || !/^[A-Za-z0-9_-]{16,100}$/.test(requestId)) throw new Error('核销请求号无效');
+  const mid = String(merchantId || '');
+  if (!mid) throw new Error('商家身份无效');
+  const key = `${mid}:${requestId}`;
+  return db.runCouponTransaction(() => {
+    const row = db.couponRedeemRequests.get(key);
+    if (row && !row.cancelled) return { state: 'completed', result: row.result };
+    if (!row) db.couponRedeemRequests.insert({ id: key, merchantId: mid, requestId, cancelled: true, createdAt: nowISO() });
+    return { state: 'cancelled' };
+  });
+}
+
 /** 核销前查券（不产生任何副作用）：给商家端展示券面 + 判断可用性（含次卡剩余次数） */
 function lookupCoupon(db, { code, merchantId }) {
   const c = String(code || '').trim();
@@ -524,6 +588,7 @@ module.exports = {
   COUPON_TYPES,
   couponStats,
   createCoupon,
+  reviewCoupon,
   setCouponStatus,
   listMerchantCoupons,
   listAvailableCoupons,
@@ -531,6 +596,8 @@ module.exports = {
   listUserCoupons,
   discountOf,
   redeemCoupon,
+  redeemCouponAtomic,
+  cancelRedeemRequest,
   lookupCoupon,
   listFeeBills,
   feeBillSummary,

@@ -27,7 +27,7 @@ const CONTENT_DEFS = [
   { key: 'agreement.terms', group: '协议', title: '用户协议全文', hint: '分段请用空行分隔；留空则用小程序内置全文', maxLen: 8000, multiline: true },
   // 首页
   { key: 'home.notice', group: '首页', title: '首页 · 阶梯说明', hint: '首页底部关于阶梯优惠的说明', maxLen: 200, multiline: true },
-  { key: 'home.dividend', group: '首页', title: '首页 · 分红说明', hint: '首页「我的分红」卡说明', maxLen: 200, multiline: true },
+  { key: 'home.dividend', group: '首页', title: '首页 · 分红说明（当前首页未显示）', hint: '当前首页没有分红卡，保存暂不会展示；请勿用于发布公告', maxLen: 200, multiline: true },
   // 各处合规声明
   { key: 'promotion.note', group: '合规声明', title: '推广返利 · 说明', hint: '推广收益与间推说明', maxLen: 300, multiline: true },
   { key: 'tasks.note', group: '合规声明', title: '任务中心 · 贡献值声明', hint: '贡献值不兑现/不提现等口径', maxLen: 300, multiline: true },
@@ -55,7 +55,7 @@ function listContent(db) {
   const items = {};
   let latest = '';
   for (const row of db.content.all()) {
-    if (!row.body) continue; // 清空 = 回落内置
+    if (!DEF_MAP.has(row.key) || !row.body) continue; // 清空 = 回落内置
     items[row.key] = row.body;
     if (!latest || String(row.updatedAt || '') > latest) latest = String(row.updatedAt || '');
   }
@@ -73,9 +73,36 @@ function adminListContent(db) {
   };
 }
 
+const TAB_PATHS = new Set(['pages/index/index', 'pages/orders/orders', 'pages/ads/ads', 'pages/returns/returns', 'pages/profile/profile']);
+const MENU_KEYS = new Set(['returns', 'rebuy', 'coupons', 'address', 'dividend', 'promotion', 'withdraw', 'messages', 'tasks', 'rules', 'privacy', 'terms']);
+function validateStructuredContent(key, body) {
+  if (!body.trim()) return;
+  if (key === 'filing.policeLink') {
+    let url; try { url = new URL(body.trim()); } catch (_) { throw new Error('公安备案链接必须是 HTTPS 政府网站地址'); }
+    const host = url.hostname.toLowerCase();
+    if (url.protocol !== 'https:' || !(host === 'gov.cn' || host.endsWith('.gov.cn')) || url.username || url.password) throw new Error('公安备案链接必须是 HTTPS 政府网站地址');
+  }
+  if (!['tabbar.items', 'profile.menu'].includes(key)) return;
+  let value; try { value = JSON.parse(body); } catch (_) { throw new Error('请填写有效 JSON 格式'); }
+  if (key === 'tabbar.items') {
+    if (!Array.isArray(value) || value.length < 2 || value.length > 5) throw new Error('底部导航需为 2 至 5 项数组');
+    const used = new Set();
+    for (const item of value) {
+      if (!item || !TAB_PATHS.has(item.pagePath) || used.has(item.pagePath) || typeof item.text !== 'string' || !item.text.trim() || Array.from(item.text).length > 5) throw new Error('底部导航页面须存在且不重复，名称须为 1 至 5 字');
+      used.add(item.pagePath);
+    }
+  } else {
+    if (!value || typeof value !== 'object' || Array.isArray(value)) throw new Error('菜单配置须为 JSON 对象');
+    for (const [k, v] of Object.entries(value)) {
+      if (!MENU_KEYS.has(k) || typeof v !== 'string' || !v.trim() || Array.from(v).length > 12) throw new Error('菜单键须存在，名称须为 1 至 12 字');
+    }
+  }
+}
+
 function setContent(db, { key, body, operator = 'admin' } = {}) {
   const def = assertKey(key);
   const text = String(body == null ? '' : body);
+  validateStructuredContent(key, text);
   if (text.length > def.maxLen) throw new Error(`「${def.title}」不超过 ${def.maxLen} 字（当前 ${text.length}）`);
   const row = db.content.where((r) => r.key === key)[0];
   if (row) {
@@ -115,7 +142,9 @@ function filingInfo(db) {
 
   let policeLink = '';
   if (policeNo) {
-    if (policeLinkCfg && /^https?:\/\//i.test(policeLinkCfg)) {
+    let validLink = false;
+    if (policeLinkCfg) { try { validateStructuredContent('filing.policeLink', policeLinkCfg); validLink = true; } catch (_) {} }
+    if (validLink) {
       policeLink = policeLinkCfg;
     } else {
       // 从「X公网安备 XXXXXXXXXXXX号」中提取连续数字作为 recordcode

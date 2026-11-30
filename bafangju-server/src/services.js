@@ -38,9 +38,20 @@ function ensureProgress(db, userId, category, n) {
  * 返回应付金额（分）；步位范围 1..m+4（全价段 m 单 + 让利段 4 单），无免单步位。
  */
 function createOrder(db, { userId, productId, addressId, idempotencyKey, directUserId, indirectUserId, leaderUserId }) {
-  const { value: order, replay } = db.idempotency.run(`create:${idempotencyKey}`, () => {
+  if (typeof idempotencyKey !== 'string' || !idempotencyKey.trim() || idempotencyKey.length > 128) throw new Error('下单请求号无效，请重新发起');
+  const validateReplay = (old) => {
+    if (String(old.productId) !== String(productId) || String(old.addressId || '') !== String(addressId || '')) throw new Error('下单请求号与原商品或地址不一致');
+    return { order: db.orders.get(old.id) || old, replay: true };
+  };
+  // Preserve retry of requests saved before user-scoped keys were introduced.
+  const legacy = db.idempotency.keys.get(`create:${idempotencyKey}`);
+  if (legacy && String(legacy.userId) === String(userId)) return validateReplay(legacy);
+  const key = `create:v2:${JSON.stringify([String(userId), idempotencyKey])}`;
+  const saved = db.idempotency.keys.get(key);
+  if (saved) return validateReplay(saved);
+  const { value: order, replay } = db.idempotency.run(key, () => {
     const product = db.products.get(productId);
-    if (!product || product.status !== 'on_sale') throw new Error('商品不可售');
+    if (!require('./domain/catalog').isProductPurchasable(db, product)) throw new Error('商品不可售或所属商家已停用');
     const category = db.categories.get(product.categoryId);
     if (!category) throw new Error('类目不存在');
     // 收货信息：快递到家商品必须选择地址簿地址（订单快照固化，后续改地址不追溯）
@@ -482,15 +493,14 @@ function runQuarterPayout(db, { quarterLabel, operator = 'admin' }) {
     }
     return { replay: true, paidFen: existing.paidFen, paidCount: existing.paidCount, note: `本季度已发放（批次 ${existing.id}），跳过` };
   }
-  const eligible = db.quarterEligibility.where((r) => r.quarter === quarterLabel && r.eligible);
-  if (eligible.length === 0) return { replay: false, paidFen: 0, paidCount: 0, note: '无达标用户，本季度不分红' };
-  // 同一用户多次核算取最近一次快照
+  // 先取每人最新资格快照，再筛选达标；不能让较早达标记录覆盖后来的不达标结果。
   const latest = new Map();
-  for (const r of eligible) {
+  for (const r of db.quarterEligibility.where((item) => item.quarter === quarterLabel)) {
     const prev = latest.get(r.userId);
-    if (!prev || r.ts > prev.ts) latest.set(r.userId, r);
+    if (!prev || r.ts >= prev.ts) latest.set(r.userId, r);
   }
-  const rows = [...latest.values()];
+  const rows = [...latest.values()].filter((r) => r.eligible);
+  if (rows.length === 0) return { replay: false, paidFen: 0, paidCount: 0, note: '无达标用户，本季度不分红' };
   const sumPerf = rows.reduce((s, r) => s + r.quarterConsumptionFen, 0);
   const sumAct = rows.reduce((s, r) => s + r.activeUserRatio, 0);
   const sumAd = rows.reduce((s, r) => s + r.adSpendFen, 0);
@@ -519,6 +529,7 @@ function runQuarterPayout(db, { quarterLabel, operator = 'admin' }) {
 
 /** 广告任务（§8.2）：流量主开通后启用；观看 ≥15 秒由服务端校验，开通前开关默认关 */
 function startAdTask(db, { userId, date }) {
+  if (String(process.env.NODE_ENV || '').toLowerCase() === 'production') throw new Error('广告任务暂不可用，尚未接入可信完成凭证');
   if (db.switches.get('adTaskEnabled') !== true) throw new Error('广告任务尚未开通');
   const exist = db.taskRecords.where((r) => r.userId === userId && r.taskType === 'ad' && r.date === date)[0];
   if (exist && exist.status === 'done') throw new Error('今日广告任务已完成');
@@ -528,6 +539,7 @@ function startAdTask(db, { userId, date }) {
 }
 
 function finishAdTask(db, { userId, date, minDwellMs = 15000, now = Date.now() }) {
+  if (String(process.env.NODE_ENV || '').toLowerCase() === 'production') throw new Error('广告任务暂不可用，尚未接入可信完成凭证');
   if (db.switches.get('adTaskEnabled') !== true) throw new Error('广告任务尚未开通');
   const rec = db.taskRecords.where((r) => r.userId === userId && r.taskType === 'ad' && r.date === date)[0];
   if (!rec || rec.status !== 'started') throw new Error('请先开始广告任务');

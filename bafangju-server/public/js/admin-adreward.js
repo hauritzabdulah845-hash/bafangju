@@ -402,7 +402,17 @@ function nowLocalInput() {
 }
 
 async function loadRewardWithdrawals() {
-  const data = await authed('/api/admin/reward-withdrawals').then((r) => r.json());
+  let data;
+  try {
+    const response = await authed('/api/admin/reward-withdrawals');
+    data = await response.json();
+    if (!response.ok || !Array.isArray(data.withdrawals)) throw new Error(data.error || '读取失败');
+  } catch (e) {
+    document.querySelector('#rewardWithdrawals tbody').innerHTML = '<tr><td colspan="9">历史提现读取失败，请检查权限或重试</td></tr>';
+    const notice = document.getElementById('rwSwitchNotice');
+    if (notice) { notice.style.display = ''; notice.textContent = '无法确认历史提现状态：' + (e.message || '请重试'); }
+    return;
+  }
   const switchOn = !!data.switchOn;
   const notice = document.getElementById('rwSwitchNotice');
   if (notice) {

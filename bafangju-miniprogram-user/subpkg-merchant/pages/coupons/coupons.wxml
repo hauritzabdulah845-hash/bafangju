@@ -14,7 +14,7 @@
     <input class="ipt half" type="number" placeholder="每人限领几张" value="{{perUserLimit}}" data-k="perUserLimit" bindinput="onInput" />
     <input class="ipt half" type="number" placeholder="领取后有效天数" value="{{validDays}}" data-k="validDays" bindinput="onInput" />
   </view>
-  <view class="btn" bindtap="create">{{creating ? '提交中…' : '创建并开始发放'}}</view>
+  <view class="btn" bindtap="create">{{creating ? '提交中…' : '提交审核'}}</view>
 </view>
 
 <view class="card coupon-card" wx:for="{{list}}" wx:key="id">
@@ -24,8 +24,9 @@
   </view>
   <view class="t-weak" style="margin-top:8rpx">{{item.typeText}} · 领取后 {{item.validDays}} 天有效 · 每人限领 {{item.perUserLimit}} 张</view>
   <view class="t-weak" style="margin-top:6rpx">已领 {{item.claimed}} 张 · 已核销 {{item.used}} 次</view>
+  <view class="t-weak" wx:if="{{item.status === 'rejected'}}">驳回原因：{{item.reviewNote}}；请重新创建并提交审核</view>
   <!-- 自助止损：发错券一键停发；已领取的券不受影响，仍可正常核销 -->
-  <view class="row-between" style="margin-top:12rpx">
+  <view class="row-between" wx:if="{{item.status === 'valid' || item.status === 'paused'}}" style="margin-top:12rpx">
     <text class="t-weak">{{item.status === 'valid' ? '停发后用户端立即不可领，已领的券仍可核销' : '已停发：用户端不可领，可随时恢复'}}</text>
     <text class="toggle-link {{item.status === 'valid' ? 'stop' : 'resume'}}"
       data-id="{{item.id}}" data-title="{{item.title}}" data-status="{{item.status}}" bindtap="toggleStatus">

@@ -4,9 +4,10 @@ const api = require('../../utils/api');
 Page({
   onShow() {
     if (typeof this.getTabBar === 'function' && this.getTabBar()) this.getTabBar().setData({ selected: 1 });
+    try { const pending = wx.getStorageSync(this.pendingKey()); this.setData({ pending: pending || null }); } catch (_) { this.setData({ pending: { corrupt: true } }); wx.showToast({ title: '无法读取核销状态', icon: 'none' }); }
   },
   data: {
-    code: '', amount: '',
+    code: '', amount: '', pending: null,
     coupon: null,      // 券面信息（查券成功后展示）
     usable: false,
     preview: null,     // { discountYuan, payableYuan, belowMin, minYuan, totalYuan }
@@ -16,7 +17,9 @@ Page({
     looking: false,
   },
 
+  pendingKey() { return 'bfj_redeem_pending_' + String(getApp().globalData.merchantId || ''); },
   onCode(e) {
+    if (this.data.pending) return;
     const code = String(e.detail.value || '').trim();
     this.setData({ code, coupon: null, usable: false, preview: null, noCoupon: false });
     if (code.length === 8) this.lookup();
@@ -67,6 +70,7 @@ Page({
 
   /** 输入消费总额时实时算优惠与顾客应付（口径：券前总额，与后端同公式） */
   onAmount(e) {
+    if (this.data.pending) return;
     this.setData({ amount: e.detail.value }, () => this.computePreview());
   },
 
@@ -99,6 +103,7 @@ Page({
   },
 
   scan() {
+    if (this.data.pending) return;
     wx.scanCode({
       success: (res) => {
         const code = String(res.result || '').trim().slice(0, 8);
@@ -107,45 +112,51 @@ Page({
     });
   },
 
+  clearPending() {
+    try { wx.removeStorageSync(this.pendingKey()); this.setData({ pending: null }); return true; }
+    catch (_) { wx.showToast({ title: '无法清除本地状态，请重试', icon: 'none' }); return false; }
+  },
+  showRedeemResult(r) {
+    if (!this.clearPending()) return;
+    const hasLeft = (Number(r.remainingTimes) || 0) > 0;
+    this.setData({ result: { ok: true, amountYuan: api.fen2yuan(r.alliance.amountFen),
+      discountYuan: api.fen2yuan(r.discountFen || 0), payableYuan: api.fen2yuan(r.payableFen || 0),
+      couponFee: api.fen2yuan(r.couponFeeFen), verifyFee: api.fen2yuan(r.verifyFeeFen), totalFee: api.fen2yuan(r.grossFeeFen),
+      timesText: (Number(r.totalTimes) || 1) > 1 ? ('本次是第 ' + (r.claim.usedTimes || 0) + '/' + r.totalTimes + ' 次，剩余 ' + r.remainingTimes + ' 次') : '' },
+      amount: '', ...(hasLeft ? {} : { code: '', coupon: null, usable: false, preview: null, noCoupon: false }) });
+    wx.showToast({ title: '核销成功', icon: 'success' });
+    if (hasLeft && this.data.code) this.lookup();
+  },
   doVerify() {
-    const { code, amount, submitting, coupon, usable } = this.data;
-    if (submitting) return;
-    if (!code) { wx.showToast({ title: '请输入用户出示的核销码', icon: 'none' }); return; }
-    const yuan = Number(amount);
-    if (!yuan || yuan <= 0) { wx.showToast({ title: '请填写顾客本次消费总额（券前金额）', icon: 'none' }); return; }
-    if (!coupon) { this.lookup(); wx.showToast({ title: '正在识别券，请稍后再点', icon: 'none' }); return; }
-    if (!usable) { wx.showToast({ title: '该券不可核销', icon: 'none' }); return; }
-    if (this.data.preview && this.data.preview.belowMin) {
-      wx.showToast({ title: '未达到最低消费 ' + this.data.preview.minYuan + ' 元', icon: 'none' });
-      return;
+    if (this.data.submitting) return;
+    let pending = this.data.pending;
+    if (pending && (!pending.requestId || !pending.code || !pending.amountFen)) { wx.showToast({ title: '本地记录异常，请联系平台', icon: 'none' }); return; }
+    if (!pending) {
+      const { code, amount, coupon, usable, preview } = this.data;
+      const yuan = Number(amount);
+      if (!code || !yuan || yuan <= 0 || !coupon || !usable || (preview && preview.belowMin)) {
+        wx.showToast({ title: '请确认券码、可用状态及消费金额', icon: 'none' }); return;
+      }
+      pending = { code, amountFen: Math.round(yuan * 100), requestId: 'r' + Date.now().toString(36) + Math.random().toString(36).slice(2) + Math.random().toString(36).slice(2) };
+      try { wx.setStorageSync(this.pendingKey(), pending); } catch (_) { wx.showToast({ title: '无法保存核销请求，请勿继续', icon: 'none' }); return; }
+      this.setData({ pending });
     }
     this.setData({ submitting: true });
-    api.post('/api/merchant/coupons/redeem', { code, amountFen: Math.round(yuan * 100) })
-      .then((r) => {
-        // 次卡还有剩余次数：保留券码并刷新券面（商家可连续核销）；用完/单次券则清空
-        const hasLeft = (Number(r.remainingTimes) || 0) > 0;
-        this.setData({
-          result: {
-            ok: true,
-            amountYuan: api.fen2yuan(r.alliance.amountFen),
-            discountYuan: api.fen2yuan(r.discountFen || 0),
-            payableYuan: api.fen2yuan(r.payableFen || 0),
-            couponFee: api.fen2yuan(r.couponFeeFen),
-            verifyFee: api.fen2yuan(r.verifyFeeFen),
-            totalFee: api.fen2yuan(r.grossFeeFen),
-            timesText: (Number(r.totalTimes) || 1) > 1
-              ? ('本次是第 ' + (r.claim.usedTimes || 0) + '/' + r.totalTimes + ' 次'
-                + (hasLeft ? '，剩余 ' + r.remainingTimes + ' 次，可继续核销' : '，次数已用完'))
-              : '',
-          },
-          amount: '',
-          // 还有剩余次数：券码与券面保留，只清金额，方便连续核销
-          ...(hasLeft ? {} : { code: '', coupon: null, usable: false, preview: null, noCoupon: false }),
-        });
-        wx.showToast({ title: hasLeft ? ('核销成功，剩 ' + r.remainingTimes + ' 次') : '核销成功', icon: 'none' });
-        if (hasLeft) this.lookup();
-      })
-      .catch((e) => this.setData({ result: { ok: false, msg: e.message } }))
+    api.post('/api/merchant/coupons/redeem', pending)
+      .then((r) => this.showRedeemResult(r))
+      .catch(() => this.setData({ result: { ok: false, msg: '结果未确认，请重试原请求或核查后取消，勿重新发起。' } }))
       .then(() => this.setData({ submitting: false }));
+  },
+  cancelPending() {
+    const pending = this.data.pending;
+    if (!pending || !pending.requestId || this.data.submitting) return;
+    wx.showModal({ title: '核查并结束请求', content: '系统会先查询并封存此请求；若已核销则显示原结果，未核销则取消。', success: (m) => {
+      if (!m.confirm) return;
+      this.setData({ submitting: true });
+      api.post('/api/merchant/coupons/redeem-cancel', { requestId: pending.requestId })
+        .then((r) => { if (r.state === 'completed') this.showRedeemResult(r.result); else if (r.state === 'cancelled' && this.clearPending()) this.setData({ result: { ok: false, msg: '原请求已取消，未扣次。' } }); })
+        .catch(() => wx.showToast({ title: '核查失败，请保持请求并重试', icon: 'none' }))
+        .then(() => this.setData({ submitting: false }));
+    } });
   },
 });

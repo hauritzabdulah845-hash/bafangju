@@ -97,7 +97,8 @@ code{background:#f5f5f5;border-radius:4px;padding:1px 6px;font-size:13px}
 const DRIVER = process.env.BAFANGJU_DB_DRIVER || 'sqlite';
 const DB_PATH = process.env.BAFANGJU_DB_PATH || path.join(__dirname, '../data/bafangju.db');
 const db = createStore(DRIVER === 'sqlite' ? { sqlitePath: DB_PATH } : {});
-seed(db); // 幂等种子：持久化库已有数据时跳过
+// 演示商家和商品只能在非生产环境使用；不会自动清理已有生产数据。
+if (String(process.env.NODE_ENV || '').toLowerCase() !== 'production') seed(db);
 
 // ---------- 应用上下文：领域模块 + 会话/鉴权中间件 + 跨域辅助函数 ----------
 const ctx = buildContext({ db, UPLOAD_DIR, PRIVATE_UPLOAD_DIR });
@@ -132,7 +133,7 @@ if (!payReady.ok) {
 }
 ctx.catalog.seedDefaultCategories(db); // 本地生活标准类目幂等播种（含图标）
 ctx.ops.seedDefaultOpsSlides(db);      // 首页运营帧首次播种（幂等：已有配置则不覆盖运营改动）
-seedNearbyMerchants(db); // 附近商家演示数据（幂等：已播种则跳过）
+if (String(process.env.NODE_ENV || '').toLowerCase() !== 'production') seedNearbyMerchants(db); // 仅非生产环境播种演示门店
 runMigrations(db, { adminAuth: ctx.adminAuth, audit: ctx.audit }); // 存量数据幂等迁移（补齐缺失字段）
 
 // ---------- 可选登录：解析 Bearer token 挂到 req.user（未登录为 null） ----------

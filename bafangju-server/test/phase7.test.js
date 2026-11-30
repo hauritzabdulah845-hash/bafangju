@@ -44,9 +44,8 @@ test('推广：概览统计（直推数/活跃/收益汇总）', () => {
   promotion.bindReferral(db, { userId: c, inviterUserId: a });
   // b 有已支付订单（活跃），c 没有
   db.orders.insert({ id: 'o1', userId: b, status: 'done', paidFen: 3000, createdAt: new Date().toISOString() });
-  const { addEarning } = require('../src/domain/commission');
-  addEarning(db, a, 700, 'frozen', 'c1');
-  addEarning(db, a, 300, 'balance', 'c2');
+  db.commissionRecords.insert({ directUserId: a, splitFen: { direct: 700 }, status: 'frozen' });
+  db.commissionRecords.insert({ directUserId: a, splitFen: { direct: 300 }, status: 'settled' });
   const p = promotion.referralProfile(db, a);
   assert.strictEqual(p.directCount, 2);
   assert.strictEqual(p.activeDirectCount, 1);
@@ -173,4 +172,13 @@ test('消息已读：标记与未读数', () => {
   markAll();
   list = db.messages.where((m) => m.userId === u);
   assert.strictEqual(list.filter((m) => !m.read).length, 0);
+});
+
+test('微信配置留空保留密钥，更换 AppID 必须提供新密钥', () => {
+  const db = createStore();
+  wxmp.saveConfig(db, { appid: 'wx_original', secret: 'original_secret' });
+  wxmp.saveConfig(db, { appid: 'wx_original', secret: '' });
+  assert.strictEqual(wxmp.getConfig(db).secret, 'original_secret');
+  assert.throws(() => wxmp.saveConfig(db, { appid: 'wx_other', secret: '' }), /AppSecret/);
+  assert.strictEqual(wxmp.getConfig(db).appid, 'wx_original');
 });

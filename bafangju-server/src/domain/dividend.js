@@ -3,7 +3,7 @@
  * 排队分红（V3.3 §4.12）—— 合规要点：
  * - 只分平台真实利润（分佣后平台实收入池），绝不动用用户货款；
  * - 队位只按完成返还周期时间排序，人数/贡献值/推广关系不影响顺序；
- * - 每日跑批：先逐席活跃校验（T-1 快照）得出实际发放名单，再算每席金额，单事务（本函数同步执行即单事务语义）；
+ * - 每日跑批：先逐席活跃校验（T-1 快照）得出实际发放名单，再算每席金额，单事务（当前同步多次写入，并非数据库事务；不得用于生产资金发放）；
  * - 同一用户同日仅结算 1 个队位；池不足发完即止顺延；不承诺金额与到账时间；
  * - 分红入消费余额（dividendBalanceFen），默认不可提现。
  */
@@ -44,7 +44,7 @@ function revokeSlotsByPeriod(db, periodId) {
 }
 
 /**
- * 每日分红发放跑批（单事务语义）。
+ * 每日分红发放跑批（当前不具备数据库事务保障）。
  * @param {object} p
  * @param {string} p.date          结算日 YYYY-MM-DD
  * @param {number} p.poolBalanceFen 分红池当日余额（分）
@@ -77,7 +77,8 @@ function dailyPayout(db, { date, poolBalanceFen, dailyRatio, maxSeats, isUserAct
   const seenUsers = new Set();
   let skipped = 0;
   for (const slot of waiting) {
-    if (eligible.length >= maxSeats) break;
+    // 少于 1 分的队位不得标记已发放：额度不足的队位保留后续发放。
+    if (eligible.length >= Math.min(maxSeats, budgetFen)) break;
     // 同一用户同日仅结算 1 个队位，其余保留后续日期（§4.12-2）
     if (seenUsers.has(slot.userId)) continue;
     if (isUserActive(slot.userId, date)) {
@@ -100,7 +101,7 @@ function dailyPayout(db, { date, poolBalanceFen, dailyRatio, maxSeats, isUserAct
   }
   if (eligible.length === 0) return { paidFen: 0, paidCount: 0, skippedCount: skipped, perSeatFen: 0, payouts: [] };
 
-  // 2) 名单确定后计算每席金额（均分，尾差前置），单事务内完成发放记账
+  // 2) 名单确定后计算每席金额（均分，尾差前置），依次完成发放记账（尚非数据库事务）
   const seatBudget = Math.min(budgetFen, poolBalanceFen); // 池不足发完即止
   const amounts = splitEven(seatBudget, eligible.length);
   const payouts = [];

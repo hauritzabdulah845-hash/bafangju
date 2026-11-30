@@ -45,12 +45,16 @@ function mask(cfg) {
 /** 保存配置（管理员操作，留审计；清空 token 与已生成的小程序码缓存） */
 function saveConfig(db, { appid, secret, operator = 'admin' }) {
   const prev = getConfig(db);
+  const nextAppid = String(appid || '').trim();
+  const inputSecret = String(secret || '').trim();
+  if (!nextAppid) throw new Error('AppID 不能为空');
+  if ((!inputSecret || inputSecret.includes('****')) && nextAppid !== prev.appid) throw new Error('更换 AppID 时须同时填写对应的 AppSecret');
   const next = {
-    appid: String(appid || '').trim(),
-    // 允许传掩码占位（后台回显后原样提交）表示不修改
-    secret: String(secret || '').includes('****') ? String(prev.secret || '') : String(secret || '').trim(),
+    appid: nextAppid,
+    secret: (!inputSecret || inputSecret.includes('****')) ? String(prev.secret || '') : inputSecret,
     updatedAt: new Date().toISOString(),
   };
+  if (!next.secret) throw new Error('请填写 AppSecret');
   db.switches.set(KEY, next);
   tokenCache = { token: '', expireAt: 0, appid: '' }; // 换 appid/secret 后旧 token 立即失效
   clearQrCache();
@@ -84,6 +88,23 @@ async function getAccessToken(cfg, fetchImpl = globalThis.fetch) {
     appid: cfg.appid,
   };
   return tokenCache.token;
+}
+
+/** 微信手机号凭一次性 code 换取；不允许从客户端直接提交手机号。 */
+async function exchangePhoneCode(cfg, code, fetchImpl = globalThis.fetch) {
+  if (!cfg.appid || !cfg.secret) throw new Error('微信手机号服务未配置');
+  if (typeof code !== 'string' || !code.trim() || code.length > 256) throw new Error('手机号授权凭证无效');
+  const token = await getAccessToken(cfg, fetchImpl);
+  const res = await fetchImpl('https://api.weixin.qq.com/wxa/business/getuserphonenumber?access_token=' + encodeURIComponent(token), {
+    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ code: code.trim() }),
+  });
+  if (!res.ok) throw new Error('微信手机号服务暂不可用');
+  const data = await res.json();
+  const info = data && data.phone_info;
+  if (data.errcode !== 0 || !info || !/^\d{4,20}$/.test(String(info.purePhoneNumber || '')) || !/^\d{1,4}$/.test(String(info.countryCode || ''))) {
+    throw new Error('手机号授权失败或已过期，请重新授权');
+  }
+  return { phone: String(info.purePhoneNumber), countryCode: String(info.countryCode) };
 }
 
 /**
@@ -138,4 +159,4 @@ async function getQrcode(db, { userId, appid, secret, fetchImpl = globalThis.fet
   return { devMode: false, url: `/qrcodes/${scene}.png`, base64: buf.toString('base64'), scene, cached: false };
 }
 
-module.exports = { KEY, QR_DIR, getConfig, mask, saveConfig, getQrcode, clearQrCache, getAccessToken };
+module.exports = { KEY, QR_DIR, getConfig, mask, saveConfig, getQrcode, clearQrCache, getAccessToken, exchangePhoneCode };

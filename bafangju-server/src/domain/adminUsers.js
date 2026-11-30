@@ -73,17 +73,20 @@ function permsRequired(method, rawPath) {
   if (p.startsWith('/orders')) return 'orders';
   if (p.startsWith('/refund-anomalies')) return 'orders'; // 退款异常队列与订单同权限
   if (p.startsWith('/catalog')) return 'catalog';
-  if (p.startsWith('/merchants') || p.startsWith('/merchant-applications')
+  if (p.startsWith('/merchants') || p.startsWith('/merchant-applications') || p.startsWith('/merchant-coupons')
     || p.startsWith('/alliance-orders') || p.startsWith('/uploads/private')) return 'merchants';
   // 广告中心可读取额度用于代投预览；发放/修改额度仍仅总账号
   if (method === 'GET' && p === '/ad-quotas') return 'adCenter';
   if (p.startsWith('/ad-quotas')) return 'super';
   if (p.startsWith('/advideos') || p.startsWith('/adslots') || p === '/upload/video'
     || p.startsWith('/task-config')) return 'adCenter';
-  if (p.startsWith('/content') || p.startsWith('/ops-slides') || p === '/upload') return 'content';
+  if (p === '/upload') return ['content', 'catalog'];
+  if (method === 'GET' && p === '/economics/preview') return 'catalog';
+  if (p.startsWith('/content') || p.startsWith('/ops-slides')) return 'content';
   if (p.startsWith('/withdraw')) return 'withdraw';
   if (p.startsWith('/queue-slots')) return 'queue';
   if (p.startsWith('/reserve')) return 'reserve';
+  if (p === '/jobs/risk-scan') return 'risk';
   if (p.startsWith('/jobs') || p.startsWith('/quarter')
     || p.startsWith('/leader-pool') || p.startsWith('/commission')) return 'jobs';
   if (p.startsWith('/risk')) return 'risk';

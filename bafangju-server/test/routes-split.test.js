@@ -37,12 +37,15 @@ GET /api/admin/audit
 GET /api/admin/content
 GET /api/admin/catalog/categories
 GET /api/admin/catalog/products
+GET /api/admin/catalog/merchant-options
 GET /api/admin/catalog/products/pending
 GET /api/admin/economics/preview
 GET /api/admin/leader-pool
+GET /api/admin/jobs/status
 GET /api/admin/ops-slides
 GET /api/admin/level-config
 GET /api/admin/merchant-applications
+GET /api/admin/merchant-coupons/pending
 GET /api/admin/merchants
 GET /api/admin/merchants/settlement
 GET /api/admin/messages
@@ -57,6 +60,7 @@ GET /api/admin/risk/blacklist
 GET /api/admin/rules
 GET /api/admin/settings/wxmp
 GET /api/admin/stats/daily
+GET /api/admin/switches
 GET /api/admin/task-config
 GET /api/admin/uploads/private/:name
 GET /api/admin/withdraw/requests
@@ -109,6 +113,7 @@ GET /api/user/promotion/profile
 GET /api/user/promotion/qrcode
 GET /api/user/promotion/team
 GET /api/user/profile
+GET /api/user/phone-status
 GET /api/user/rebuy
 GET /api/user/withdraw/status
 POST /api/admin/adslots/create
@@ -153,6 +158,7 @@ POST /api/admin/level-config
 POST /api/admin/login
 POST /api/admin/logout
 POST /api/admin/merchant-applications/review
+POST /api/admin/merchant-coupons/review
 POST /api/admin/merchants/create
 POST /api/admin/merchants/reset-password
 POST /api/admin/merchants/reset-token
@@ -189,6 +195,7 @@ POST /api/merchant-entry/apply
 POST /api/merchant/adslots/book
 POST /api/merchant/coupons/create
 POST /api/merchant/coupons/redeem
+POST /api/merchant/coupons/redeem-cancel
 POST /api/merchant/coupons/verify
 POST /api/merchant/login
 POST /api/merchant/change-password
@@ -221,6 +228,7 @@ POST /api/user/bind-referral
 POST /api/user/login
 POST /api/user/logout
 POST /api/user/profile
+POST /api/user/phone-authorize
 POST /api/user/realname
 POST /api/user/reward-withdraw
 POST /api/user/rules/confirm

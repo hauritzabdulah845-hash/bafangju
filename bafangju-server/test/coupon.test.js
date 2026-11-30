@@ -332,3 +332,23 @@ test('暂停/恢复发券：停发后不可领但已领券仍可核销，恢复�
   // 非法状态
   assert.throws(() => coupon.setCouponStatus(db, { merchantId: 'm1', couponId: c.id, status: 'deleted' }), /只能为/);
 });
+
+test('商家停用或不存在时停止领券，已领券仍保留并提示联系客服', () => {
+  const db = setup();
+  const c = coupon.createCoupon(db, { merchantId: 'm1', title: '到店优惠', amountOffFen: 500 });
+  const claim = coupon.claimCoupon(db, { couponId: c.id, userId: 'u1' });
+  db.merchants.update('m1', { status: 'disabled' });
+  assert.strictEqual(coupon.listAvailableCoupons(db, { userId: 'u1' }).length, 0);
+  assert.throws(() => coupon.claimCoupon(db, { couponId: c.id, userId: 'u1' }), /商家暂不可用/);
+  const mine = coupon.listUserCoupons(db, 'u1');
+  assert.strictEqual(mine.length, 1);
+  assert.strictEqual(mine[0].status, 'unused');
+  assert.strictEqual(mine[0].merchantUnavailable, true);
+  assert.strictEqual(db.couponClaims.get(claim.id).status, 'unused');
+  db.merchants.update('m1', { status: 'active' });
+  assert.strictEqual(coupon.listAvailableCoupons(db).length, 1);
+  assert.strictEqual(coupon.listUserCoupons(db, 'u1')[0].merchantUnavailable, false);
+  db.merchants.delete('m1');
+  assert.strictEqual(coupon.listAvailableCoupons(db).length, 0);
+  assert.throws(() => coupon.claimCoupon(db, { couponId: c.id, userId: 'u1' }), /商家暂不可用/);
+});

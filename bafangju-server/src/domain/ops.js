@@ -41,7 +41,7 @@ function sanitizeImage(url) {
   if (!url) return '';
   const u = String(url).trim();
   if (!u) return '';
-  if (!/^\/(img|uploads)\/[\w\-./]+$/i.test(u)) throw new Error('图片必须为站内 /img/ 或 /uploads/ 路径');
+  if (!/^\/(img|uploads)\/[\w\-./]+$/i.test(u) || u.includes('..')) throw new Error('图片必须为站内 /img/ 或 /uploads/ 路径');
   return u;
 }
 
@@ -114,6 +114,7 @@ function updateOpsSlide(db, p = {}) {
   if (p.btn !== undefined) patch.btn = text(p.btn, 12, '按钮文案');
   if (p.emoji !== undefined) patch.emoji = text(p.emoji, 4, '图标');
   if (p.imageUrl !== undefined) patch.imageUrl = sanitizeImage(p.imageUrl);
+  if (!(patch.imageUrl !== undefined ? patch.imageUrl : s.imageUrl) && !(patch.title !== undefined ? patch.title : s.title)) throw new Error('无配图时标题必填');
   if (p.action !== undefined) {
     const a = String(p.action || '').trim();
     if (!ACTION_KEYS.includes(a)) throw new Error('跳转目标不在可选范围内');
@@ -143,15 +144,16 @@ function deleteOpsSlide(db, { id, operator = 'admin' } = {}) {
 function moveOpsSlide(db, { id, dir, operator = 'admin' } = {}) {
   const s = db.opsSlides.get(String(id));
   if (!s) throw new Error('运营帧不存在');
+  if (!['up', 'down'].includes(dir)) throw new Error('排序方向无效');
   const all = [...db.opsSlides.all()].sort((a, b) => (a.sort || 0) - (b.sort || 0));
   const i = all.findIndex((x) => x.id === s.id);
   const j = dir === 'up' ? i - 1 : i + 1;
   if (j < 0 || j >= all.length) return view(s); // 已在边界，静默返回
-  const a = all[i], b = all[j];
-  const as = a.sort || 0, bs = b.sort || 0;
-  db.opsSlides.update(a.id, { sort: bs, updatedAt: nowISO(), updatedBy: operator });
-  db.opsSlides.update(b.id, { sort: as, updatedAt: nowISO(), updatedBy: operator });
-  audit(db, operator, 'ops.slide_move', { id: s.id, dir, from: as, to: bs });
+  const [moved] = all.splice(i, 1);
+  all.splice(j, 0, moved);
+  // Normalise duplicate sort values so a move always changes the displayed order.
+  all.forEach((row, index) => db.opsSlides.update(row.id, { sort: index + 1, updatedAt: nowISO(), updatedBy: operator }));
+  audit(db, operator, 'ops.slide_move', { id: s.id, dir, from: i + 1, to: j + 1 });
   return adminListOpsSlides(db);
 }
 
@@ -202,16 +204,19 @@ function upgradeLegacyDefaultSlide(db) {
 /** 首次启用时把前端内置的三条默认帧落库（幂等，仅在表为空时写入） */
 function seedDefaultOpsSlides(db) {
   upgradeLegacyDefaultSlide(db); // 老库默认帧升级为成品 banner（不因表非空而跳过）
-  if (db.opsSlides.all().length > 0) return [];
+  if (db.opsSlides.all().length > 0) { db.switches.set('opsSlidesSeeded', true); return []; }
+  if (db.switches.get('opsSlidesSeeded') === true) return [];
   const defs = [
     // 三帧均为成品 banner 图（文字已做进图），故不再下发 title/sub/btn，避免与图上文字重叠
     { title: '', sub: '', btn: '', action: 'returns', tone: 1, imageUrl: DEFAULT_SLIDE_IMAGES.returns },
     { title: '', sub: '', btn: '', action: 'promotion', tone: 2, imageUrl: DEFAULT_SLIDE_IMAGES.promotion },
     { title: '', sub: '', btn: '', action: 'merchants', tone: 3, imageUrl: DEFAULT_SLIDE_IMAGES.merchants },
   ];
-  return defs.map((d, i) => db.opsSlides.insert({
+  const seeded = defs.map((d, i) => db.opsSlides.insert({
     ...d, sort: i + 1, enabled: true, createdAt: nowISO(), updatedAt: nowISO(), updatedBy: 'seed',
   })).map(view);
+  db.switches.set('opsSlidesSeeded', true);
+  return seeded;
 }
 
 module.exports = {

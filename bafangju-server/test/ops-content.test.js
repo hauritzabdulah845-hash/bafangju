@@ -119,3 +119,42 @@ test('类目：可只改图标不动 r，图标路径拒绝外链', () => {
   assert.throws(() => catalog.updateCategory(db, { categoryId: c.id }), /没有需要更新/);
   assert.ok(db.auditLogs.items.some((x) => x.action === 'catalog.category_display_change'));
 });
+
+test('运营帧更新、排序及全部删除后不会复活默认内容', () => {
+  const db = createStore(); ops.seedDefaultOpsSlides(db);
+  const slides=ops.adminListOpsSlides(db);
+  assert.throws(() => ops.updateOpsSlide(db,{id:slides[0].id,imageUrl:''}),/标题必填/);
+  assert.throws(() => ops.createOpsSlide(db,{...base,imageUrl:'/uploads/../secret'}),/站内/);
+  assert.throws(() => ops.moveOpsSlide(db,{id:slides[0].id,dir:'invalid'}),/方向/);
+  db.opsSlides.update(slides[0].id,{sort:1}); db.opsSlides.update(slides[1].id,{sort:1});
+  ops.moveOpsSlide(db,{id:slides[1].id,dir:'up'});
+  assert.strictEqual(ops.adminListOpsSlides(db)[0].id,slides[1].id);
+  for (const row of ops.adminListOpsSlides(db)) ops.deleteOpsSlide(db,{id:row.id});
+  assert.deepStrictEqual(ops.seedDefaultOpsSlides(db),[]);
+  assert.strictEqual(ops.listOpsSlides(db).length,0);
+});
+
+test('内容结构化 JSON 与备案链接在保存前校验', () => {
+  const db = createStore();
+  for (const [key,body] of [
+    ['tabbar.items','invalid'], ['tabbar.items','[{"pagePath":"pages/index/index","text":"首页"}]'],
+    ['tabbar.items','[{"pagePath":"pages/index/index","text":"首页"},{"pagePath":"pages/index/index","text":"重复"}]'],
+    ['profile.menu','{"unknown":"菜单"}'], ['profile.menu','{"returns":""}'],
+    ['filing.policeLink','https://evil.com/'], ['filing.policeLink','http://beian.mps.gov.cn/'],
+  ]) assert.throws(() => content.setContent(db,{key,body}));
+  content.setContent(db,{key:'profile.menu',body:'{"returns":"优惠"}'});
+  content.setContent(db,{key:'tabbar.items',body:'[{"pagePath":"pages/index/index","text":"首页"},{"pagePath":"pages/profile/profile","text":"我的"}]'});
+  content.setContent(db,{key:'filing.policeLink',body:'https://beian.mps.gov.cn/search'});
+  assert.strictEqual(content.listContent(db).items['profile.menu'],'{"returns":"优惠"}');
+});
+
+test('SQLite 重启后，运营帧全部删除不会重新播种', () => {
+  const fs=require('node:fs'), os=require('node:os'), path=require('node:path');
+  const dir=fs.mkdtempSync(path.join(os.tmpdir(),'bfj-ops-')); const dbpath=path.join(dir,'db.sqlite');
+  try {
+    const first=createStore({sqlitePath:dbpath}); ops.seedDefaultOpsSlides(first);
+    for (const s of ops.adminListOpsSlides(first)) ops.deleteOpsSlide(first,{id:s.id});
+    const reopened=createStore({sqlitePath:dbpath});
+    assert.deepStrictEqual(ops.seedDefaultOpsSlides(reopened),[]); assert.equal(reopened.opsSlides.all().length,0);
+  } finally { fs.rmSync(dir,{recursive:true,force:true}); }
+});

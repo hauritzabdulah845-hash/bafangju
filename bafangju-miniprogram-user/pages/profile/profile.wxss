@@ -66,3 +66,8 @@ page { padding-bottom: calc(124rpx + env(safe-area-inset-bottom)); box-sizing: b
 
 /* 技术支持署名 */
 .tech-support { margin-top: 28rpx; text-align: center; font-size: 22rpx; color: #AAAAAA; }
+
+.phone-gate { margin: 48rpx 24rpx; padding: 36rpx; }
+.phone-copy { margin-top: 24rpx; font-size: 27rpx; color: #666; line-height: 1.7; }
+.phone-link { color: #8F1F26; text-decoration: underline; }
+.phone-button { margin-top: 32rpx; background: #B02A30; color: #fff; font-size: 30rpx; }

@@ -3,17 +3,27 @@
 let AD_SLOT_QUOTAS = [];
 let AD_SLOT_PRODUCTS = [];
 let AD_SLOT_SUBMITTING = false;
+let TASK_CONFIG_LOADED = false;
+let TASK_CONFIG_AD_INITIAL = false;
 async function loadAds() {
   const d = await authed('/api/admin/adslots').then((r) => r.json());
-  const c = await authed('/api/admin/task-config').then((r) => r.json()).catch(() => ({}));
-  const r = c.rewards || {};
-  document.getElementById('trSign').value = r.sign_in ?? 10;
-  document.getElementById('trBrowse').value = r.browse ?? 5;
-  document.getElementById('trAd').value = r.ad ?? 15;
-  document.getElementById('trShare').value = r.share ?? 10;
-  document.getElementById('trDays').value = (c.streakBonus || {}).days ?? 30;
-  document.getElementById('trBonus').value = (c.streakBonus || {}).reward ?? 80;
-  document.getElementById('trAdEnabled').checked = c.adTaskEnabled === true;
+  TASK_CONFIG_LOADED = false;
+  try {
+    const response = await authed('/api/admin/task-config');
+    const c = await response.json();
+    if (!response.ok || !c.rewards || !c.streakBonus) throw new Error(c.error || '任务配置读取失败');
+    const r = c.rewards;
+    document.getElementById('trSign').value = r.sign_in ?? 10;
+    document.getElementById('trBrowse').value = r.browse ?? 5;
+    document.getElementById('trAd').value = r.ad ?? 15;
+    document.getElementById('trShare').value = r.share ?? 10;
+    document.getElementById('trDays').value = c.streakBonus.days ?? 30;
+    document.getElementById('trBonus').value = c.streakBonus.reward ?? 80;
+    TASK_CONFIG_AD_INITIAL = c.adTaskEnabled === true;
+    document.getElementById('trAdEnabled').checked = TASK_CONFIG_AD_INITIAL;
+    document.getElementById('trResult').textContent = c.adTaskProductionPaused ? '生产广告任务安全暂停；配置开启不代表任务可用。' : '';
+    TASK_CONFIG_LOADED = true;
+  } catch (e) { document.getElementById('trResult').textContent = '配置读取失败，禁止保存：' + (e.message || '请重试'); }
   const sel = document.getElementById('slotPos');
   if (sel && sel.options.length === 0) {
     sel.innerHTML = (d.positions || []).map((p) => `<option value="${p.key}">${escHtml(p.label)}</option>`).join('');
@@ -40,6 +50,7 @@ async function loadAds() {
     `投放 ${s.bookings || 0} 单 · 广告费 <b class="money">${yuan(s.spendFen)}</b> · 曝光 ${s.impressions || 0} · 点击 ${s.clicks || 0} · 点击率 ${s.ctrPercent || 0}%`;
 }
 async function saveTaskConfig() {
+  if (!TASK_CONFIG_LOADED) { toast('任务配置未加载，不能保存', 'err'); return; }
   const body = {
     rewards: {
       sign_in: Number(document.getElementById('trSign').value),
@@ -48,8 +59,9 @@ async function saveTaskConfig() {
       share: Number(document.getElementById('trShare').value),
     },
     streakBonus: { days: Number(document.getElementById('trDays').value), reward: Number(document.getElementById('trBonus').value) },
-    adTaskEnabled: document.getElementById('trAdEnabled').checked,
   };
+  const adEnabled = document.getElementById('trAdEnabled').checked;
+  if (adEnabled !== TASK_CONFIG_AD_INITIAL) body.adTaskEnabled = adEnabled;
   const r = await authed('/api/admin/task-config', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }).then((x) => x.json());
   r.error ? toast('失败：' + r.error, 'err') : (document.getElementById('trResult').textContent = '已保存并生效', toast('任务奖励已保存'));
   if (!r.error) loadAds();

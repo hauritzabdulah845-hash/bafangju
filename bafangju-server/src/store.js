@@ -226,13 +226,13 @@ const TABLE_DEFS = [
   ['commissionRecords'], ['earnings'], ['earningFlows'], ['dividendPoolFlows'], ['platformFlows'], ['queueSlots'],
   ['dividendPayouts'], ['activitySnapshots'], ['reserveFlows'], ['quarterEligibility'],
   ['contributions'], ['contributionFlows'], ['messages'], ['taskRecords'],
-  ['withdrawRequests'], ['withdrawTransfers'], ['merchants'], ['coupons'], ['couponClaims'], ['allianceOrders'], ['couponRedemptions'],
+  ['withdrawRequests'], ['withdrawTransfers'], ['merchants'], ['coupons'], ['couponClaims'], ['allianceOrders'], ['couponRedemptions'], ['couponRedeemRequests'],
   ['adSlots'], ['adBookings'], ['adEvents'], ['leaderPoolFlows'], ['quarterPayouts'],
   ['merchantApplications'], // 商家入驻申请（资质审核：pending_review -> approved/rejected）
   ['adminAccounts'], ['adminSessions'], // 管理后台账号（scrypt 摘要）与登录会话
   ['adminUsers'], ['adminUserSessions'], // 子管理员账号（总账号创建/授权）与会话（V4.1）
   ['blacklist'], ['appeals'], ['riskAlerts'],
-  ['userSessions'], ['addressBook'], // 风控：黑名单/用户申诉/循环免单预警
+  ['userSessions'], ['addressBook'], ['userPhoneBindings'], // 风控：黑名单/用户申诉/循环免单预警
   ['ruleConfirmations'], // 规则版本确认留档（V3.17 §5.2-1：用户确认过的规则版本 + 时间）
   ['uploadQuota'], // 上传每日配额计数（P0-3：按主体/IP/全局落库，重启不重置）
   ['opsSlides'],   // 首页运营轮播帧（后台可配：标题/副标题/按钮/跳转/图/排序/上下线）
@@ -279,6 +279,7 @@ function createStore(options = {}) {
     withdrawTransfers: mk('withdrawTransfers'), // 商家转账批次（单笔≤500、日≤2000、待确认收款/超时退回）
     merchants: mk('merchants'),                // 商家（异业联盟）
     coupons: mk('coupons'),                    // 商家券模板（满减/折扣/次卡）
+    couponRedeemRequests: mk('couponRedeemRequests'), // 核销请求结果，与账本同一事务提交
     couponClaims: mk('couponClaims'),          // 用户领取的券（一券一码，核销码）
     allianceOrders: mk('allianceOrders'),      // 联盟服务单（券核销/次卡核销，计服务费 + 方案 B 分佣）
     couponRedemptions: mk('couponRedemptions'), // 历史券核销记录（旧链路兼容）
@@ -294,6 +295,7 @@ function createStore(options = {}) {
     blacklist: mk('blacklist'),                // 风控黑名单（登录/下单拦截）
     appeals: mk('appeals'),                    // 用户申诉
     riskAlerts: mk('riskAlerts'),              // 循环免单等风险预警（不自动处置）
+    userPhoneBindings: mk('userPhoneBindings'), // 微信手机号授权，仅在服务端保存
     userSessions: mk('userSessions'),          // 用户登录会话（token → userId，下单强制登录态）
     addressBook: mk('addressBook'),            // 收货地址簿（下单需选择，订单快照收货信息）
     merchantApplications: mk('merchantApplications'), // 商家入驻资质申请
@@ -321,6 +323,50 @@ function createStore(options = {}) {
       if (!db.switches.has(k)) db.switches.set(k, v);
     }
   }
+  // 仅用于同步券核销。SQLite 单实例进程：SQL 事务和内存镜像一起回滚。
+  // 必须把核销涉及的表全部列出；不支持跨进程共享本内存镜像。
+  const couponTables = ['couponClaims', 'allianceOrders', 'commissionRecords', 'earnings', 'earningFlows', 'leaderPoolFlows', 'merchantFeeBills', 'couponRedeemRequests'];
+  let txActive = false; let txBroken = false;
+  db.runCouponTransaction = (fn) => {
+    if (txActive || txBroken) throw new Error('券核销事务不可用，请联系平台');
+    const snapshots = couponTables.map((name) => {
+      const table = db[name];
+      const rows = new Map();
+      for (const row of table.all()) rows.set(String(row.id), JSON.parse(JSON.stringify(row)));
+      return { table, rows, seq: table._seq };
+    });
+    const auditLength = db.auditLogs.items.length;
+    txActive = true;
+    let begun = false;
+    try {
+      if (sqlite) { sqlite.exec('BEGIN IMMEDIATE'); begun = true; }
+      const value = fn();
+      if (value && typeof value.then === 'function') throw new Error('核销事务不得异步执行');
+      if (sqlite) sqlite.exec('COMMIT');
+      begun = false;
+      return value;
+    } catch (err) {
+      if (begun) { try { sqlite.exec('ROLLBACK'); } catch (_) { txBroken = true; } }
+      try {
+        for (const { table, rows, seq } of snapshots) {
+          const data = table._raw || table.rows;
+          for (const key of [...data.keys()]) {
+            if (!rows.has(key)) { data.delete(key); table.rows.delete(key); if (table._proxies) table._proxies.delete(key); }
+          }
+          for (const [key, saved] of rows) {
+            const target = data.get(key);
+            if (target) { for (const k of Object.keys(target)) delete target[k]; Object.assign(target, saved); }
+            else if (table._raw) { table._raw.set(key, saved); table.rows.set(key, table._wrap(key)); }
+            else table.rows.set(key, saved);
+          }
+          table._seq = seq; table._ver++; table._allCache = null;
+        }
+        db.auditLogs.items.length = auditLength;
+      } catch (_) { txBroken = true; }
+      if (txBroken) throw new Error('核销事务恢复失败，请停止服务并联系平台');
+      throw err;
+    } finally { txActive = false; }
+  };
   return db;
 }
 

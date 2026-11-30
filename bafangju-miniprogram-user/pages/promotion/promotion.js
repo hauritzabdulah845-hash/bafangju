@@ -32,7 +32,7 @@ Page({
     }));
     api.get('/api/user/promotion/earnings?userId=' + userId).then((d) => this.setData({
       // timeText 为本地可读时间；原始 ts 字段保持服务端原值不动
-      earnings: (d.flows || []).map((f) => ({ ...f, yuan: f.yuan, text: f.status === 'balance' ? '已到账' : '待到账（过退货期）', timeText: time.formatTime(f.ts) })),
+      earnings: (d.commissions || []).map((f) => ({ ...f, text: f.status === 'settled' ? '已结算' : (f.status === 'rolled_back' ? '已回滚' : '待结算'), timeText: time.formatTime(f.createdAt) })),
     }));
     // 小程序码：服务端已配置 AppID/Secret 时返回真实码（url + base64），否则 devMode 占位
     this.setData({ qrLoading: true });
@@ -57,15 +57,20 @@ Page({
     }
     const write = () => {
       const filePath = `${wx.env.USER_DATA_PATH}/invite_qr_${Date.now()}.png`;
-      wx.getFileSystemManager().writeFile({
-        filePath, data: q.base64, encoding: 'base64',
-        success: () => wx.saveImageToPhotosAlbum({
-          filePath,
-          success: () => wx.showToast({ title: '已保存到相册', icon: 'success' }),
-          fail: (e) => wx.showToast({ title: '保存失败：' + (e.errMsg || ''), icon: 'none' }),
-        }),
-        fail: (e) => wx.showToast({ title: '图片生成失败：' + (e.errMsg || ''), icon: 'none' }),
+      const save = (path) => wx.saveImageToPhotosAlbum({
+        filePath: path,
+        success: () => wx.showToast({ title: '已保存到相册', icon: 'success' }),
+        fail: () => wx.showToast({ title: '保存失败，请检查相册权限', icon: 'none' }),
       });
+      if (q.base64) {
+        wx.getFileSystemManager().writeFile({ filePath, data: q.base64, encoding: 'base64',
+          success: () => save(filePath), fail: () => wx.showToast({ title: '图片生成失败', icon: 'none' }) });
+      } else if (q.fullUrl) {
+        wx.downloadFile({ url: q.fullUrl, success: (r) => {
+          if (r.statusCode === 200) save(r.tempFilePath);
+          else wx.showToast({ title: '下载失败，请重试', icon: 'none' });
+        }, fail: () => wx.showToast({ title: '下载失败，请重试', icon: 'none' }) });
+      } else wx.showToast({ title: '小程序码不可用', icon: 'none' });
     };
     wx.getSetting({
       success: (s) => {

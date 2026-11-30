@@ -166,3 +166,11 @@ test('凭证/通道未就绪：主动查单明确报错，订单状态保持不�
   assert.strictEqual(o.refundStatus, 'PROCESSING');
   assert.strictEqual(openAnomalies(db).length, 0);
 });
+
+test('异步退款成功后同步完成售后状态', () => {
+  const db=createStore(); const ctx=buildContext({db,UPLOAD_DIR:'unused',PRIVATE_UPLOAD_DIR:'unused'});
+  const o=makeOrder(db,{afterSaleStatus:'applying',refundStatus:'PROCESSING',refundNo:'RF_test'});
+  assert.strictEqual(ctx.applyRefundResult(o,{status:'SUCCESS',refundNo:'RF_test'}).finalized,true);
+  assert.strictEqual(db.orders.get(o.id).status,'refunded');
+  assert.strictEqual(db.orders.get(o.id).afterSaleStatus,'approved');
+});

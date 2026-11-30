@@ -32,10 +32,10 @@ function fetchRemote() {
   return inflight;
 }
 
-/** 页面入口：先用缓存/内存立即渲染，需要时静默刷新（刷新结果下次进入或 60s 后生效） */
+/** 页面入口：缓存过期时等待刷新；网络失败时使用最近缓存 */
 function ready() {
   const items = readCache();
-  if (!lastAt || Date.now() - lastAt > TTL) fetchRemote();
+  if (!lastAt || Date.now() - lastAt > TTL) return fetchRemote();
   return Promise.resolve(items);
 }
 

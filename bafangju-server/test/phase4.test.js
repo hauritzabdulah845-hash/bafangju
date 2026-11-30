@@ -249,3 +249,14 @@ test('季度发放幂等（B2）：0 元跑批不锁季；已发放后重跑不�
   // 非法季度格式
   assert.throws(() => svc.runQuarterPayout(db, { quarterLabel: '2026-Q3' }), /季度格式非法/);
 });
+
+test('季度资格取最新快照：后续不达标不能使用旧达标记录发放', () => {
+  const db = createStore();
+  quarter.reserveDeposit(db,{source:'ad_revenue',fen:10000,ref:'seed'});
+  db.quarterEligibility.insert({ quarter:'2026Q3',userId:'u',eligible:true,quarterConsumptionFen:1000,activeUserRatio:1,adSpendFen:100,ts:'2026-10-01T00:00:00Z' });
+  db.quarterEligibility.insert({ quarter:'2026Q3',userId:'u',eligible:false,quarterConsumptionFen:0,activeUserRatio:0,adSpendFen:0,ts:'2026-10-02T00:00:00Z' });
+  const out=svc.runQuarterPayout(db,{quarterLabel:'2026Q3'});
+  assert.strictEqual(out.paidFen,0);
+  assert.strictEqual(db.dividendPayouts.all().length,0);
+  assert.strictEqual(quarter.reserveBalanceFen(db),10000);
+});

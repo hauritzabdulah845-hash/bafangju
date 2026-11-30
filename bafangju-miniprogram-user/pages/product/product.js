@@ -46,7 +46,7 @@ Page({
   load() {
     const userId = app.globalData.userId;
     api.get(`/api/products/${this.productId}?userId=${userId}`).then((raw) => {
-      const p = { ...raw, nextPayYuan: api.fen2yuan(raw.nextPayFen), priceYuan: api.fen2yuan(raw.priceFen), img: raw.imageUrl ? api.BASE_URL + raw.imageUrl : '' };
+      const p = { ...raw, nextPayYuan: api.fen2yuan(raw.nextPayFen), priceYuan: api.fen2yuan(raw.priceFen), img: raw.imageUrl ? api.BASE_URL + raw.imageUrl : '', detailImageUrls: (raw.detailImages || []).map((url) => api.BASE_URL + url) };
       const cur = p.myStep;
       const steps = (p.ladderExampleFen || []).map((fen, i) => {
         const step = i + 1;
@@ -72,7 +72,7 @@ Page({
         ladderCellWidth: cellWidth,
       });
       this.loadAds();
-    });
+    }).catch(() => { this.setData({ p: null }); wx.showToast({ title: '商品加载失败，请重试', icon: 'none' }); });
   },
   // 详情页广告位（商家投放，曝光上报一次）
   loadAds() {
@@ -100,6 +100,7 @@ Page({
   precheck() {
     if (!this.data.agreed) { wx.showToast({ title: '请先阅读并确认规则', icon: 'none' }); return false; }
     const p = this.data.p;
+    if (!p || p.purchasable === false) { wx.showToast({ title: '商品已停售或商家不可用', icon: 'none' }); return false; }
     if (p && (p.deliveryType || 'express') === 'express' && !this.data.selectedAddress) {
       wx.showToast({ title: '请先选择收货地址', icon: 'none' });
       this.goAddress();
@@ -143,13 +144,13 @@ Page({
     return api.payOrder(orderId)
       .then(() => api.waitPaid(orderId))
       .then((o) => {
-        const paid = !!(o && o.status && o.status !== 'pending_pay');
+        const paid = !!(o && ['paid', 'shipped', 'done'].includes(o.status));
         if (paid) {
           // 支付结果页：展示本单实付/步位、下一单实付、周期进度
           wx.redirectTo({ url: '/pages/pay-result/pay-result?orderId=' + orderId });
           return;
         }
-        wx.showToast({ title: '支付确认中，请稍后查看订单', icon: 'none' });
+        wx.showToast({ title: o && o.status === 'cancelled' ? '订单已取消，请联系客服核对支付' : '支付确认中，请稍后查看订单', icon: 'none' });
         this.load();
       });
   },

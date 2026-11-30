@@ -155,3 +155,30 @@ test('平台强制完成：paid -> done（异常订单兜底）', () => {
   assert.strictEqual(done.status, 'done');
   assert.strictEqual(done.receivedBy, 'manual');
 });
+
+test('退款或售后处理中暂停履约及佣金结算，自动收货跳过该订单', () => {
+  const { db, express, addr } = setup();
+  const {order} = svc.createOrder(db, {userId:'u1',productId:express.id,addressId:addr.id,idempotencyKey:'lock-test'});
+  svc.onPaid(db, {orderId:order.id});
+  fulfillment.shipOrder(db, {orderId:order.id,trackingNo:'SF12345'});
+  db.orders.update(order.id, {shippedAt:new Date(Date.now()-10*86400000).toISOString(),refundStatus:'PROCESSING',refundPending:true});
+  assert.throws(() => fulfillment.confirmReceipt(db,{orderId:order.id,userId:'u1'}),/退款处理中/);
+  assert.throws(() => fulfillment.forceCompleteOrder(db,{orderId:order.id}),/退款处理中/);
+  assert.deepStrictEqual(fulfillment.autoReceiveShipped(db,{days:7}),[]);
+  assert.strictEqual(commission.settleDue(db,{afterHours:0}).length,0);
+  db.orders.update(order.id, {refundStatus:'',refundPending:false,afterSaleStatus:'applying'});
+  assert.throws(() => fulfillment.confirmReceipt(db,{orderId:order.id,userId:'u1'}),/售后处理中/);
+  assert.deepStrictEqual(fulfillment.autoReceiveShipped(db,{days:7}),[]);
+});
+
+test('下单请求号按用户隔离、重试参数冲突时拒绝并兼容旧请求', () => {
+  const {db,store} = setup(); db.users.insert({id:'u2'});
+  const input = {userId:'u1',productId:store.id,idempotencyKey:'same'};
+  const first=svc.createOrder(db,input); const replay=svc.createOrder(db,input);
+  assert.strictEqual(replay.order.id,first.order.id); assert.strictEqual(replay.replay,true);
+  const other=svc.createOrder(db,{...input,userId:'u2'}); assert.notStrictEqual(other.order.id,first.order.id);
+  assert.throws(() => svc.createOrder(db,{...input,productId:'other'}),/不一致/);
+  assert.throws(() => svc.createOrder(db,{userId:'u1',productId:store.id}),/请求号/);
+  db.idempotency.keys.set('create:old', first.order);
+  assert.strictEqual(svc.createOrder(db,{...input,idempotencyKey:'old'}).order.id,first.order.id);
+});

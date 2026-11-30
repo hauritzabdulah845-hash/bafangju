@@ -48,6 +48,10 @@ function assertMerchant(order, merchantId) {
   if (String(order.merchantId || '') !== String(merchantId)) throw new Error('无权操作该订单（非本店商品）');
 }
 
+function assertNoPendingRefund(order) {
+  if (order.refundPending || order.refundStatus === 'PROCESSING') throw new Error('退款处理中，暂不可操作');
+}
+
 function pushMessage(db, userId, type, title, body) {
   db.messages.insert({ userId, type, title, body, ts: new Date().toISOString(), read: false });
 }
@@ -56,6 +60,7 @@ function pushMessage(db, userId, type, title, body) {
 function shipOrder(db, { orderId, company, trackingNo, operator = 'system', merchantId }) {
   const order = getOrder(db, orderId);
   assertMerchant(order, merchantId);
+  assertNoPendingRefund(order);
   if ((order.deliveryType || 'express') !== 'express') throw new Error('到店核销订单无需发货');
   if (order.status !== 'paid') throw new Error('订单状态不可发货（仅待发货可发）');
   if (order.afterSaleStatus === 'applying') throw new Error('该订单有进行中的售后申请，暂不可发货');
@@ -91,6 +96,7 @@ function verifyStoreOrder(db, { orderId, verifyCode, operator = 'system', mercha
     order = matches[0];
   }
   assertMerchant(order, merchantId);
+  assertNoPendingRefund(order);
   if ((order.deliveryType || 'express') !== 'store') throw new Error('该订单为快递订单，请走发货流程');
   if (order.status !== 'paid') throw new Error('订单状态不可核销（仅待核销可核）');
   if (order.afterSaleStatus === 'applying') throw new Error('该订单有进行中的售后申请，暂不可核销');
@@ -107,6 +113,8 @@ function confirmReceipt(db, { orderId, userId, auto = false }) {
   const order = getOrder(db, orderId);
   if (userId != null && String(order.userId) !== String(userId)) throw new Error('无权操作该订单');
   if (order.status !== 'shipped') throw new Error('订单状态不可确认收货（仅已发货可确认）');
+  assertNoPendingRefund(order);
+  if (order.afterSaleStatus === 'applying') throw new Error('售后处理中，暂不可确认收货');
   const now = new Date().toISOString();
   db.orders.update(order.id, {
     status: 'done',
@@ -123,6 +131,7 @@ function autoReceiveShipped(db, { now = Date.now(), days = 7 } = {}) {
   const windowMs = Math.max(1, Number(days) || 7) * 86400000;
   const received = [];
   for (const order of db.orders.where((o) => o.status === 'shipped' && o.shippedAt)) {
+    if (order.afterSaleStatus === 'applying' || order.refundPending || order.refundStatus === 'PROCESSING') continue;
     if (new Date(order.shippedAt).getTime() + windowMs > now) continue;
     confirmReceipt(db, { orderId: order.id, auto: true });
     received.push(order.id);
@@ -134,6 +143,7 @@ function autoReceiveShipped(db, { now = Date.now(), days = 7 } = {}) {
 function applyAfterSale(db, { orderId, userId, reason, windowDays = 7 }) {
   const order = getOrder(db, orderId);
   if (String(order.userId) !== String(userId)) throw new Error('无权操作该订单');
+  assertNoPendingRefund(order);
   if (order.payType === 'FREE') throw new Error('免单订单不支持售后申请，请联系客服');
   if (!['paid', 'shipped', 'done'].includes(order.status)) throw new Error('订单状态不可申请售后');
   if (order.afterSaleStatus && order.afterSaleStatus !== 'rejected') throw new Error('该订单已有售后记录，请联系客服');
@@ -157,6 +167,7 @@ function applyAfterSale(db, { orderId, userId, reason, windowDays = 7 }) {
 function resolveAfterSale(db, { orderId, approved, note, operator = 'admin', refund }) {
   const order = getOrder(db, orderId);
   if (order.afterSaleStatus !== 'applying') throw new Error('该订单没有待处理的售后申请');
+  assertNoPendingRefund(order);
   const now = new Date().toISOString();
   if (approved) {
     if (typeof refund !== 'function') throw new Error('退款通道未就绪');
@@ -188,6 +199,8 @@ function resolveAfterSale(db, { orderId, approved, note, operator = 'admin', ref
 function forceCompleteOrder(db, { orderId, operator = 'admin', note }) {
   const order = getOrder(db, orderId);
   if (!['paid', 'shipped'].includes(order.status)) throw new Error('订单状态不可强制完成');
+  assertNoPendingRefund(order);
+  if (order.afterSaleStatus === 'applying') throw new Error('售后处理中，暂不可强制完成');
   const now = new Date().toISOString();
   const patch = {
     status: 'done',

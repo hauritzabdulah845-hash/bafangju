@@ -288,3 +288,61 @@ test('平台代投 HTTP：代投成功返回 booking+quota，商家自助 book �
   assert.strictEqual(self.status, 410);
   assert.match(self.data.error, /平台协助投放/);
 });
+
+test('高级配置禁止绕过校验与伪造操作者，任务配置错误不部分保存', async () => {
+  const postConfig = (path, body) => api(path, { method: 'POST', token: adminToken, body });
+  const previous = db.switches.get('levelThresholds');
+  assert.strictEqual((await postConfig('/api/admin/switches', { key:'levelThresholds', value: {}, operator:'forged' })).status, 400);
+  assert.deepStrictEqual(db.switches.get('levelThresholds'), previous);
+  assert.strictEqual((await postConfig('/api/admin/switches', { key:'queueDividendEnabled', value:'false' })).status, 400);
+  assert.strictEqual((await postConfig('/api/admin/switches', { key:'queueDividendEnabled', value:false, operator:'forged' })).status, 200);
+  const entry = db.auditLogs.items.filter(x => x.action === 'switch.change').at(-1);
+  assert.ok(entry); assert.strictEqual(entry.actor, 'admin');
+  const oldRewards = { ...db.switches.get('taskRewards') };
+  const bad = await postConfig('/api/admin/task-config', { rewards: { sign_in: 20 }, streakBonus: { days: 0, reward: 10 } });
+  assert.strictEqual(bad.status, 400); assert.deepStrictEqual(db.switches.get('taskRewards'), oldRewards);
+  assert.strictEqual((await postConfig('/api/admin/rules/version', { version:'2026-02-30' })).status, 400);
+});
+
+test('生产环境后台提现跑批禁用，任务状态可查看', async () => {
+  const old = process.env.NODE_ENV; process.env.NODE_ENV = 'production';
+  try {
+    for (const path of ['/api/admin/jobs/issue-queued', '/api/admin/jobs/expire-transfers', '/api/admin/jobs/retry-transfers']) {
+      const r = await api(path, {method:'POST', token:adminToken, body:{}});
+      assert.strictEqual(r.status, 503, path);
+    }
+    const r = await api('/api/admin/jobs/status', {token:adminToken});
+    assert.strictEqual(r.status, 200); assert.strictEqual(r.data.withdrawalPaused, true);
+  } finally { if (old === undefined) delete process.env.NODE_ENV; else process.env.NODE_ENV = old; }
+});
+
+test('公开首页不会泄露后台微信密钥或内部配置', async () => {
+  db.switches.set('wxmp', {appid:'wx-test', secret:'super-secret-test'});
+  const r = await api('/api/home');
+  assert.strictEqual(r.status, 200);
+  assert.strictEqual(r.data.switches.wxmp, undefined);
+  assert.strictEqual(JSON.stringify(r.data).includes('super-secret-test'), false);
+  assert.strictEqual(typeof r.data.switches.auditDowngrade, 'boolean');
+});
+
+test('开关中心区分配置与生产实际限制，安全只读且不泄露私密配置', async () => {
+  const prev=process.env.NODE_ENV; process.env.NODE_ENV='Production';
+  db.switches.set('withdrawEnabled',true); db.switches.set('queueDividendEnabled',true);
+  db.switches.set('adTaskEnabled',true); db.switches.set('wxmp',{appid:'x',secret:'SECRET_CENTER_TEST'});
+  try {
+    assert.strictEqual((await api('/api/admin/switches')).status,401);
+    const r=await api('/api/admin/switches',{token:adminToken}); assert.strictEqual(r.status,200);
+    const items=Object.fromEntries(r.data.switches.map(x=>[x.key,x]));
+    for(const key of ['withdrawEnabled','queueDividendEnabled','adTaskEnabled']) {
+      assert.strictEqual(items[key].configured,true); assert.strictEqual(items[key].effective,false); assert.strictEqual(items[key].blocked,true);
+    }
+    assert.strictEqual(items.adTaskEnabled.editable,false);
+    assert.strictEqual(JSON.stringify(r.data).includes('SECRET_CENTER_TEST'),false);
+    assert.strictEqual((await api('/api/admin/switches',{method:'POST',token:adminToken,body:{key:'adTaskEnabled',value:true}})).status,400);
+    const pub=await api('/api/home'); assert.strictEqual(pub.data.switches.withdrawEnabled,false); assert.strictEqual(pub.data.switches.queueDividendEnabled,false);
+    assert.strictEqual(require('../src/domain/promotion').referralProfile(db,'nobody').withdrawEnabled,false);
+  } finally {
+    db.switches.set('withdrawEnabled',false); db.switches.set('queueDividendEnabled',false); db.switches.set('adTaskEnabled',false);
+    if(prev===undefined)delete process.env.NODE_ENV; else process.env.NODE_ENV=prev;
+  }
+});

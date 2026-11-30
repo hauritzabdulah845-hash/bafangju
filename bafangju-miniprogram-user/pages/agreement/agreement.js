@@ -15,16 +15,16 @@ Page({
     const tab = query && query.type === 'terms' ? 'terms' : 'privacy';
     this.setData({ tab });
     wx.setNavigationBarTitle({ title: tab === 'terms' ? '用户协议' : '隐私政策' });
-    content.ready().then(() => this.applyContent());
   },
+  onShow() { content.ready().then(() => this.applyContent()); },
   // 后台配置了就用后台的整篇文本（按行分段渲染），没配置保留内置条款
   applyContent() {
     const ct = content.pick(['agreement.privacy', 'agreement.terms', 'agreement.updatedAt']);
     const patch = { ct };
     const privacy = content.lines('agreement.privacy');
     const terms = content.lines('agreement.terms');
-    if (privacy.length) patch.privacySections = privacy;
-    if (terms.length) patch.termsSections = terms;
+    patch.privacySections = privacy;
+    patch.termsSections = terms;
     this.setData(patch);
   },
   switchTab(e) {

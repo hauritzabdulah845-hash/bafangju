@@ -75,15 +75,17 @@ function sanitizeIconImage(url) {
   if (url == null) return '';
   const u = String(url).trim();
   if (!u) return '';
-  if (!/^\/(img|uploads)\/[\w\-./]+$/i.test(u)) throw new Error('类目图标必须为站内 /img/ 或 /uploads/ 路径');
+  if (!/^\/(img|uploads)\/[\w\-./]+$/i.test(u) || u.includes('..')) throw new Error('类目图标必须为站内 /img/ 或 /uploads/ 路径');
   return u;
 }
 
 /** 修改类目：r（敏感定价参数，审计留痕）+ 图标/图标图片（展示层，后台可换） */
 function updateCategory(db, { categoryId, r, icon, iconImage, name, operator = 'admin' }) {
-  const c = db.categories.get(categoryId);
-  if (!c) throw new Error('类目不存在');
+  const original = db.categories.get(categoryId);
+  if (!original) throw new Error('类目不存在');
+  const c = { ...original };
   const changed = [];
+  let rAudit = null;
   // r 可选：只换图标时不强制传定价参数
   if (r != null && r !== '') {
     const rv = Number(r);
@@ -91,18 +93,20 @@ function updateCategory(db, { categoryId, r, icon, iconImage, name, operator = '
     const old = { r: c.r, n: ladder.stepCount(c.r) };
     c.r = rv;
     changed.push('r');
-    audit(db, operator, 'catalog.category_r_change', {
-      categoryId, name: c.name, from: old.r, to: rv, oldN: old.n, newN: ladder.stepCount(rv),
-    });
+    rAudit = { categoryId, name: c.name, from: old.r, to: rv, oldN: old.n, newN: ladder.stepCount(rv) };
   }
   if (name !== undefined && String(name).trim() && String(name).trim() !== c.name) {
     if (db.categories.where((x) => x.name === String(name).trim()).length > 0) throw new Error('类目名称已存在');
-    c.name = String(name).trim().slice(0, 20);
+    const nextName = String(name).trim();
+    if (nextName.length > 12 || /[<>\u0000-\u001F]/.test(nextName)) throw new Error('类目名称不超过12字且不能包含尖括号或控制字符');
+    c.name = nextName;
     changed.push('name');
   }
   if (icon !== undefined) { c.icon = String(icon || '').slice(0, 8); changed.push('icon'); }
   if (iconImage !== undefined) { c.iconImage = sanitizeIconImage(iconImage); changed.push('iconImage'); }
   if (!changed.length) throw new Error('没有需要更新的字段');
+  db.categories.update(categoryId, c);
+  if (rAudit) audit(db, operator, 'catalog.category_r_change', rAudit);
   if (changed.some((k) => k !== 'r')) {
     audit(db, operator, 'catalog.category_display_change', { categoryId, name: c.name, fields: changed.filter((k) => k !== 'r').join(',') });
   }
@@ -113,7 +117,8 @@ function updateCategory(db, { categoryId, r, icon, iconImage, name, operator = '
 function createProduct(db, { categoryId, name, priceFen, costFen, deliveryType, imageUrl, taxFeeRate, opCostFen, merchantId, status, operator = 'admin' }) {
   const cat = db.categories.get(categoryId);
   if (!cat) throw new Error('类目不存在');
-  if (!name) throw new Error('商品名称必填');
+  if (typeof name !== 'string' || !name.trim() || name.trim().length > 30) throw new Error('商品名称必填且不能超过30字');
+  name = name.trim();
   if (!Number.isInteger(priceFen) || priceFen <= 0) throw new Error('标价必须为正整数分');
   if (!Number.isInteger(costFen) || costFen < 0 || costFen >= priceFen) throw new Error('成本必须为非负整数分且低于标价（分佣基数=实付-成本）');
   if (status != null && !['on_sale', 'pending_review'].includes(status)) throw new Error('status 只能为 on_sale/pending_review');
@@ -129,9 +134,11 @@ function createProduct(db, { categoryId, name, priceFen, costFen, deliveryType, 
   if (!Number.isFinite(rate) || rate < 0 || rate >= 1) throw new Error('税费+通道费率须为 0~1 之间的小数（如 0.06）');
   const op = opCostFen == null || opCostFen === '' ? db.switches.get('defaultOpCostFen') : Number(opCostFen);
   if (!Number.isInteger(op) || op < 0) throw new Error('运营成本必须为非负整数分');
+  if (deliveryType != null && !['express', 'store'].includes(deliveryType)) throw new Error('deliveryType 只能为 express/store');
   const dt = deliveryType === 'store' ? 'store' : 'express';
   const url = sanitizeImageUrl(imageUrl);
   const st = status === 'pending_review' ? 'pending_review' : 'on_sale';
+  if (st === 'on_sale' && mid && db.merchants.get(mid).status !== 'active') throw new Error('商家未启用，商品不能上架');
   const p = db.products.insert({
     categoryId, name, priceFen, costFen, taxFeeRate: rate, opCostFen: op, deliveryType: dt, imageUrl: url, merchantId: mid,
     status: st, submittedAt: new Date().toISOString(),
@@ -152,10 +159,15 @@ function sanitizeImageUrl(url) {
 
 /** 商品更新：改价/改成本/改成本项/上下架（全部审计留痕；改价不追溯已成交订单快照） */
 function updateProduct(db, { id, name, priceFen, costFen, taxFeeRate, opCostFen, merchantId, status, deliveryType, imageUrl, operator = 'admin' }) {
-  const p = db.products.get(id);
-  if (!p) throw new Error('商品不存在');
+  const original = db.products.get(id);
+  if (!original) throw new Error('商品不存在');
+  const p = { ...original }; // validate the whole update before touching persisted state
   const changes = {};
-  if (name != null && name !== p.name) { changes.name = { from: p.name, to: name }; p.name = name; }
+  if (name != null) {
+    if (typeof name !== 'string' || !name.trim() || name.trim().length > 30) throw new Error('商品名称必填且不能超过30字');
+    const clean = name.trim();
+    if (clean !== p.name) { changes.name = { from: p.name, to: clean }; p.name = clean; }
+  }
   if (priceFen != null) {
     if (!Number.isInteger(priceFen) || priceFen <= 0) throw new Error('标价必须为正整数分');
     if (priceFen !== p.priceFen) { changes.priceFen = { from: p.priceFen, to: priceFen }; p.priceFen = priceFen; }
@@ -165,6 +177,7 @@ function updateProduct(db, { id, name, priceFen, costFen, taxFeeRate, opCostFen,
     if (costFen !== p.costFen) { changes.costFen = { from: p.costFen, to: costFen }; p.costFen = costFen; }
   }
   if (status != null) {
+    if (['pending_review', 'rejected'].includes(original.status)) throw new Error('待审或驳回商品须通过审核后才能上下架');
     if (!['on_sale', 'off_sale'].includes(status)) throw new Error('status 只能为 on_sale/off_sale');
     if (status !== p.status) { changes.status = { from: p.status, to: status }; p.status = status; }
   }
@@ -194,6 +207,9 @@ function updateProduct(db, { id, name, priceFen, costFen, taxFeeRate, opCostFen,
     }
     if (mid !== (p.merchantId || null)) { changes.merchantId = { from: p.merchantId || null, to: mid }; p.merchantId = mid; }
   }
+  if (!Number.isInteger(p.costFen) || p.costFen < 0 || p.costFen >= p.priceFen) throw new Error('成本必须为非负整数分且低于标价');
+  if (p.status === 'on_sale' && p.merchantId && (!db.merchants.get(p.merchantId) || db.merchants.get(p.merchantId).status !== 'active')) throw new Error('商家未启用，商品不能上架');
+  db.products.update(id, p);
   audit(db, operator, 'catalog.product_update', { productId: id, name: p.name, changes });
   return { ...p, changes };
 }
@@ -216,42 +232,67 @@ function adminListProducts(db) {
 
 const PRODUCT_STATUS_TEXT = { on_sale: '已上架', off_sale: '已下架', pending_review: '待审核', rejected: '已驳回' };
 
-/** 商家提交新商品：强制归属当前商家、类目必须已存在、税费/运营成本按平台默认值计，状态 pending_review */
-function submitProductByMerchant(db, { merchantId, categoryId, name, priceFen, costFen, deliveryType, imageUrl }) {
+// 商家发布内容只接受站内图片，文本按纯文本保存；旧商品读时允许字段缺失。
+function merchantProductContent({ imageUrl, description, detailImages, fulfillmentNote }) {
+  const image = sanitizeImageUrl(imageUrl);
+  if (!image) throw new Error('请上传商品主图');
+  if (typeof description !== 'string' || !description.trim()) throw new Error('请填写商品文字说明');
+  const text = description.trim();
+  if (text.length > 2000) throw new Error('商品文字说明不能超过2000字');
+  if (detailImages == null) detailImages = [];
+  if (!Array.isArray(detailImages) || detailImages.length > 9) throw new Error('详情图最多9张');
+  const images = detailImages.map((url) => {
+    if (typeof url !== 'string' || !url.trim()) throw new Error('详情图地址无效');
+    return sanitizeImageUrl(url);
+  });
+  if (fulfillmentNote != null && typeof fulfillmentNote !== 'string') throw new Error('履约说明格式无效');
+  const note = (fulfillmentNote || '').trim();
+  if (note.length > 500) throw new Error('履约说明不能超过500字');
+  return { imageUrl: image, description: text, detailImages: images, fulfillmentNote: note };
+}
+
+/** 商家新商品必须有主图和说明，提交后待审核。 */
+function submitProductByMerchant(db, { merchantId, categoryId, name, priceFen, costFen, deliveryType, imageUrl, description, detailImages, fulfillmentNote }) {
   const mid = String(merchantId);
   if (!db.merchants.get(mid)) throw new Error('商家不存在');
   if (!db.categories.get(categoryId)) throw new Error('请选择平台已有类目');
+  const content = merchantProductContent({ imageUrl, description, detailImages, fulfillmentNote });
+  const cleanName = typeof name === 'string' ? name.trim() : '';
+  if (!cleanName || cleanName.length > 30) throw new Error('商品名称必填且不能超过30字');
+  if (deliveryType != null && !['express', 'store'].includes(deliveryType)) throw new Error('deliveryType 只能为 express/store');
   const p = createProduct(db, {
-    categoryId, name, priceFen, costFen, deliveryType, imageUrl,
+    categoryId, name: cleanName, priceFen, costFen, deliveryType, imageUrl: content.imageUrl,
     merchantId: mid, status: 'pending_review', operator: `merchant:${mid}`,
   });
+  db.products.update(p.id, content);
   audit(db, `merchant:${mid}`, 'catalog.product_submit', { productId: p.id, name: p.name, categoryId, priceFen, costFen });
   return p;
 }
 
-/** 商家编辑自己的商品：保存后即回 pending_review（停售待审，审核通过恢复上架）；越权改他人商品直接报错 */
-function merchantUpdateProduct(db, { merchantId, productId, name, priceFen, costFen, deliveryType, imageUrl }) {
+/** 编辑须补全主图和说明；校验完成后才修改原记录。 */
+function merchantUpdateProduct(db, { merchantId, productId, categoryId, name, priceFen, costFen, deliveryType, imageUrl, description, detailImages, fulfillmentNote }) {
   const mid = String(merchantId);
   const p = db.products.get(String(productId));
   if (!p) throw new Error('商品不存在');
   if (String(p.merchantId || '') !== mid) throw new Error('无权修改其他商家的商品');
-  if (name != null && String(name).trim()) p.name = String(name).trim().slice(0, 30);
-  if (priceFen != null) {
-    if (!Number.isInteger(priceFen) || priceFen <= 0) throw new Error('标价必须为正整数分');
-    p.priceFen = priceFen;
-  }
-  if (costFen != null) {
-    if (!Number.isInteger(costFen) || costFen < 0 || costFen >= p.priceFen) throw new Error('成本必须为非负整数分且低于标价');
-    p.costFen = costFen;
-  }
-  if (deliveryType != null) {
-    if (!['express', 'store'].includes(deliveryType)) throw new Error('deliveryType 只能为 express/store');
-    p.deliveryType = deliveryType;
-  }
-  if (imageUrl != null) p.imageUrl = sanitizeImageUrl(imageUrl);
-  p.status = 'pending_review';
-  p.reviewNote = '';
-  p.submittedAt = new Date().toISOString();
+  const nextCategory = categoryId == null ? p.categoryId : String(categoryId);
+  if (!db.categories.get(nextCategory)) throw new Error('请选择平台已有类目');
+  const nextName = name == null ? p.name : String(name).trim();
+  if (!nextName || nextName.length > 30) throw new Error('商品名称必填且不能超过30字');
+  const nextPrice = priceFen == null ? p.priceFen : priceFen;
+  const nextCost = costFen == null ? p.costFen : costFen;
+  if (!Number.isInteger(nextPrice) || nextPrice <= 0) throw new Error('标价必须为正整数分');
+  if (!Number.isInteger(nextCost) || nextCost < 0 || nextCost >= nextPrice) throw new Error('成本必须为非负整数分且低于标价');
+  const dt = deliveryType == null ? (p.deliveryType || 'express') : deliveryType;
+  if (!['express', 'store'].includes(dt)) throw new Error('deliveryType 只能为 express/store');
+  const content = merchantProductContent({
+    imageUrl: imageUrl === undefined ? p.imageUrl : imageUrl,
+    description: description === undefined ? p.description : description,
+    detailImages: detailImages === undefined ? p.detailImages : detailImages,
+    fulfillmentNote: fulfillmentNote === undefined ? p.fulfillmentNote : fulfillmentNote,
+  });
+  db.products.update(p.id, { categoryId: nextCategory, name: nextName, priceFen: nextPrice, costFen: nextCost, deliveryType: dt, ...content,
+    status: 'pending_review', reviewNote: '', submittedAt: new Date().toISOString() });
   audit(db, `merchant:${mid}`, 'catalog.product_resubmit', { productId: p.id, name: p.name, priceFen: p.priceFen, costFen: p.costFen });
   return p;
 }
@@ -262,6 +303,7 @@ function reviewProductSubmission(db, { productId, approved, note, operator = 'ad
   if (!p) throw new Error('商品不存在');
   if (p.status !== 'pending_review') throw new Error('该商品不在待审核状态');
   if (approved) {
+    if (p.merchantId && (!db.merchants.get(p.merchantId) || db.merchants.get(p.merchantId).status !== 'active')) throw new Error('商家未启用，暂不能通过审核');
     p.status = 'on_sale';
     p.reviewNote = '';
   } else {
@@ -272,6 +314,14 @@ function reviewProductSubmission(db, { productId, approved, note, operator = 'ad
   p.reviewedAt = new Date().toISOString();
   audit(db, operator, 'catalog.product_review', { productId: p.id, name: p.name, merchantId: p.merchantId, approved: !!approved, note: note || '' });
   return p;
+}
+
+/** Only active merchants' approved products may be offered or newly ordered. */
+function isProductPurchasable(db, p) {
+  if (!p || p.status !== 'on_sale') return false;
+  if (!p.merchantId) return true;
+  const m = db.merchants.get(String(p.merchantId));
+  return !!m && m.status === 'active';
 }
 
 /** 商家视角：自己的商品列表（含审核状态与驳回原因） */
@@ -315,5 +365,5 @@ module.exports = {
   createCategory, updateCategory, sanitizeIconImage, createProduct, updateProduct,
   adminListProducts, adminListCategories, seedDefaultCategories, DEFAULT_CATEGORIES,
   submitProductByMerchant, merchantUpdateProduct, reviewProductSubmission,
-  listMerchantProducts, listPendingProducts, PRODUCT_STATUS_TEXT,
+  listMerchantProducts, listPendingProducts, isProductPurchasable, PRODUCT_STATUS_TEXT,
 };

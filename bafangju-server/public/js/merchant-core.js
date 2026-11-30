@@ -154,10 +154,11 @@ function pickImage(cb) {
   const inp = document.createElement('input');
   inp.type = 'file';
   inp.accept = 'image/*';
+  inp.oncancel = () => cb(new Error('已取消选择图片'));
   inp.onchange = () => {
     const f = inp.files && inp.files[0];
-    if (!f) return;
-    if (f.size > 5 * 1024 * 1024) { toast('图片不能超过 5MB', 'err'); return; }
+    if (!f) { cb(new Error('未选择图片')); return; }
+    if (f.size > 4 * 1024 * 1024) { cb(new Error('图片不能超过 4MB')); return; }
     const reader = new FileReader();
     reader.onload = async () => {
       const base64 = String(reader.result).split(',')[1] || '';

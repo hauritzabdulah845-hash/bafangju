@@ -48,6 +48,7 @@ Component({
   },
   pageLifetimes: {
     show() {
+      content.ready().then(() => this.applyContent());
       this.syncSelected();
     },
   },

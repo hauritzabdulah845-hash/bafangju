@@ -33,13 +33,25 @@ module.exports = function register(app, ctx) {
         audit(db, 'system', 'payment.notify_wx_unknown_order', { orderId: r.orderId });
         return res.status(404).json({ code: 'FAIL', message: '订单不存在' });
       }
-      if (Number.isInteger(r.paidFen) && r.paidFen !== order.paidFen) {
+      if (!Number.isInteger(r.paidFen) || r.paidFen !== order.paidFen) {
         audit(db, 'system', 'payment.amount_mismatch', { orderId: r.orderId, notifyFen: r.paidFen, orderFen: order.paidFen });
         return res.status(400).json({ code: 'FAIL', message: '回调金额与订单金额不一致，已拒绝入账' });
       }
-      if (['refunded', 'cancelled'].includes(order.status)) {
+      if (order.status === 'cancelled') {
+        // 不能当作未付款忽略：保留微信交易号和金额，供运营查账和人工退款。
+        // 以订单自身持久化异常；重复回调不覆盖首次记录，也不自动恢复履约。
+        if (!order.latePayment) {
+          db.orders.update(order.id, { latePayment: {
+            status: 'needs_review', transactionId: r.transactionId || null,
+            paidFen: r.paidFen, detectedAt: new Date().toISOString(),
+          } });
+          audit(db, 'system', 'payment.notify_wx_late', { orderId: r.orderId, transactionId: r.transactionId, paidFen: r.paidFen, status: order.status });
+        }
+        return res.status(200).json({ code: 'SUCCESS', message: '迟到支付已记录，待人工处理' });
+      }
+      if (order.status === 'refunded') {
         audit(db, 'system', 'payment.notify_wx_late', { orderId: r.orderId, status: order.status });
-        return res.status(200).json({ code: 'SUCCESS', message: '订单已退款/取消，回调忽略' });
+        return res.status(200).json({ code: 'SUCCESS', message: '订单已退款，回调忽略' });
       }
       const { replay } = svc.onPaid(db, { orderId: r.orderId, wxTransactionId: r.transactionId }); // 入账幂等
       audit(db, 'system', 'payment.notify_wx', { orderId: r.orderId, verified: true, replay });

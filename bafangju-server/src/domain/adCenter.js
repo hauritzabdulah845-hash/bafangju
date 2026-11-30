@@ -18,6 +18,11 @@ const bizdate = require('./bizdate');
 const ad = require('./ad');
 const { reserveDeposit } = require('./quarter');
 
+// 生产环境在历史对账和资金原子化完成前禁止新增或转移广告资金。
+function assertAdFinanceReady() {
+  if (String(process.env.NODE_ENV || '').toLowerCase() === 'production') throw new Error('广告资金业务暂不可用，请先完成历史对账与安全改造');
+}
+
 function nowISO() { return new Date().toISOString(); }
 function toInt(v, label) {
   const n = Number(v);
@@ -63,6 +68,7 @@ function updateVideoMaterial(db, { videoId, title, videoUrl, coverUrl, durationS
   // 驳回后重新提交：额度在驳回时已释放，重提审需重新冻结整笔预算；
   // 可用额度不足时保持驳回态且素材不保存，防止"释放后挪作他用再重提"造成透支。
   if (v.status === 'rejected') {
+    assertAdFinanceReady();
     const budgetFen = v.budgetFen || 0;
     const q = quotaOf(db, v.merchantId);
     if (q.availableFen < budgetFen) {
@@ -93,6 +99,7 @@ function appendBudget(db, { videoId, amountFen, operator = 'admin' }) {
 
 /** 结算：出具结算单，未消耗预算退回商家可用额度；结算后计划不可再投放 */
 function settleVideo(db, { videoId, operator = 'admin' }) {
+  assertAdFinanceReady();
   const v = videoOrThrow(db, videoId);
   if (!['active', 'sold_out', 'offline'].includes(v.status)) throw new Error('当前状态不可结算');
   const refundFen = Math.max(0, v.budgetFen - v.spentFen);
@@ -127,6 +134,7 @@ function listSettlements(db, { merchantId, status } = {}) {
 
 /** 标记结算单已线下退款（只改状态，不动资金） */
 function markSettlementRefunded(db, { settlementId, operator = 'admin' }) {
+  assertAdFinanceReady();
   const s = db.adVideoSettlements.get(String(settlementId));
   if (!s) throw new Error('结算单不存在');
   if (s.status !== 'pending_refund') throw new Error('该结算单已处理');
@@ -251,6 +259,7 @@ function quotaOf(db, merchantId, { now = Date.now() } = {}) {
 
 /** 总后台发放额度（商家线下付款后登记，不接在线支付） */
 function grantQuota(db, { merchantId, fen, note = '', operator = 'admin' }) {
+  assertAdFinanceReady();
   const mid = String(merchantId);
   if (!db.merchants.get(mid)) throw new Error('商家不存在');
   const add = toInt(fen, '发放额度');
@@ -287,6 +296,7 @@ function listVideosForMerchant(db, merchantId) {
 
 /** 创建计划（商家自助与后台代建共用）：强制走额度，创建即冻结整笔预算 */
 function createVideoWithQuota(db, { merchantId, operator = 'admin', ...rest }) {
+  assertAdFinanceReady();
   const mid = String(merchantId);
   if (!db.merchants.get(mid)) throw new Error('商家不存在');
   const budgetFen = toInt(rest.budgetFen, '总预算');
@@ -307,6 +317,7 @@ function merchantCreateVideo(db, { merchantId, ...rest }) {
 
 /** 追加预算（商家自助与后台共用）：同样受可用额度约束 */
 function appendBudgetWithQuota(db, { videoId, amountFen, operator = 'admin' }) {
+  assertAdFinanceReady();
   const v = videoOrThrow(db, videoId);
   const add = toInt(amountFen, '追加金额');
   if (quotaOf(db, v.merchantId).availableFen < add) throw new Error('可用广告额度不足，请先确认收款并发放额度');
@@ -352,6 +363,7 @@ function recordAdRevenue(db, { merchantId, fen, bookingId }) {
 /** 平台代投轮播广告位：商家线下打款 → 后台发额度 → 工作人员代上广告并扣额度。
  *  服务端算价、创建即上线（审核耗时不占商家档期），费用从商家广告额度冻结。 */
 function adminBookAdSlot(db, { slotId, merchantId, days, title, imageUrl, targetType = 'none', targetId = '', operator = 'admin' }) {
+  assertAdFinanceReady();
   const m = db.merchants.get(String(merchantId));
   if (!m) throw new Error('商家不存在');
   if (m.status !== 'active') throw new Error('商家已停用，不能投放');

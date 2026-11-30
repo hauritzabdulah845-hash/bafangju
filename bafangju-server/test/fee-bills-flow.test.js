@@ -50,6 +50,7 @@ test('联盟券：发券→领券→查券→核销（优惠/应付）→服务�
   assert.strictEqual(login.status, 200, JSON.stringify(login.data));
   const mToken = login.data.token;
   assert.ok(mToken, '商家登录应返回 token');
+  db.merchants.update(login.data.merchantId, { mustChangePassword: false });
 
   // 2) 商家发券：满30减5
   const created = await call('POST', '/api/merchant/coupons/create', {
@@ -57,6 +58,8 @@ test('联盟券：发券→领券→查券→核销（优惠/应付）→服务�
   }, mToken);
   assert.strictEqual(created.status, 200, JSON.stringify(created.data));
   const couponId = created.data.coupon.id;
+  assert.strictEqual(created.data.coupon.status, 'pending_review');
+  coupon.reviewCoupon(db, { couponId, approved: true });
 
   // 3) 用户领券（域层造领券记录，避免依赖微信登录）
   db.users.insert({ id: 'u_e2e', nickname: '测试用户' });
@@ -69,7 +72,7 @@ test('联盟券：发券→领券→查券→核销（优惠/应付）→服务�
   assert.strictEqual(look.data.coupon.amountOffFen, 500);
 
   // 5) 核销：券前总额 32 元 → 优惠 5 元、顾客应付 27 元、服务费 3% = 0.96 元
-  const redeem = await call('POST', '/api/merchant/coupons/redeem', { code: claim.code, amountFen: 3200 }, mToken);
+  const redeem = await call('POST', '/api/merchant/coupons/redeem', { code: claim.code, amountFen: 3200, requestId: 'e2e_request_123456789' }, mToken);
   assert.strictEqual(redeem.status, 200, JSON.stringify(redeem.data));
   assert.strictEqual(redeem.data.discountFen, 500);
   assert.strictEqual(redeem.data.payableFen, 2700);
@@ -114,10 +117,11 @@ test('默认免费模式：核销只留交易记录，不产生服务费与应�
   }, mToken);
   assert.strictEqual(created.status, 200, JSON.stringify(created.data));
 
+  coupon.reviewCoupon(db, { couponId: created.data.coupon.id, approved: true });
   db.users.insert({ id: 'u_free', nickname: '免费模式用户' });
   const claim = coupon.claimCoupon(db, { couponId: created.data.coupon.id, userId: 'u_free' });
 
-  const redeem = await call('POST', '/api/merchant/coupons/redeem', { code: claim.code, amountFen: 6000 }, mToken);
+  const redeem = await call('POST', '/api/merchant/coupons/redeem', { code: claim.code, amountFen: 6000, requestId: 'e2e_request_234567890' }, mToken);
   assert.strictEqual(redeem.status, 200, JSON.stringify(redeem.data));
   // 交易事实清楚：消费 60、优惠 10、顾客线下付 50
   assert.strictEqual(redeem.data.discountFen, 1000);
@@ -131,4 +135,33 @@ test('默认免费模式：核销只留交易记录，不产生服务费与应�
   assert.strictEqual(bills.status, 200);
   assert.strictEqual(bills.data.feeEnabled, false, '免费模式应告知商家平台不收费');
   assert.strictEqual(bills.data.summary.dueCount, 0);
+});
+
+test('新券须审核，商家无法绕过；驳回原因可见且不得自行恢复', async () => {
+  const login = await call('POST', '/api/merchant/login', { username: '张记粮油店', password: 'demo123456' });
+  const token = login.data.token;
+  const data = { title: '测试审核券', type: 'cash', amountOffFen: 500, reviewRequired: false, status: 'valid' };
+  db.merchants.update(login.data.merchantId, { mustChangePassword: true });
+  assert.strictEqual((await call('POST', '/api/merchant/coupons/create', data, token)).status, 400);
+  db.merchants.update(login.data.merchantId, { mustChangePassword: false });
+  const created = await call('POST', '/api/merchant/coupons/create', data, token);
+  assert.strictEqual(created.status, 200);
+  assert.strictEqual(created.data.coupon.status, 'pending_review');
+  const id = created.data.coupon.id;
+  assert.throws(() => coupon.claimCoupon(db, { couponId: id, userId: 'u_free' }), /停止发放/);
+  assert.strictEqual((await call('POST', '/api/merchant/coupons/status', { couponId: id, status: 'valid' }, token)).status, 400);
+  assert.strictEqual((await call('GET', '/api/admin/merchant-coupons/pending')).status, 401);
+  assert.strictEqual((await call('POST', '/api/admin/merchant-coupons/review', { couponId: id, approved: true })).status, 401);
+  const admin = await call('POST', '/api/admin/login', { username: 'admin', password: 'SmokeTest2026x' });
+  const adminToken = admin.data.token;
+  assert.ok(adminToken);
+  const pending = await call('GET', '/api/admin/merchant-coupons/pending', null, adminToken);
+  assert.ok(pending.data.some((x) => x.id === id));
+  assert.strictEqual((await call('POST', '/api/admin/merchant-coupons/review', { couponId: id, approved: false }, adminToken)).status, 400);
+  const rejected = await call('POST', '/api/admin/merchant-coupons/review', { couponId: id, approved: false, reason: '优惠信息不完整' }, adminToken);
+  assert.strictEqual(rejected.status, 200);
+  const mine = await call('GET', '/api/merchant/coupons', null, token);
+  assert.equal(mine.data.find((c) => c.id === id).reviewNote, '优惠信息不完整');
+  assert.strictEqual((await call('POST', '/api/merchant/coupons/status', { couponId: id, status: 'valid' }, token)).status, 400);
+  assert.strictEqual((await call('POST', '/api/admin/merchant-coupons/review', { couponId: id, approved: true }, adminToken)).status, 400);
 });

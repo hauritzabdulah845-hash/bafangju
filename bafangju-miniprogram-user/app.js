@@ -14,12 +14,14 @@ App({
     avatarUrl: '',
     switches: {},
     downgrade: false,
+    pendingInviter: '',
     rulesVersion: '', // 规则版本（下单前确认用，V3.3 §5.2-1）
     // 商家工作台（分包 subpkg-merchant）：登录态存 storage，App 层只做启动恢复
     merchantId: null,
     merchantName: null,
   },
-  onLaunch() {
+  onLaunch(options) {
+    this.captureInvitation(options);
     this.login();
     // 商家身份恢复：老板既是顾客也是商家，两套登录态并存互不覆盖
     const savedMerchantId = wx.getStorageSync('merchantId');
@@ -27,6 +29,14 @@ App({
       this.globalData.merchantId = savedMerchantId;
       this.globalData.merchantName = wx.getStorageSync('merchantName');
     }
+  },
+  onShow(options) { this.captureInvitation(options); },
+  captureInvitation(options) {
+    if (!options || options.path !== 'pages/index/index') return;
+    const query = options.query || {};
+    let inviter = String(query.inviter || query.scene || '');
+    try { inviter = decodeURIComponent(inviter); } catch (_) { return; }
+    if (/^[\w-]{1,32}$/.test(inviter)) this.globalData.pendingInviter = inviter;
   },
   login() {
     const cached = wx.getStorageSync('userId');

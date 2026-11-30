@@ -39,8 +39,8 @@ Page({
             : (c.type === 'package'
               ? ((Number(c.totalTimes) || 1) > 1 ? (c.totalTimes + ' 次卡/服务') : '次卡/服务（单次）')
               : '满 ' + api.fen2yuan(c.minSpendFen) + ' 减 ' + api.fen2yuan(c.amountOffFen)),
-          statusText: c.status === 'valid' ? '发放中' : '已停发',
-          statusClass: c.status === 'valid' ? 'green' : 'gray',
+          statusText: ({ valid: '发放中', paused: '已停发', pending_review: '待审核', rejected: '已驳回' })[c.status] || c.status,
+          statusClass: c.status === 'valid' ? 'green' : (c.status === 'rejected' ? 'danger' : 'gray'),
         })),
         loading: false,
       });
@@ -50,6 +50,7 @@ Page({
   onInput(e) { this.setData({ [e.currentTarget.dataset.k]: e.detail.value }); },
   create() {
     const d = this.data;
+    if (d.creating) return;
     if (!d.title) { wx.showToast({ title: '请填写券名称', icon: 'none' }); return; }
     const body = {
       title: d.title,
@@ -66,7 +67,7 @@ Page({
     this.setData({ creating: true });
     api.post('/api/merchant/coupons/create', body)
       .then(() => {
-        wx.showToast({ title: '已创建', icon: 'success' });
+        wx.showToast({ title: '已提交审核', icon: 'success' });
         this.setData({ title: '', amountYuan: '', discount: '', minYuan: '', totalQty: '', totalTimes: '' });
         this.load();
       })

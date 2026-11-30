@@ -117,7 +117,9 @@ module.exports = function register(app, ctx) {
   // 发券（满减 / 折扣 / 次卡，V3.6）
   app.post('/api/merchant/coupons/create', (req, res) => {
     try {
-      const c = coupon.createCoupon(db, { ...req.body, merchantId: req.merchant.id });
+      if (req.merchant.status !== 'active') throw new Error('商家状态不可发券');
+      if (req.merchant.mustChangePassword) throw new Error('请先修改初始密码后再提交发券');
+      const c = coupon.createCoupon(db, { ...req.body, merchantId: req.merchant.id, reviewRequired: true });
       res.json({ ok: true, coupon: c });
     } catch (e) { res.status(400).json({ error: e.message }); }
   });
@@ -145,14 +147,21 @@ module.exports = function register(app, ctx) {
   // 到店核销（核销码 + 券前消费总额）→ 计优惠/应付 + 服务费应收单 + 方案 B 分佣
   app.post('/api/merchant/coupons/redeem', (req, res) => {
     try {
-      const r = coupon.redeemCoupon(db, {
+      const r = coupon.redeemCouponAtomic(db, {
         code: req.body.code,
         amountFen: req.body.amountFen,
+        requestId: req.body.requestId,
         merchantId: req.merchant.id,
         operator: `merchant:${req.merchant.id}`,
       });
       res.json({ ok: true, ...r });
     } catch (e) { res.status(400).json({ error: e.message }); }
+  });
+
+  // 取消尚未落账的请求；如已完成则返回原结果，避免不确定状态下重复发起。
+  app.post('/api/merchant/coupons/redeem-cancel', (req, res) => {
+    try { res.json({ ok: true, ...coupon.cancelRedeemRequest(db, { merchantId: req.merchant.id, requestId: req.body.requestId }) }); }
+    catch (e) { res.status(400).json({ error: e.message }); }
   });
 
   // 服务费账单（只读）：应缴 / 已缴 / 明细，供商家对账缴款
@@ -222,6 +231,7 @@ module.exports = function register(app, ctx) {
   // 提交新商品（merchantId 以会话为准；提交后待平台审核，通过才上架）
   app.post('/api/merchant/products/create', (req, res) => {
     try {
+      if (req.merchant.mustChangePassword) throw new Error('请先修改初始密码后再提交商品');
       const p = catalog.submitProductByMerchant(db, { ...req.body, merchantId: req.merchant.id });
       res.json({ ok: true, product: p });
     } catch (e) { res.status(400).json({ error: e.message }); }
@@ -230,6 +240,7 @@ module.exports = function register(app, ctx) {
   // 修改我的商品（保存后回到待审核，审核通过才恢复上架）
   app.post('/api/merchant/products/update', (req, res) => {
     try {
+      if (req.merchant.mustChangePassword) throw new Error('请先修改初始密码后再修改商品');
       const p = catalog.merchantUpdateProduct(db, { ...req.body, merchantId: req.merchant.id });
       res.json({ ok: true, product: p });
     } catch (e) { res.status(400).json({ error: e.message }); }

@@ -3,26 +3,30 @@ const api = require('../../utils/api');
 const app = getApp();
 
 Page({
-  data: { tab: 'available', available: [], mine: [], loading: true },
+  data: { tab: 'available', available: [], mine: [], loading: true, availableError: false, mineError: false },
   onShow() {
     if (!app.globalData.userId) { setTimeout(() => this.onShow(), 600); return; }
     this.load();
   },
   load() {
     const userId = app.globalData.userId;
+    this.setData({ loading: true, availableError: false, mineError: false });
     Promise.all([
-      api.get('/api/coupons/available?userId=' + userId).catch(() => []),
-      api.get('/api/user/coupons').catch(() => []),
+      api.get('/api/coupons/available?userId=' + userId).then((data) => ({ data })).catch(() => ({ error: true })),
+      api.get('/api/user/coupons').then((data) => ({ data })).catch(() => ({ error: true })),
     ]).then(([available, mine]) => {
       this.setData({
-        available: (available || []).map((c) => ({
+        availableError: !!available.error,
+        mineError: !!mine.error,
+        available: (available.data || []).map((c) => ({
           ...c,
           valueText: this.valueText(c),
           minText: c.minSpendFen ? '满 ' + api.fen2yuan(c.minSpendFen) + ' 元可用' : '无门槛',
         })),
-        mine: (mine || []).map((c) => ({
+        mine: (mine.data || []).map((c) => ({
           ...c,
           valueText: this.valueText(c.coupon),
+          minText: c.coupon && c.coupon.minSpendFen ? '满 ' + api.fen2yuan(c.coupon.minSpendFen) + ' 元可用' : '无门槛',
           // 次卡（V4.6）：展示剩余次数；用完与单次已用都算"已使用"
           statusText: c.status === 'unused' ? '未使用' : (c.status === 'using' ? '使用中' : (c.status === 'used' ? '已使用' : '已过期')),
           timesText: c.coupon && c.coupon.type === 'package' && (Number(c.totalTimes) || 1) > 1

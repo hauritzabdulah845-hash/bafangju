@@ -6,7 +6,7 @@ const L = require('../../utils/ladder');
 const app = getApp();
 
 Page({
-  data: { categories: [], kingkong: [], products: [], allProducts: [], activeCat: '', keyword: '', downgrade: false, loadError: false, progressCard: null, ads: [], slides: [], slideIndex: 0, locName: '天河区', nearby: [], devMode: false, ct: {}, unreadMsg: 0, searchPh: '搜你想要的好物' },
+  data: { inviteRetry: false, categories: [], kingkong: [], products: [], allProducts: [], activeCat: '', keyword: '', downgrade: false, loadError: false, progressCard: null, ads: [], slides: [], slideIndex: 0, locName: '天河区', nearby: [], devMode: false, ct: {}, unreadMsg: 0, searchPh: '搜你想要的好物' },
   // 平台运营帧：无任何商家投放时由它们兜底，保证首屏轮播永不空窗
   // 三帧均为成品 banner（5:2，1120×448，文字已做进图）→ 不再给 title/sub/btn，避免与图上文字重叠
   OPS_SLIDES: [
@@ -32,32 +32,40 @@ Page({
   onLoad(options) {
     // 调试入口仅开发环境可见（正式版不暴露诊断按钮与后端地址）
     this.setData({ devMode: env.isDev() });
-    // 推广链路：好友分享/扫码进入携带 inviter → 登录完成后绑定直推关系（一次性，不可更改）
-    if (options && options.inviter) {
-      this.pendingInviter = options.inviter;
-      this.tryBind();
-    }
+    // 小程序码携带 scene，分享链接携带 inviter。
+    let inviter = options && (options.inviter || options.scene);
+    try { inviter = inviter ? decodeURIComponent(String(inviter)) : ''; } catch (_) { inviter = ''; }
+    if (inviter && /^[\w-]{1,32}$/.test(inviter)) app.globalData.pendingInviter = inviter;
+    if (app.globalData.pendingInviter) this.tryBind();
   },
   tryBind() {
-    const userId = app.globalData.userId;
-    if (!userId || !this.pendingInviter) {
-      // 只允许存在一条重试定时链（onLoad/onShow 都会调进来），避免并发双请求
-      if (this.pendingInviter && !this._bindTimer) {
-        this._bindTimer = setTimeout(() => { this._bindTimer = null; this.tryBind(); }, 800);
-      }
+    const inviter = app.globalData.pendingInviter;
+    if (!inviter || this._bindInFlight) return;
+    if (!app.globalData.userId || !app.globalData.token) {
+      if (!this._bindTimer) this._bindTimer = setTimeout(() => { this._bindTimer = null; this.tryBind(); }, 800);
       return;
     }
-    api.post('/api/user/bind-referral', { userId, inviterUserId: this.pendingInviter })
-      .then(() => wx.showToast({ title: '已接受好友邀请', icon: 'success' }))
-      .catch(() => {}); // 已绑定/自邀等场景静默
-    this.pendingInviter = '';
+    this._bindInFlight = true;
+    api.post('/api/user/bind-referral', { inviterUserId: inviter })
+      .then(() => {
+        if (app.globalData.pendingInviter === inviter) app.globalData.pendingInviter = '';
+        this.setData({ inviteRetry: false });
+        wx.showToast({ title: '已接受好友邀请', icon: 'success' });
+      })
+      .catch(() => {
+        // 结果不明时保留邀请码；可重试或主动放弃，不能静默丢失。
+        this.setData({ inviteRetry: true });
+      })
+      .then(() => { this._bindInFlight = false; });
   },
+  retryInvitation() { this.tryBind(); },
+  dismissInvitation() { app.globalData.pendingInviter = ''; this.setData({ inviteRetry: false }); },
   onShow() {
     if (typeof this.getTabBar === 'function' && this.getTabBar()) this.getTabBar().setData({ selected: 0 });
     this.setData({ downgrade: app.globalData.downgrade });
     this.load();
     this.loadUnread();
-    if (this.pendingInviter) this.tryBind();
+    if (app.globalData.pendingInviter) this.tryBind();
     // 恢复上次选点的位置（globalData → storage 兜底，重启小程序不丢）
     const savedLoc = loc.current(app);
     app.globalData.loc = savedLoc;
@@ -173,7 +181,7 @@ Page({
     }));
     // 后台运营帧：有标题（渐变底叠字）或有图（成品 banner）都算有效帧；两者都空视为未配置
     const cfg = (opsSlides || []).filter((s) => s && (s.title || s.imageUrl));
-    const ops = (cfg.length ? cfg : this.OPS_SLIDES).map((s) => ({
+    const ops = (Array.isArray(opsSlides) ? cfg : this.OPS_SLIDES).map((s) => ({
       ...s,
       type: 'ops',
       key: s.key || ('ops-' + (s.id || s.title)),

@@ -127,6 +127,7 @@ function attachIfConfigured(db, env = process.env) {
 
 /** 重试提交失败的转账跑批（补录 receiverOpenid 后调用；重试前刷新最新收款绑定） */
 function retryFailedTransfers(db) {
+  if (process.env.NODE_ENV === 'production') throw new Error('生产转账重试已暂停，请先人工核对微信转账状态');
   const failed = db.withdrawTransfers.where((t) => t.status === 'submit_failed');
   const results = [];
   for (const t of failed) {

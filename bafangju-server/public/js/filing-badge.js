@@ -9,14 +9,16 @@
     return typeof url === 'string' && /^https?:\/\//i.test(url.trim()) ? url.trim() : '';
   }
 
+  function escapeHtml(s) { return String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;'); }
+
   function badge(item, label) {
     if (!item || !item.no) return '';
     var no = String(item.no).trim();
     if (!no) return '';
     var link = safeUrl(item.link);
     var text = link
-      ? '<a href="' + link + '" target="_blank" rel="noopener noreferrer">' + no + '</a>'
-      : no;
+      ? '<a href="' + escapeHtml(link) + '" target="_blank" rel="noopener noreferrer">' + escapeHtml(no) + '</a>'
+      : escapeHtml(no);
     return '<span class="filing-item">' + (label ? label : '') + text + '</span>';
   }
 

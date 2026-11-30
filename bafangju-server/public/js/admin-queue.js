@@ -1,9 +1,17 @@
 // admin-queue.js —— 队位 / 储备专户 / 跑批任务
 // ==================== 队位 / 储备 / 跑批 ====================
 async function loadSlots() {
-  const list = await authed('/api/admin/queue-slots').then((r) => r.json());
+  let list;
+  try {
+    const response = await authed('/api/admin/queue-slots');
+    list = await response.json();
+    if (!response.ok || !Array.isArray(list)) throw new Error(list.error || '读取失败');
+  } catch (_) {
+    document.querySelector('#slots tbody').innerHTML = '<tr><td colspan="5">队位加载失败，请检查权限或重试</td></tr>';
+    return;
+  }
   document.querySelector('#slots tbody').innerHTML = list.map((s) =>
-    `<tr><td class="muted">${s.id}</td><td>${escHtml(s.userId)}</td><td><span class="tag ${s.status === 'waiting' ? 'blue' : 'green'}">${s.status}</span></td><td class="muted">${escHtml(s.grantedAt || '')}</td><td>${escHtml(s.lastPaidDate || s.lastSkipDate || '-')}</td></tr>`).join('')
+    `<tr><td class="muted">${escHtml(s.id)}</td><td>${escHtml(s.userId)}</td><td><span class="tag ${s.status === 'waiting' ? 'blue' : 'green'}">${escHtml(s.status)}</span></td><td class="muted">${escHtml(s.grantedAt || '')}</td><td>${escHtml(s.paidDate || s.lastSkipDate || '-')}</td></tr>`).join('')
     || '<tr><td colspan="5"><div class="empty"><div class="e-icon">🎯</div>暂无排队号</div></td></tr>';
 }
 async function deposit() {
@@ -52,23 +60,28 @@ async function post(path, body) {
 }
 async function runActivity() {
   const r = await post('/api/admin/jobs/activity-snapshot', { date: jobDate() });
-  document.getElementById('jobResult').textContent = `① 昨日活跃统计完成：${r.activeUsers} 人`;
-  toast(`昨日活跃统计完成：${r.activeUsers} 人`);
+  if (r.error) { document.getElementById('jobResult').textContent = '执行失败：' + r.error; toast('执行失败：' + r.error, 'err'); return; }
+  document.getElementById('jobResult').textContent = `① 所选日期活跃统计完成：${r.activeUsers} 人`;
+  toast(`所选日期活跃统计完成：${r.activeUsers} 人`);
 }
 async function runDividend() {
   const r = await post('/api/admin/jobs/daily-dividend', { date: jobDate() });
+  if (r.error) { document.getElementById('jobResult').textContent = '执行失败：' + r.error; toast('执行失败：' + r.error, 'err'); return; }
   document.getElementById('jobResult').textContent = r.paused ? '② 已暂停发放（降级开关）' : `② 发放 ${r.paidCount} 个号，共 ${yuan(r.paidFen)}，跳过 ${r.skippedCount} 个`;
 }
 async function runExpire() {
   const r = await post('/api/admin/jobs/expire-transfers', { date: jobDate() });
+  if (r.error) { document.getElementById('jobResult').textContent = '执行失败：' + r.error; toast('执行失败：' + r.error, 'err'); return; }
   document.getElementById('jobResult').textContent = `③ 超时退回 ${r.expiredCount} 笔（${yuan(r.expiredFen)}），重发 ${r.reissued.length} 单`;
 }
 async function runIssueQueued() {
   const r = await post('/api/admin/jobs/issue-queued', { date: jobDate() });
+  if (r.error) { document.getElementById('jobResult').textContent = '执行失败：' + r.error; toast('执行失败：' + r.error, 'err'); return; }
   document.getElementById('jobResult').textContent = `④ 补发推迟的提现 ${r.results.length} 单`;
 }
 async function runSettle() {
   const r = await post('/api/admin/jobs/settle-commission', {});
+  if (r.error) { document.getElementById('jobResult').textContent = '执行失败：' + r.error; toast('执行失败：' + r.error, 'err'); return; }
   document.getElementById('jobResult').textContent = `⑤ 到期佣金解冻 ${r.count} 单（冻结 → 余额）`;
 }
 
@@ -127,7 +140,7 @@ async function runQuarterPayoutAuto() {
 }
 async function loadLeaderPool() {
   const d = await authed('/api/admin/leader-pool').then((r) => r.json()).catch(() => null);
-  if (!d) { document.getElementById('leaderPoolSummary').textContent = '辅导分红池加载失败'; return; }
+  if (!d || d.error || !Array.isArray(d.contributions)) { document.getElementById('leaderPoolSummary').textContent = '辅导分红池加载失败，请检查权限或重试'; document.querySelector('#leaderPoolTable tbody').innerHTML = ''; return; }
   document.getElementById('leaderPoolSummary').innerHTML =
     `池余额 <b class="money">${yuan(d.balanceFen)}</b> · 分配系数 ${d.coefficient ?? '-'} · 有贡献的团队长 ${(d.contributions || []).length} 人`;
   document.querySelector('#leaderPoolTable tbody').innerHTML = (d.contributions || []).map((c) =>
@@ -144,6 +157,19 @@ async function runLeaderDividend() {
   toast('辅导分红分配完成');
   loadLeaderPool();
 }
+async function loadDailyJobStatus() {
+  const el = document.getElementById('dailyJobStatus');
+  try {
+    const response = await authed('/api/admin/jobs/status');
+    const r = await response.json();
+    if (!response.ok || r.error) throw new Error(r.error || '加载失败');
+    const last = (r.records || [])[0];
+    el.textContent = (r.financeJobsPaused ? '生产提现、每日分红和分佣自动结算已暂停，须后台人工审核处理。' : (r.withdrawalPaused ? '生产提现跑批已暂停。' : '')) + (!last ? '暂无每日任务记录。' : last.action === 'daily_jobs_error'
+      ? `最近任务失败：${last.detail.date || last.ts}，步骤 ${last.detail.step || '未知'}；请先核对已完成步骤和账目，再人工补跑。`
+      : `最近任务记录：${last.detail.date || last.ts}${last.detail.date !== bjToday() ? '（非今天；请检查调度是否运行）' : ''}。该记录不代表外部通道已连接或资金已发放。`);
+  } catch (_) { el.textContent = '任务状态加载失败，请检查权限或稍后重试。'; }
+}
 function loadJobs() {
+  loadDailyJobStatus();
   loadLeaderPool(); // 进入跑批面板时带出辅导分红池（无需手工刷新）
 }

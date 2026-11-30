@@ -17,6 +17,11 @@ function pushMsg(db, userId, type, title, body) {
 
 function switchVal(db, key) { return db.switches.get(key); }
 
+// Fail closed even if an old database still has withdrawEnabled=true.
+function assertProductionTransferSafe() {
+  if (String(process.env.NODE_ENV || '').toLowerCase() === 'production') throw new Error('生产提现暂不可用：转账结果尚待核对，请联系平台人工处理');
+}
+
 /**
  * 绑定/换绑提现收款人（微信商家转账必需 openid，V3.3 §6/待确认 19）。
  * - openid 来源：小程序端 wx.login -> code2session（生产）；管理后台补录（过渡）；
@@ -60,6 +65,7 @@ function dailyIssuedFen(db, userId, date) {
 
 /** 申请提现：余额扣减 → 生成提现单（待审核）。幂等。 */
 function applyWithdraw(db, { userId, fen, idempotencyKey }) {
+  assertProductionTransferSafe();
   if (switchVal(db, 'withdrawEnabled') !== true) {
     throw new Error('提现通道尚未开通（商户入驻满 90 天后开放，敬请关注公告）');
   }
@@ -86,6 +92,7 @@ function applyWithdraw(db, { userId, fen, idempotencyKey }) {
 
 /** 审核通过：按单笔/单日限额拆笔发放；当日额度不足的部分留在单内顺延（由 jobs/issue-queued 次日再发）。 */
 function approveWithdraw(db, { requestId, operator = 'admin', date }) {
+  assertProductionTransferSafe();
   const req = db.withdrawRequests.get(requestId);
   if (!req || req.status !== 'pending_review') throw new Error('提现单状态不可审核');
   req.status = 'approved';
@@ -98,6 +105,7 @@ function approveWithdraw(db, { requestId, operator = 'admin', date }) {
  * 返回 { issuedFen, deferredFen, done }。
  */
 function issueQueuedWithdrawals(db, { requestId, date }) {
+  assertProductionTransferSafe();
   const req = db.withdrawRequests.get(requestId);
   if (!req) throw new Error('提现单不存在');
   if (!['approved', 'issuing'].includes(req.status)) throw new Error('提现单状态不可发放');
@@ -148,6 +156,7 @@ function issueQueuedWithdrawals(db, { requestId, date }) {
 
 /** 用户确认收款：单笔转账完成 */
 function confirmTransfer(db, { transferId, userId }) {
+  assertProductionTransferSafe();
   const t = db.withdrawTransfers.get(transferId);
   if (!t) throw new Error('转账记录不存在');
   if (userId && t.userId !== userId) throw new Error('无权操作该转账');
@@ -161,6 +170,7 @@ function confirmTransfer(db, { transferId, userId }) {
 
 /** 超时退回跑批：待确认超时的转账退回"提现冻结"并自动重发（重发受当日限额约束，不足部分继续顺延） */
 function expireStaleTransfers(db, { now = Date.now(), date } = {}) {
+  assertProductionTransferSafe();
   const issueDate = date || bizdate.today();
   let expiredFen = 0;
   const stale = db.withdrawTransfers.where((t) => t.status === 'transferred_pending_confirm' && t.confirmDeadline < now);
@@ -200,7 +210,7 @@ function withdrawStatus(db, userId) {
     transfers,
     balanceFen: acc.balanceFen || 0,
     withdrawFrozenFen: acc.withdrawFrozenFen || 0,
-    withdrawEnabled: switchVal(db, 'withdrawEnabled') === true,
+    withdrawEnabled: String(process.env.NODE_ENV || '').toLowerCase() !== 'production' && switchVal(db, 'withdrawEnabled') === true,
     limits: {
       perTxnFen: switchVal(db, 'withdrawPerTxnLimitFen'),
       dailyFen: switchVal(db, 'withdrawDailyLimitFen'),

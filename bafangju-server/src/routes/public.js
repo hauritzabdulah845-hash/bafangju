@@ -27,7 +27,10 @@ module.exports = function register(app, ctx) {
 
   // ---------- 首页 / 商品 ----------
   app.get('/api/home', (req, res) => {
-    const switches = Object.fromEntries(db.switches);
+    // Never publish private configuration such as wxmp AppSecret via this public endpoint.
+    const publicKeys = ['indirectReferralEnabled', 'queueDividendEnabled', 'auditDowngrade', 'freeOrderRefundEnabled', 'contributionValuePublishEnabled', 'withdrawEnabled'];
+    const switches = Object.fromEntries(publicKeys.map((key) => [key, db.switches.get(key) === true]));
+    if (String(process.env.NODE_ENV || '').toLowerCase() === 'production') { switches.withdrawEnabled = false; switches.queueDividendEnabled = false; }
     const stdOrder = catalog.DEFAULT_CATEGORIES.map((d) => d.name);
     const cats = [...db.categories.all()];
     // 排序：标准本地生活类目按预置顺序在前（供首页金刚区 5×2 宫格），其余类目排后（仅胶囊条展示）
@@ -70,7 +73,7 @@ module.exports = function register(app, ctx) {
     const { categoryId } = req.query;
     // 身份来自会话（attachUser 已解析），不再信任 query 里的 userId
     const userId = req.user ? req.user.id : null;
-    const list = db.products.where((p) => p.status === 'on_sale' && (!categoryId || p.categoryId === categoryId));
+    const list = db.products.where((p) => catalog.isProductPurchasable(db, p) && (!categoryId || p.categoryId === categoryId));
     res.json(list.map((p) => {
       // 成本项（costFen/税费率/单均运营成本）与审核内部字段属商家/平台机密，不得下发到用户端
       const { costFen, taxFeeRate, opCostFen, submittedAt, reviewedAt, reviewNote, ...pubP } = p;
@@ -93,7 +96,7 @@ module.exports = function register(app, ctx) {
     const userId = req.user ? req.user.id : null;
     const step = userId ? svc.currentStep(db, userId, cat.id).step : 1;
     res.json({
-      ...pubP, priceYuan: fenToYuan(p.priceFen), n, total: n + ladder.REBATE_RATES.length, myStep: step,
+      ...pubP, purchasable: catalog.isProductPurchasable(db, p), priceYuan: fenToYuan(p.priceFen), n, total: n + ladder.REBATE_RATES.length, myStep: step,
       nextPayFen: ladder.priceAtStep(p.priceFen, n, step),
       ladderExampleFen: ladder.ladderTable(p.priceFen, n), // 示例阶梯（前 n 单全价，后 4 单让利 10/20/30/40%）
     });

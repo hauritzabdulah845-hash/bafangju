@@ -184,3 +184,12 @@ test('季度分红权重：业绩60%+活跃25%+广告贡献15%，×规模系数�
   // 分红入消费余额（默认不可提现，待确认 5）
   assert.strictEqual(db.earnings.get('a').dividendBalanceFen, 600000);
 });
+
+test('可分配金额不足每席一分时不消耗零元队位', () => {
+  const db = createStore(); seedSlots(db, ['a', 'b', 'c']);
+  const result = dividend.dailyPayout(db, { date:'2026-10-24', poolBalanceFen:40, dailyRatio:0.05, maxSeats:100, isUserActive:()=>true });
+  assert.strictEqual(result.paidFen,2);
+  assert.strictEqual(result.paidCount,2);
+  assert.strictEqual(db.queueSlots.get('3').status,'waiting');
+  assert.ok(db.dividendPayouts.all().every(p=>p.fen > 0));
+});

@@ -122,26 +122,13 @@ server {
 微信商户平台回调地址配置为：`https://bfjzs.com/api/payment/notify-wx`
 小程序 request 合法域名配置为：`https://bfjzs.com`
 
-## 五、定时任务（两种模式二选一）
+## 五、定时任务（当前限制）
 
-### 模式 A：服务端内置调度（默认，推荐起步）
+直接启动 `src/server.js` 时，服务进程每分钟触发检查；服务停止时不会运行，恢复后只尝试当前业务日，不会自动补齐停机期间的每一天。默认使用 SQLite；不同实例各有内存镜像，尚无跨进程可靠锁或统一调度。不要同时启用多实例和外部 cron，也不要假设重复运行安全。
 
-服务内置分钟级检查，跨日自动顺序执行：
-① 活跃快照（T-1）→ ② 排队分红（单事务）→ ③ 转账超时退回 → ④ 提现顺延补发。
-无需额外配置。
+生产环境排队分红、提现转账/重发、自动分佣结算已暂停，不能通过旧 cron 示例开启；服务还会执行超时订单处理、活动快照、广告档期释放和自动收货等。退款查单只有真实微信通道及凭证正确配置时才会请求微信；是否实际连接需用测试单和通道日志验证。任务失败可能使同日后续步骤未运行且不会自动补跑，须人工核对日志和账目。现有日志与后台状态不是外部到账证明，也不是高可用监控。
 
-### 模式 B：外部 crontab（规模增大后，便于监控与告警）
-
-```bash
-# /etc/cron.d/bafangju  （TOKEN 为管理员登录后签发的会话 token，或后续为跑批专设系统账号）
-0 1 * * *  curl -s -X POST -H "Authorization: Bearer $ADMIN_TOKEN" https://bfjzs.com/api/admin/jobs/activity-snapshot -H 'Content-Type: application/json' -d '{"date":"TODAY"}'
-10 1 * * * curl -s -X POST -H "Authorization: Bearer $ADMIN_TOKEN" https://bfjzs.com/api/admin/jobs/daily-dividend -H 'Content-Type: application/json' -d '{}'
-20 1 * * * curl -s -X POST -H "Authorization: Bearer $ADMIN_TOKEN" https://bfjzs.com/api/admin/jobs/expire-transfers -H 'Content-Type: application/json' -d '{}'
-30 1 * * * curl -s -X POST -H "Authorization: Bearer $ADMIN_TOKEN" https://bfjzs.com/api/admin/jobs/issue-queued -H 'Content-Type: application/json' -d '{}'
-0 6 * * *  curl -s -X POST -H "Authorization: Bearer $ADMIN_TOKEN" https://bfjzs.com/api/admin/jobs/retry-transfers -H 'Content-Type: application/json' -d '{}'
-```
-
-> 使用 crontab 模式时建议内置调度保持开启也无妨（各跑批均幂等，重复触发无副作用）。
+上线前需单独设计可靠的调度节点、持久化锁、每步执行状态、异常告警与对账补跑；不应将旧示例的字符串 `TODAY` 作为日期运行。
 
 ## 六、备份策略（SQLite 单文件，最简可靠）
 

@@ -133,15 +133,16 @@ function adminVideoView(db, v) {
 /** 用户端广告列表（在投 + 今日剩余 + 是否已领） */
 function listVideosForUser(db, userId, now = Date.now()) {
   const uid = String(userId);
-  const today = bizdate.today();
+  const today = bizdate.dayOf(now);
+  if (String(process.env.NODE_ENV || '').toLowerCase() === 'production') return []; // 尚无可信完播证明和原子计费
   return db.adVideos.all()
     .filter((v) => v.status === 'active')
     .sort((a, b) => (a.createdAt < b.createdAt ? 1 : -1))
     .map((v) => {
       const m = db.merchants.get(v.merchantId) || {};
       const p = v.productId ? db.products.get(v.productId) : null;
-      const claimedByUser = !!db.adRewardRecords.where((r) => r.videoId === v.id && r.userId === uid).length;
-      const issuedToday = db.adRewardRecords.where((r) => r.videoId === v.id && r.date === today).length;
+      const claimedByUser = !!db.adRewardRecords.where((r) => r.videoId === v.id && r.userId === uid && r.phase === 'rewarded').length;
+      const issuedToday = db.adRewardRecords.where((r) => r.videoId === v.id && r.date === today && r.phase === 'rewarded').length;
       return {
         id: v.id,
         title: v.title,
@@ -169,10 +170,9 @@ function productOfVideo(db, videoId) {
   return p;
 }
 
-/** 提取客户端 IP（nginx 反代场景取 X-Forwarded-For 首段） */
+/** 使用 Express 的代理信任配置解析地址，不直接信任客户端提供的 XFF。 */
 function ipOf(req) {
-  const xff = String(req.headers['x-forwarded-for'] || '').split(',')[0].trim();
-  return xff || req.socket?.remoteAddress || '';
+  return req.ip || req.socket?.remoteAddress || '';
 }
 
 /**
@@ -180,23 +180,25 @@ function ipOf(req) {
  * 校验：在投、未领过（用户维度）、该 IP 今日未领过该广告、预算未耗尽、频次未超。
  */
 function startWatch(db, { videoId, userId, ip, now = Date.now() }) {
+  if (String(process.env.NODE_ENV || '').toLowerCase() === 'production') throw new Error('视频广告奖励暂不可用，正在进行安全升级');
   const uid = String(userId);
   const v = db.adVideos.get(String(videoId));
   if (!v || v.status !== 'active') throw new Error('广告不在投或已结束');
   if (v.claimedIpCount >= v.targetIpCount) throw new Error('今日名额已抢完');
-  const today = bizdate.today();
-  if (db.adRewardRecords.where((r) => r.videoId === v.id && r.userId === uid).length > 0) {
+  const today = bizdate.dayOf(now);
+  if (db.adRewardRecords.where((r) => r.videoId === v.id && r.userId === uid && r.phase === 'rewarded').length > 0) {
     throw new Error('该广告已领取过奖励');
   }
-  if (db.adRewardRecords.where((r) => r.videoId === v.id && r.ip === ip && r.date === today).length > 0) {
+  if (db.adRewardRecords.where((r) => r.videoId === v.id && r.ip === ip && r.date === today && r.phase === 'rewarded').length > 0) {
     throw new Error('该网络地址今日已领取过本广告奖励');
   }
-  if (db.adRewardRecords.where((r) => r.userId === uid && r.date === today).length >= switchVal(db, 'adRewardDailyLimit')) {
+  if (db.adRewardRecords.where((r) => r.userId === uid && r.date === today && r.phase === 'rewarded').length >= switchVal(db, 'adRewardDailyLimit')) {
     throw new Error('今日领取次数已达上限');
   }
-  if (db.adRewardRecords.where((r) => r.ip === ip && r.date === today).length >= switchVal(db, 'adRewardIpDailyTotal')) {
+  if (db.adRewardRecords.where((r) => r.ip === ip && r.date === today && r.phase === 'rewarded').length >= switchVal(db, 'adRewardIpDailyTotal')) {
     throw new Error('当前网络今日领取次数已达上限');
   }
+  if (db.adRewardRecords.where((r) => r.videoId === v.id && r.date === today && r.phase === 'rewarded').length >= v.dailyCap) throw new Error('该广告今日名额已抢完');
   const u = db.users.get(uid);
   if (u && u.createdAt && now - new Date(u.createdAt).getTime() < switchVal(db, 'adRewardNewUserCooldownHours') * 3600 * 1000) {
     throw new Error('新用户需注册满 24 小时后才能参与');
@@ -204,7 +206,7 @@ function startWatch(db, { videoId, userId, ip, now = Date.now() }) {
   db.adRewardRecords.insert({
     videoId: v.id, userId: uid, ip, date: today,
     phase: 'started', // started -> rewarded
-    watchStartAt: nowISO(),
+    watchStartAt: new Date(now).toISOString(),
     amountFen: 0,
   });
   return { ok: true, minWatchS: Math.ceil(v.durationS * 0.95) };
@@ -215,11 +217,12 @@ function startWatch(db, { videoId, userId, ip, now = Date.now() }) {
  * 返回 { points, weight, replay }。
  */
 function reward(db, { videoId, userId, ip, idempotencyKey, now = Date.now() }) {
+  if (String(process.env.NODE_ENV || '').toLowerCase() === 'production') throw new Error('视频广告奖励暂不可用，正在进行安全升级');
   const uid = String(userId);
   const v = db.adVideos.get(String(videoId));
   if (!v) throw new Error('广告不存在');
-  const today = bizdate.today();
-  const idemKey = idempotencyKey || `adreward:${v.id}:${uid}:${today}`;
+  const today = bizdate.dayOf(now);
+  const idemKey = `adreward:${v.id}:${uid}:${today}`;
   const { value: result, replay } = db.idempotency.run(idemKey, () => {
     if (!v || v.status !== 'active') throw new Error('广告不在投或已结束');
     // 本用户本广告的 started 记录（startWatch 落下的行）
@@ -233,6 +236,10 @@ function reward(db, { videoId, userId, ip, idempotencyKey, now = Date.now() }) {
     if (db.adRewardRecords.where((r) => r.videoId === v.id && r.ip === ip && r.date === today && r.phase === 'rewarded').length > 0) {
       throw new Error('该网络地址今日已领取过本广告奖励');
     }
+    if (db.adRewardRecords.where((r) => r.videoId === v.id && r.userId === uid && r.phase === 'rewarded').length) throw new Error('该广告已领取过奖励');
+    if (db.adRewardRecords.where((r) => r.videoId === v.id && r.date === today && r.phase === 'rewarded').length >= v.dailyCap) throw new Error('该广告今日名额已抢完');
+    if (db.adRewardRecords.where((r) => r.userId === uid && r.date === today && r.phase === 'rewarded').length >= switchVal(db, 'adRewardDailyLimit')) throw new Error('今日领取次数已达上限');
+    if (db.adRewardRecords.where((r) => r.ip === ip && r.date === today && r.phase === 'rewarded').length >= switchVal(db, 'adRewardIpDailyTotal')) throw new Error('当前网络今日领取次数已达上限');
     // 预算封顶
     if (v.claimedIpCount >= v.targetIpCount || v.spentFen + v.rewardPerIpFen > v.budgetFen) {
       db.adVideos.update(v.id, { status: 'sold_out' });
@@ -244,7 +251,7 @@ function reward(db, { videoId, userId, ip, idempotencyKey, now = Date.now() }) {
       spentFen: v.spentFen + v.rewardPerIpFen,
       ...(v.claimedIpCount + 1 >= v.targetIpCount ? { status: 'sold_out' } : {}),
     });
-    db.adRewardRecords.update(rec.id, { phase: 'rewarded', amountFen: v.rewardPerIpFen, rewardedAt: nowISO() });
+    db.adRewardRecords.update(rec.id, { phase: 'rewarded', ip, date: today, amountFen: v.rewardPerIpFen, rewardedAt: new Date(now).toISOString() });
     const points = Math.max(1, Math.round(v.rewardPerIpFen)); // 分值沿用分数值（如 24 分 → 24 贡献值）
     let acc = db.contributions.get(uid);
     if (!acc) acc = db.contributions.insert({ id: uid, weight: 0 });
@@ -363,6 +370,7 @@ function taxFenFor(db, userId, grossFen) {
 
 /** 申请提现（默认全额可提余额，可指定金额）；校验：门槛/实名/月次数/单次上限/T+1 */
 function applyRewardWithdraw(db, { userId, fen, idempotencyKey }) {
+  if (String(process.env.NODE_ENV || '').toLowerCase() === 'production') throw new Error('生产提现暂不可用，存量请联系平台人工核对');
   const uid = String(userId);
   if (switchVal(db, 'adRewardEnabled') !== true) throw new Error('功能维护中，请稍后再试');
   const info = cashInfo(db, uid);
@@ -499,6 +507,7 @@ async function approveRewardWithdraw(db, { withdrawalId, operator = 'admin', ope
  * - 成功：置 paid + 写 delta=0 终态流水 + 站内通知，两步均有审计。
  */
 async function payRewardWithdraw(db, { withdrawalId, operator = 'admin', operatorId = '' }) {
+  if (String(process.env.NODE_ENV || '').toLowerCase() === 'production') throw new Error('线上打款已暂停，请人工核对存量并使用线下复核流程');
   if (switchVal(db, 'adRewardEnabled') !== true) {
     throw new Error('广告奖励提现功能已关闭，线上打款两步均不可用；存量请走线下打款复核通道');
   }
@@ -609,6 +618,7 @@ function markOfflinePayout(db, { withdrawalId, voucherNo, paidAt, operator, oper
   const voucher = String(voucherNo || '').trim();
   if (!voucher) throw new Error('线下打款凭证号必填');
   if (voucher.length > 64) throw new Error('凭证号最多 64 字');
+  if (db.rewardWithdrawals.where((r) => r.id !== w.id && String(r.offlineVoucherNo || '').trim() === voucher).length) throw new Error('该线下打款凭证号已登记，请先核对历史记录');
   const paidIso = normalizeOfflinePaidAt(paidAt);
   payableOf(db, w); // 复核收款人/实名/金额口径，不合规的单一律不得进入打款流程
   w.status = 'pending_offline';

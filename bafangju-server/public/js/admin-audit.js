@@ -45,6 +45,7 @@ const AUDIT_META = {
   'dividend.clawback': ['warn', '分红回拨', 'pay'],
   'leader_dividend.paid': ['warn', '领导分红发放', 'pay'],
   'coupon.create': ['info', '创建优惠券', 'pay'],
+  'coupon.review': ['warn', '优惠券审核', 'pay'],
   'coupon.pause': ['warn', '暂停发券（商家止损）', 'pay'],
   'coupon.resume': ['info', '恢复发券', 'pay'],
   'coupon.claim': ['info', '领取优惠券', 'pay'],
@@ -116,6 +117,7 @@ const AUDIT_META = {
   'job.daily_dividend': ['info', '每日分红跑批', 'job'],
   'job.issue_queued': ['info', '补发推迟的提现', 'job'],
   'job.settle_commission': ['info', '到期佣金解冻', 'job'],
+  'orders.expire_error': ['alert', '超时订单扫描失败', 'job'],
   daily_jobs: ['info', '每日自动任务汇总', 'job'],
   'daily_jobs_error': ['alert', '每日自动任务失败', 'job'],
   // 账号管理
@@ -154,6 +156,7 @@ const AUDIT_META = {
   // 用户行为
   login: ['info', '用户登录', 'user'],
   'user.logout': ['info', '用户登出', 'user'],
+  'user.phone_authorized': ['info', '微信手机号授权', 'user'],
   'user.profile_update': ['info', '修改个人资料', 'user'],
   'address.save': ['info', '保存收货地址', 'user'],
   'address.delete': ['info', '删除收货地址', 'user'],

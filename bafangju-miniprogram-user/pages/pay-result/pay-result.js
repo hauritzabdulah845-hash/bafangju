@@ -48,7 +48,7 @@ Page({
           nextStep: product.myStep || 1,
           progressText: Math.min(order.step || 1, total) + ' / ' + total,
           // 本单为周期最后一单（第 total 单）→ 已收口，获 1 个分红队位
-          cycleCompleted: (order.step || 0) >= total && order.status !== 'pending_pay' && order.status !== 'refunded',
+          cycleCompleted: (order.step || 0) >= total && ['paid', 'shipped', 'done'].includes(order.status),
           loading: false,
         });
       });

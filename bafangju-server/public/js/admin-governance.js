@@ -1,25 +1,34 @@
 // admin-governance.js —— 合规开关 + 风控（黑名单 / 申诉 / 循环免单预警（历史 FREE 单））
 // ==================== 合规开关 ====================
-async function loadSwitches(home) {
-  const sw = home || await authed('/api/home').then((r) => r.json());
+async function loadSwitches() {
   const el = document.getElementById('switches');
-  el.innerHTML = '';
-  Object.entries(S).forEach(([k, label]) => {
-    const item = document.createElement('label');
-    item.className = 'switch-item';
-    item.innerHTML = `<input type="checkbox" ${sw.switches[k] ? 'checked' : ''} onchange="setSwitch('${k}', this.checked)"> ${label}`;
-    el.appendChild(item);
-  });
-  document.getElementById('swWithdraw').checked = !!sw.switches.withdrawEnabled;
+  if (!el) return;
+  el.textContent = '正在读取开关状态…';
+  try {
+    const response = await authed('/api/admin/switches');
+    const data = await response.json();
+    if (!response.ok || !Array.isArray(data.switches)) throw new Error(data.error || '读取失败');
+    el.innerHTML = data.switches.map((item) => {
+      const control = item.editable && data.canEdit
+        ? `<input type="checkbox" ${item.configured ? 'checked' : ''} onchange="setSwitch('${escHtml(item.key)}', this.checked)">`
+        : `<input type="checkbox" ${item.configured ? 'checked' : ''} disabled>`;
+      const status = item.blocked ? '安全暂停' : (item.effective ? '开启' : '关闭');
+      return `<div style="padding:10px 0;border-bottom:1px solid #eee"><label class="switch-item">${control} <b>${escHtml(item.label)}</b></label>
+        <div class="muted">配置：${item.configured ? '开启' : '关闭'} · 开关生效：${status}${item.editable && !data.canEdit ? ' · 无修改权限' : ''}</div>
+        <div class="muted">${escHtml(item.description)} ${escHtml(item.reason || '')}</div></div>`;
+    }).join('');
+  } catch (e) {
+    el.textContent = '开关状态读取失败，请检查权限或重试：' + (e.message || '未知错误');
+  }
 }
 async function setSwitch(key, value) {
-  await authed('/api/admin/switches', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ key, value }) });
-  toast(`「${S[key] || key}」已${value ? '开启' : '关闭'}`);
-  loadSwitches(); loadOverview();
-}
-async function setWithdraw(value) {
-  await authed('/api/admin/switches', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ key: 'withdrawEnabled', value }) });
-  toast(`提现总开关已${value ? '开启' : '关闭'}`);
+  if (!confirm(`确认${value ? '开启' : '关闭'}「${S[key] || (key === 'withdrawEnabled' ? '普通提现申请' : key)}」？生产安全暂停仍优先。`)) { await loadSwitches(); return; }
+  try {
+    const r = await post('/api/admin/switches', { key, value });
+    if (r.error) toast('修改失败：' + r.error, 'err');
+    else toast('配置已保存，请核对实际状态');
+  } catch (_) { toast('修改结果未知，请刷新核对', 'err'); }
+  await loadSwitches();
 }
 
 // ==================== 风控 ====================
@@ -52,22 +61,26 @@ async function loadAppeals() {
 async function addBlacklist() {
   const userId = document.getElementById('blUser').value.trim();
   if (!userId) return toast('请输入用户ID', 'err');
-  await post('/api/admin/risk/blacklist', { userId, blocked: true, reason: document.getElementById('blReason').value });
+  const r = await post('/api/admin/risk/blacklist', { userId, blocked: true, reason: document.getElementById('blReason').value });
+  if (r.error) return toast('失败：' + r.error, 'err');
   toast('已拉黑'); loadRisk();
 }
 async function removeBlacklist() {
   const userId = document.getElementById('blUser').value.trim();
   if (!userId) return toast('请输入用户ID', 'err');
-  await post('/api/admin/risk/blacklist', { userId, blocked: false });
+  const r = await post('/api/admin/risk/blacklist', { userId, blocked: false });
+  if (r.error) return toast('失败：' + r.error, 'err');
   toast('已解封'); loadRisk();
 }
 async function resolveAppeal(id, accepted) {
   const note = accepted ? '' : prompt('驳回原因（可选）') || '';
-  await post('/api/admin/risk/appeals/resolve', { appealId: String(id), accepted, note });
+  const r = await post('/api/admin/risk/appeals/resolve', { appealId: String(id), accepted, note });
+  if (r.error) return toast('失败：' + r.error, 'err');
   toast(accepted ? '已受理' : '已驳回'); loadRisk();
 }
 async function runRiskScan() {
   const r = await post('/api/admin/jobs/risk-scan', {});
-  toast(`识别出 ${r.alerts.length} 个预警用户`); loadRisk();
+  if (r.error) return toast('失败：' + r.error, 'err');
+  toast(`识别出 ${(r.alerts || []).length} 个预警用户`); loadRisk();
 }
 

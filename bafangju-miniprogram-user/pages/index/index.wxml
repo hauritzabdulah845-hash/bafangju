@@ -4,6 +4,10 @@
            → 复购进度卡（大价格 + 阶梯 chip + 说明 + 去复购）
            → 附近商家（横图卡）→ 为你推荐（两列大图瀑布卡）→ 合规说明 -->
 <view class="home">
+  <view wx:if="{{inviteRetry}}" style="padding:20rpx;background:#fff5e6;color:#663b00">
+    邀请绑定未完成，可能已绑定其他邀请人或网络异常。
+    <text bindtap="retryInvitation" style="color:#8F1F26">重试</text>　<text bindtap="dismissInvitation">关闭</text>
+  </view>
 
   <!-- 枣红头部：定位 + 搜索 + 消息（一行式，底部 20rpx 圆角与设计稿一致） -->
   <view class="home-head {{slides.length ? 'has-hero' : ''}}">
