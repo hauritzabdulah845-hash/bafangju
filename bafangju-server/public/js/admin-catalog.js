@@ -172,7 +172,15 @@ function resetProductForm() {
   const pv = document.getElementById('prodImgPreview');
   if (pv) { pv.style.display = 'none'; pv.removeAttribute('src'); }
 }
+function openCreateProduct() {
+  document.getElementById('createProductDrawer').classList.add('on');
+}
+function closeCreateProduct(event) {
+  closeDrawer('createProductDrawer', event);
+}
 async function createProduct() {
+  const submit = document.getElementById('createProductSubmit');
+  if (submit.disabled) return;
   const taxRaw = document.getElementById('prodTaxRate').value;
   const opRaw = document.getElementById('prodOpCost').value;
   const body = {
@@ -188,10 +196,15 @@ async function createProduct() {
     taxFeeRate: taxRaw === '' ? undefined : Number(taxRaw),
     opCostFen: opRaw === '' ? undefined : parseInt(opRaw, 10),
   };
-  const res = await post('/api/admin/catalog/products', body);
-  if (res.error) { toast('失败：' + res.error, 'err'); return; }
+  submit.disabled = true;
+  let res;
+  try { res = await post('/api/admin/catalog/products', body); }
+  catch (e) { toast('上架失败：' + (e.message || '网络异常'), 'err'); return; }
+  finally { submit.disabled = false; }
+  if (!res || res.error || !res.product) { toast('失败：' + ((res && res.error) || '响应异常'), 'err'); return; }
   toast('上架成功');
   resetProductForm();
+  closeCreateProduct();
   previewEcon(res.product.id); // 上架即算账，留存为负立刻可见
   loadCatalog();
 }
