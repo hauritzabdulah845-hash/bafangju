@@ -32,6 +32,33 @@ test('商家提交商品：默认待审核，税费/运营成本按平台默认�
   assert.ok(actions.includes('catalog.product_submit'));
 });
 
+test('商品文案：卖点/详情可保存、纯文本清洗、超长拒绝，编辑重提可更新', () => {
+  const db = setup();
+  const p = catalog.submitProductByMerchant(db, {
+    merchantId: 'm1',
+    ...VALID,
+    sellingPoint: '  当季新米\n现碾  ',
+    description: '  第一段：产地直发\r\n\r\n\r\n第二段：现碾更香\u0000  ',
+  });
+  assert.strictEqual(p.sellingPoint, '当季新米 现碾');
+  assert.strictEqual(p.description, '第一段：产地直发\n\n第二段：现碾更香');
+
+  const updated = catalog.merchantUpdateProduct(db, {
+    merchantId: 'm1', productId: p.id,
+    sellingPoint: '新卖点', description: '新详情第一段\n新详情第二段',
+  });
+  assert.strictEqual(updated.sellingPoint, '新卖点');
+  assert.strictEqual(updated.description, '新详情第一段\n新详情第二段');
+  assert.strictEqual(updated.status, 'pending_review');
+
+  assert.throws(() => catalog.submitProductByMerchant(db, {
+    merchantId: 'm1', ...VALID, sellingPoint: '卖'.repeat(61),
+  }), /60/);
+  assert.throws(() => catalog.submitProductByMerchant(db, {
+    merchantId: 'm1', ...VALID, description: '详'.repeat(2001),
+  }), /2000/);
+});
+
 test('待审核商品不上架：公开列表不可见、下单被拒绝', () => {
   const db = setup();
   catalog.submitProductByMerchant(db, { merchantId: 'm1', ...VALID });

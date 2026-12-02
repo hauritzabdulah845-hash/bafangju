@@ -162,6 +162,7 @@ function merchantDetail(db, { merchantId, lat, lng, userId }) {
     return {
       id: p.id,
       name: p.name,
+      sellingPoint: p.sellingPoint || '',
       priceYuan: fen2yuan(p.priceFen),
       imageUrl: p.imageUrl || '',
       categoryName: cat.name || '',

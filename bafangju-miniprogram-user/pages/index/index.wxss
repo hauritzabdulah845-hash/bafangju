@@ -278,3 +278,9 @@ page { padding-bottom: calc(124rpx + env(safe-area-inset-bottom)); box-sizing: b
   background: #FFF; border: 2rpx solid #B02A30; border-radius: 999rpx;
   color: #8F1F26; font-size: 28rpx; font-weight: 500;
 }
+
+/* 商品卖点：一行截断，避免两列卡片高度被长文案撑开 */
+.g-selling {
+  margin-top: 6rpx; font-size: 24rpx; color: #8F1F26; line-height: 1.4;
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}

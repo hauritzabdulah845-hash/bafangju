@@ -9,6 +9,25 @@
 const { audit } = require('../store');
 const ladder = require('./ladder');
 
+// 商品文案：纯文本展示，不开放 HTML；卖点用于列表/详情页吸引点击，详情支持换行分段。
+const PRODUCT_TEXT_LIMITS = Object.freeze({ sellingPoint: 60, description: 2000 });
+
+function sanitizeProductText(value, field) {
+  const max = PRODUCT_TEXT_LIMITS[field];
+  if (!max) throw new Error('未知商品文案字段');
+  if (value == null) return '';
+  let text = String(value)
+    .replace(/\r\n?/g, '\n')
+    .replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F]/g, '')
+    .trim();
+  if (field === 'sellingPoint') text = text.replace(/\s*\n+\s*/g, ' ');
+  if (field === 'description') text = text.replace(/\n{3,}/g, '\n\n');
+  if (text.length > max) {
+    throw new Error(field === 'sellingPoint' ? `商品卖点不能超过 ${max} 字` : `商品详情不能超过 ${max} 字`);
+  }
+  return text;
+}
+
 /** 新增类目：r ∈ (0,1)，n 自动由阶梯引擎推导；icon 为首页金刚区图标（emoji） */
 function createCategory(db, { name, r, icon, operator = 'admin' }) {
   // 名称会同时出现在后台表格、官网类目区与小程序首页：先做字符与长度约束（前端另有转义，双保险）
@@ -110,7 +129,7 @@ function updateCategory(db, { categoryId, r, icon, iconImage, name, operator = '
 }
 
 /** 上架新商品（整数分）。deliveryType: express=快递到家（下单须收货地址）| store=到店自提/核销；imageUrl 可选（站内静态路径，如 /img/products/xx.png）；status 默认 on_sale，商家提交走 pending_review */
-function createProduct(db, { categoryId, name, priceFen, costFen, deliveryType, imageUrl, taxFeeRate, opCostFen, merchantId, status, operator = 'admin' }) {
+function createProduct(db, { categoryId, name, priceFen, costFen, deliveryType, imageUrl, sellingPoint, description, taxFeeRate, opCostFen, merchantId, status, operator = 'admin' }) {
   const cat = db.categories.get(categoryId);
   if (!cat) throw new Error('类目不存在');
   if (!name) throw new Error('商品名称必填');
@@ -131,12 +150,15 @@ function createProduct(db, { categoryId, name, priceFen, costFen, deliveryType, 
   if (!Number.isInteger(op) || op < 0) throw new Error('运营成本必须为非负整数分');
   const dt = deliveryType === 'store' ? 'store' : 'express';
   const url = sanitizeImageUrl(imageUrl);
+  const sp = sanitizeProductText(sellingPoint, 'sellingPoint');
+  const desc = sanitizeProductText(description, 'description');
   const st = status === 'pending_review' ? 'pending_review' : 'on_sale';
   const p = db.products.insert({
-    categoryId, name, priceFen, costFen, taxFeeRate: rate, opCostFen: op, deliveryType: dt, imageUrl: url, merchantId: mid,
+    categoryId, name, priceFen, costFen, taxFeeRate: rate, opCostFen: op, deliveryType: dt, imageUrl: url,
+    sellingPoint: sp, description: desc, merchantId: mid,
     status: st, submittedAt: new Date().toISOString(),
   });
-  audit(db, operator, 'catalog.product_create', { productId: p.id, name, categoryId, priceFen, costFen, taxFeeRate: rate, opCostFen: op, deliveryType: dt, imageUrl: url, merchantId: mid, status: st });
+  audit(db, operator, 'catalog.product_create', { productId: p.id, name, categoryId, priceFen, costFen, taxFeeRate: rate, opCostFen: op, deliveryType: dt, imageUrl: url, sellingPoint: sp, description: desc, merchantId: mid, status: st });
   return p;
 }
 
@@ -151,7 +173,7 @@ function sanitizeImageUrl(url) {
 }
 
 /** 商品更新：改价/改成本/改成本项/上下架（全部审计留痕；改价不追溯已成交订单快照） */
-function updateProduct(db, { id, name, priceFen, costFen, taxFeeRate, opCostFen, merchantId, status, deliveryType, imageUrl, operator = 'admin' }) {
+function updateProduct(db, { id, name, priceFen, costFen, taxFeeRate, opCostFen, merchantId, status, deliveryType, imageUrl, sellingPoint, description, operator = 'admin' }) {
   const p = db.products.get(id);
   if (!p) throw new Error('商品不存在');
   const changes = {};
@@ -175,6 +197,14 @@ function updateProduct(db, { id, name, priceFen, costFen, taxFeeRate, opCostFen,
   if (imageUrl != null) {
     const url = sanitizeImageUrl(imageUrl);
     if (url !== (p.imageUrl || '')) { changes.imageUrl = { from: p.imageUrl || '', to: url }; p.imageUrl = url; }
+  }
+  if (sellingPoint !== undefined) {
+    const sp = sanitizeProductText(sellingPoint, 'sellingPoint');
+    if (sp !== (p.sellingPoint || '')) { changes.sellingPoint = { from: p.sellingPoint || '', to: sp }; p.sellingPoint = sp; }
+  }
+  if (description !== undefined) {
+    const desc = sanitizeProductText(description, 'description');
+    if (desc !== (p.description || '')) { changes.description = { from: p.description || '', to: desc }; p.description = desc; }
   }
   if (taxFeeRate != null && taxFeeRate !== '') {
     const rate = Number(taxFeeRate);
@@ -217,12 +247,12 @@ function adminListProducts(db) {
 const PRODUCT_STATUS_TEXT = { on_sale: '已上架', off_sale: '已下架', pending_review: '待审核', rejected: '已驳回' };
 
 /** 商家提交新商品：强制归属当前商家、类目必须已存在、税费/运营成本按平台默认值计，状态 pending_review */
-function submitProductByMerchant(db, { merchantId, categoryId, name, priceFen, costFen, deliveryType, imageUrl }) {
+function submitProductByMerchant(db, { merchantId, categoryId, name, priceFen, costFen, deliveryType, imageUrl, sellingPoint, description }) {
   const mid = String(merchantId);
   if (!db.merchants.get(mid)) throw new Error('商家不存在');
   if (!db.categories.get(categoryId)) throw new Error('请选择平台已有类目');
   const p = createProduct(db, {
-    categoryId, name, priceFen, costFen, deliveryType, imageUrl,
+    categoryId, name, priceFen, costFen, deliveryType, imageUrl, sellingPoint, description,
     merchantId: mid, status: 'pending_review', operator: `merchant:${mid}`,
   });
   audit(db, `merchant:${mid}`, 'catalog.product_submit', { productId: p.id, name: p.name, categoryId, priceFen, costFen });
@@ -230,7 +260,7 @@ function submitProductByMerchant(db, { merchantId, categoryId, name, priceFen, c
 }
 
 /** 商家编辑自己的商品：保存后即回 pending_review（停售待审，审核通过恢复上架）；越权改他人商品直接报错 */
-function merchantUpdateProduct(db, { merchantId, productId, name, priceFen, costFen, deliveryType, imageUrl }) {
+function merchantUpdateProduct(db, { merchantId, productId, name, priceFen, costFen, deliveryType, imageUrl, sellingPoint, description }) {
   const mid = String(merchantId);
   const p = db.products.get(String(productId));
   if (!p) throw new Error('商品不存在');
@@ -249,10 +279,15 @@ function merchantUpdateProduct(db, { merchantId, productId, name, priceFen, cost
     p.deliveryType = deliveryType;
   }
   if (imageUrl != null) p.imageUrl = sanitizeImageUrl(imageUrl);
+  if (sellingPoint !== undefined) p.sellingPoint = sanitizeProductText(sellingPoint, 'sellingPoint');
+  if (description !== undefined) p.description = sanitizeProductText(description, 'description');
   p.status = 'pending_review';
   p.reviewNote = '';
   p.submittedAt = new Date().toISOString();
-  audit(db, `merchant:${mid}`, 'catalog.product_resubmit', { productId: p.id, name: p.name, priceFen: p.priceFen, costFen: p.costFen });
+  audit(db, `merchant:${mid}`, 'catalog.product_resubmit', {
+    productId: p.id, name: p.name, priceFen: p.priceFen, costFen: p.costFen,
+    sellingPoint: p.sellingPoint || '', description: p.description || '',
+  });
   return p;
 }
 
@@ -316,4 +351,5 @@ module.exports = {
   adminListProducts, adminListCategories, seedDefaultCategories, DEFAULT_CATEGORIES,
   submitProductByMerchant, merchantUpdateProduct, reviewProductSubmission,
   listMerchantProducts, listPendingProducts, PRODUCT_STATUS_TEXT,
+  PRODUCT_TEXT_LIMITS, sanitizeProductText,
 };

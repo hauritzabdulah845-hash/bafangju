@@ -256,7 +256,11 @@ module.exports = function register(app, ctx) {
   app.post('/api/merchant/products/create', async (req, res) => {
     try {
       const b = req.body || {};
-      await assertPublicTexts([{ content: b.name, scene: 3, targetType: 'product' }]);
+      await assertPublicTexts([
+        { content: b.name, scene: 3, targetType: 'product' },
+        { content: b.sellingPoint, scene: 3, targetType: 'product' },
+        { content: b.description, scene: 3, targetType: 'product' },
+      ]);
       assertPublicMedia(b.imageUrl, { kind: 'image', targetType: 'product' });
       const p = catalog.submitProductByMerchant(db, { ...b, merchantId: req.merchant.id });
       res.json({ ok: true, product: p });
@@ -270,9 +274,11 @@ module.exports = function register(app, ctx) {
       const old = db.products.get(String(b.productId || ''));
       if (!old) throw new Error('商品不存在');
       if (String(old.merchantId || '') !== req.merchant.id) throw new Error('无权修改其他商家的商品');
-      if (b.name !== undefined && String(b.name).trim()) {
-        await assertPublicTexts([{ content: b.name, scene: 3, targetType: 'product', targetId: old.id }]);
-      }
+      const textFields = [];
+      if (b.name !== undefined && String(b.name).trim()) textFields.push({ content: b.name, scene: 3, targetType: 'product', targetId: old.id });
+      if (b.sellingPoint !== undefined && String(b.sellingPoint).trim()) textFields.push({ content: b.sellingPoint, scene: 3, targetType: 'product', targetId: old.id });
+      if (b.description !== undefined && String(b.description).trim()) textFields.push({ content: b.description, scene: 3, targetType: 'product', targetId: old.id });
+      if (textFields.length) await assertPublicTexts(textFields);
       if (b.imageUrl !== undefined && b.imageUrl !== (old.imageUrl || '')) {
         assertPublicMedia(b.imageUrl, { kind: 'image', targetType: 'product', targetId: old.id });
       }

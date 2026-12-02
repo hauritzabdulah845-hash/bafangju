@@ -21,6 +21,8 @@ Page({
     deliveryIndex: 0,
     imageUrl: '',
     imageFull: '',
+    sellingPoint: '',
+    description: '',
     uploading: false,
     submitting: false,
   },
@@ -89,11 +91,16 @@ Page({
       deliveryIndex: p.deliveryType === 'store' ? 1 : 0,
       imageUrl: p.imageUrl || '',
       imageFull: p.imageUrl ? api.BASE_URL + p.imageUrl : '',
+      sellingPoint: p.sellingPoint || '',
+      description: p.description || '',
     });
     wx.pageScrollTo({ scrollTop: 0 });
   },
   cancelEdit() {
-    this.setData({ editingId: '', name: '', priceYuan: '', costYuan: '', imageUrl: '', imageFull: '', deliveryIndex: 0 });
+    this.setData({
+      editingId: '', name: '', priceYuan: '', costYuan: '', imageUrl: '', imageFull: '',
+      sellingPoint: '', description: '', deliveryIndex: 0,
+    });
   },
   submit() {
     const d = this.data;
@@ -111,6 +118,8 @@ Page({
       costFen: Math.round(costYuan * 100),
       deliveryType: d.deliveryTypes[d.deliveryIndex].key,
       imageUrl: d.imageUrl,
+      sellingPoint: d.sellingPoint.trim(),
+      description: d.description.trim(),
     };
     this.setData({ submitting: true });
     const req = d.editingId

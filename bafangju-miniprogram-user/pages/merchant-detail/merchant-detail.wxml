@@ -65,6 +65,7 @@
       <view wx:else class="p-visual tone-{{item.tone}}">{{item.name}}</view>
       <view class="p-info">
         <view class="p-name">{{item.name}}</view>
+        <view class="p-selling" wx:if="{{item.sellingPoint}}">{{item.sellingPoint}}</view>
         <view class="t-weak">{{item.categoryName}}</view>
         <view class="p-price-row">
           <text class="p-symbol">¥</text><text class="p-price">{{item.priceYuan}}</text>

@@ -203,6 +203,7 @@ test('商家商品写接口：生产缺素材安全记录拒绝，放行后可�
       const body = {
         categoryId: category.id, name: '安全测试商品', priceFen: 1000, costFen: 500,
         deliveryType: 'store', imageUrl: '/uploads/no-record.png',
+        sellingPoint: '现碾新米，产地直发', description: '第一段：当季新米\n第二段：冷链配送',
       };
       const blocked = await call('POST', '/api/merchant/products/create', body, token);
       assert.strictEqual(blocked.status, 422, JSON.stringify(blocked.data));
@@ -214,7 +215,48 @@ test('商家商品写接口：生产缺素材安全记录拒绝，放行后可�
       const ok = await call('POST', '/api/merchant/products/create', body, token);
       assert.strictEqual(ok.status, 200, JSON.stringify(ok.data));
       assert.strictEqual(ok.data.product.status, 'pending_review');
+      assert.strictEqual(ok.data.product.sellingPoint, '现碾新米，产地直发');
+      assert.strictEqual(ok.data.product.description, '第一段：当季新米\n第二段：冷链配送');
       assert.strictEqual(ok.data.product.securityStatus, undefined);
+    });
+  } finally {
+    globalThis.fetch = realFetch;
+    process.env.NODE_ENV = oldEnv;
+  }
+});
+
+test('商家商品文案：卖点/详情纳入文本安全检测，风险详情不创建商品', async () => {
+  const oldEnv = process.env.NODE_ENV;
+  try {
+    process.env.NODE_ENV = 'production';
+    useWechatConfig('wx-content-product-copy');
+    globalThis.fetch = async (url, opts = {}) => {
+      const u = String(url);
+      if (u.includes('/cgi-bin/token')) return Response.json({ access_token: 'copy-token', expires_in: 7200 });
+      if (u.includes('/wxa/msg_sec_check')) {
+        const payload = JSON.parse(String(opts.body || '{}'));
+        const risky = String(payload.content || '').includes('违规详情');
+        return Response.json(risky ? { errcode: 87014, errmsg: 'risky' } : { errcode: 0, errmsg: 'ok' });
+      }
+      return realFetch(url, opts);
+    };
+    const created = merchantDomain.adminCreateMerchant(db, {
+      name: '文案安全商家', username: 'copy_security_merchant', operator: 'test',
+    });
+    db.merchants.update(created.merchant.id, { mustChangePassword: false });
+    const token = db.merchants.get(created.merchant.id).token;
+    const category = catalog.adminListCategories(db)[0];
+    const before = db.products.all().length;
+
+    await withServer(async ({ call }) => {
+      const body = {
+        categoryId: category.id, name: '文案安全商品', priceFen: 1000, costFen: 500,
+        deliveryType: 'store', sellingPoint: '正常卖点', description: '这里包含违规详情，应被拦截',
+      };
+      const blocked = await call('POST', '/api/merchant/products/create', body, token);
+      assert.strictEqual(blocked.status, 422, JSON.stringify(blocked.data));
+      assert.strictEqual(blocked.data.code, 'CONTENT_REJECTED');
+      assert.strictEqual(db.products.all().length, before, '文案违规时不得创建商品');
     });
   } finally {
     globalThis.fetch = realFetch;

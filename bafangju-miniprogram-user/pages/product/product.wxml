@@ -15,6 +15,7 @@
       <view class="price-origin">原价 ¥{{p.priceYuan}}</view>
     </view>
     <view class="p-name">{{p.name}}</view>
+    <view class="p-selling" wx:if="{{p.sellingPoint}}">{{p.sellingPoint}}</view>
     <view class="row p-tags">
       <text class="tag tag-gray">已购 {{p.soldCount || 0}} 件</text>
       <block wx:if="{{p.deliveryType !== 'store'}}">
@@ -25,6 +26,14 @@
         <text class="tag tag-gray">到店使用</text>
         <text class="tag tag-gray">下单后凭码消费</text>
       </block>
+    </view>
+  </view>
+
+  <!-- 商品文案：商家维护、平台审核后展示；纯文本按段落排版 -->
+  <view class="card" wx:if="{{p.descriptionParas.length}}">
+    <view class="t1">商品详情</view>
+    <view class="p-desc">
+      <view class="p-desc-p" wx:for="{{p.descriptionParas}}" wx:key="id">{{item.text}}</view>
     </view>
   </view>
 
