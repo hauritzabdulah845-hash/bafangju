@@ -1,7 +1,10 @@
 // 商家入驻申请：资质材料提交（名称/联系人/电话/类目/地址/营业执照+门头照），提交后等待平台人工审核
 const api = require('../../utils/api');
 
-const CATEGORIES = ['餐饮美食', '百货家居', '服饰鞋包', '生鲜果蔬', '美容美发', '休闲娱乐', '其他'];
+// 经营类目词表由服务端下发（/api/merchant-categories，与商品类目同源，后台可增补）；
+// 这里只保留一份内置兜底，供旧服务端或网络异常时使用，避免表单无法提交。
+const FALLBACK_CATEGORIES = ['餐饮美食', '甜点饮品', '生鲜果蔬', '超市便利', '休闲玩乐', '丽人美发',
+  '健康养生', '酒店旅行', '亲子乐园', '家政服务', '粮油食品', '百货家居'];
 
 /** 经纬度展示格式化：保留 4 位小数并去掉多余的 0（仅用于界面展示，提交仍用原始精度） */
 function formatCoord(v) {
@@ -22,7 +25,7 @@ function fmtTime(v) {
 
 Page({
   data: {
-    categories: CATEGORIES,
+    categories: FALLBACK_CATEGORIES,
     form: { name: '', contact: '', phone: '', category: '', address: '', remark: '', lat: null, lng: null, locText: '' },
     licenseImg: '',   // 营业执照预览（本地临时图）
     shopImg: '',      // 门头照预览（本地临时图）
@@ -48,7 +51,18 @@ Page({
       this.setData({ isMember: true });
       wx.setNavigationBarTitle({ title: '入驻资料' });
       this.loadProfile();
+      return;
     }
+    this.loadCategories();
+  },
+  /** 拉取平台类目词表；失败时保留内置兜底，不阻断表单 */
+  loadCategories() {
+    return api.get('/api/merchant-categories')
+      .then((r) => {
+        const list = ((r && r.categories) || []).map((c) => c && c.name).filter(Boolean);
+        if (list.length) this.setData({ categories: list });
+      })
+      .catch(() => { /* 保留内置兜底类目 */ });
   },
   loadProfile() {
     this.setData({ loading: true });

@@ -24,6 +24,35 @@ function toCoord(v, min, max) {
 }
 
 /**
+ * 坐标成对归一化：经纬度必须同时合法，否则整对置空。
+ * 防止落库「半截坐标」（如 lat=null、lng=113）：这种数据既进不了附近列表，
+ * 又会让后台/商家端误以为已选点。入驻申请与后台建档共用。
+ */
+function coordPair(lat, lng) {
+  const la = toCoord(lat, -90, 90);
+  const ln = toCoord(lng, -180, 180);
+  return la == null || ln == null ? { lat: null, lng: null } : { lat: la, lng: ln };
+}
+
+/**
+ * 商家当前是否可面向用户正常经营（商品可售 / 券可领）。
+ *
+ * 背景：「停用商家」原本只拦登录与商家端 API，用户端商品列表、下单、支付、领券都不查商家状态，
+ * 于是停用后用户仍能付款买该商家的货、领它的券，而商家已登不进去发货/核销 → 客诉与资损。
+ * 所有面向用户的商品/券入口都必须过这一层判定。
+ *
+ * 口径：
+ * - 平台自营（merchantId 为空）恒为 true；
+ * - 只有「明确被停用（status === 'disabled'）」才算不可经营；
+ * - 商家行缺失（历史脏数据）不误伤，仍按可经营处理。
+ */
+function isMerchantActive(db, merchantId) {
+  if (merchantId == null || merchantId === '') return true;
+  const m = db.merchants.get(String(merchantId));
+  return !m || m.status !== 'disabled';
+}
+
+/**
  * 商家登录（V3.8）：账号 + 密码（scrypt 摘要，永不存明文）。
  * - 不再"输入名称即登录"，也不自动注册（必须经入驻审核 / 后台建档）；
  * - 密码错误统一提示"账号或密码错误"，不暴露账号是否存在；
@@ -223,14 +252,78 @@ function adminCreateMerchant(db, { name, contact, username, password, category, 
     username: uname,
     category: category || '',
     address: address || '',
-    lat: toCoord(lat, -90, 90),
-    lng: toCoord(lng, -180, 180),
+    ...coordPair(lat, lng),
     passwordHash: adminAuth.hashPassword(initial.pwd),
     mustChangePassword: true,
     createdAt: new Date().toISOString(), createdBy: operator,
   });
   audit(db, operator, 'merchant.create', { merchantId: m.id, name, username: uname, generatedPassword: initial.generated });
   return { merchant: m, initialPassword: initial.pwd };
+}
+
+/**
+ * 管理员编辑商家档案（名称 / 联系人 / 类目 / 地址 / 坐标）。
+ *
+ * 背景：后台此前只能建档、启停、重置口令，商家名称与类目谁都改不了（商家端也被明确禁止改名），
+ * 商家迁址、换类目只能停用重建。补齐后台编辑能力（内容确认稿 §7「商家管理：门店、类目」）。
+ *
+ * 约束：
+ * - 只改显式传入的字段（undefined = 不动），无变更直接报错，避免空操作留审计；
+ * - 改名防重名；改名后「按名称登录」随之失效，登录账号（username）不变；
+ * - 坐标成对处理：要么同时合法，要么同时传 null/'' 清空（用于清除错误选点）。
+ */
+function adminUpdateMerchant(db, {
+  merchantId, name, contact, category, address, lat, lng, operator = 'admin',
+}) {
+  const m = db.merchants.get(String(merchantId));
+  if (!m) throw new Error('商家不存在');
+  const changes = {};
+  const patch = {};
+
+  if (name !== undefined) {
+    const nm = String(name).trim();
+    if (nm.length < 2) throw new Error('商家名称必填（至少 2 字）');
+    if (nm.length > 60) throw new Error('商家名称最多 60 字');
+    if (nm !== m.name && db.merchants.where((x) => x.name === nm && x.id !== m.id).length > 0) {
+      throw new Error('商家名称已存在');
+    }
+    if (nm !== m.name) { changes.name = { from: m.name, to: nm }; patch.name = nm; }
+  }
+
+  if (contact !== undefined) {
+    const c = String(contact || '').trim().slice(0, 60);
+    if (c !== (m.contact || '')) { changes.contact = { from: m.contact || '', to: c }; patch.contact = c; }
+  }
+
+  if (category !== undefined) {
+    const c = String(category || '').trim().slice(0, 30);
+    if (c !== (m.category || '')) { changes.category = { from: m.category || '', to: c }; patch.category = c; }
+  }
+
+  if (address !== undefined) {
+    const a = String(address || '').trim();
+    if (a.length > 100) throw new Error('门店地址最多 100 字');
+    if (a !== (m.address || '')) { changes.address = { from: m.address || '', to: a }; patch.address = a; }
+  }
+
+  if (lat !== undefined || lng !== undefined) {
+    if (lat === undefined || lng === undefined) throw new Error('经纬度须同时填写或同时清空');
+    const clearing = (lat === null || lat === '') && (lng === null || lng === '');
+    const pair = clearing ? { lat: null, lng: null } : coordPair(lat, lng);
+    if (!clearing && pair.lat == null) throw new Error('门店坐标不合法（纬度 -90~90，经度 -180~180）');
+    const fromLat = m.lat == null ? null : m.lat;
+    const fromLng = m.lng == null ? null : m.lng;
+    if (pair.lat !== fromLat || pair.lng !== fromLng) {
+      changes.coord = { from: [fromLat, fromLng], to: [pair.lat, pair.lng] };
+      patch.lat = pair.lat;
+      patch.lng = pair.lng;
+    }
+  }
+
+  if (!Object.keys(patch).length) throw new Error('没有需要更新的内容');
+  db.merchants.update(m.id, patch);
+  audit(db, operator, 'merchant.update', { merchantId: m.id, changes });
+  return db.merchants.get(m.id);
 }
 
 /** 重置商家密码（V3.8）：旧 token 立即失效，需重新登录；返回新密码仅本次展示 */
@@ -291,8 +384,7 @@ function submitEntryApplication(db, {
     name, contact, phone, category,
     address: String(address).slice(0, 200),
     licenseImgUrl, shopImgUrl: shopImgUrl || '',
-    lat: toCoord(lat, -90, 90),
-    lng: toCoord(lng, -180, 180),
+    ...coordPair(lat, lng),
     remark: String(remark || '').slice(0, 300),
     status: 'pending_review', // -> approved | rejected
     appliedAt: new Date().toISOString(),
@@ -365,6 +457,9 @@ function adminListMerchants(db) {
       mustChangePassword: !!m.mustChangePassword,
       category: m.category || '', address: m.address || '',
       lat: m.lat == null ? null : m.lat, lng: m.lng == null ? null : m.lng,
+      // 门店主页（商家自助维护，V4.5）：后台只读展示，便于核对「用户端看到的门店长什么样」
+      coverUrl: m.coverUrl || '', intro: m.intro || '', businessHours: m.businessHours || '',
+      phone: m.phone || '', profileUpdatedAt: m.profileUpdatedAt || null,
       createdAt: m.createdAt, lastLoginAt: m.lastLoginAt || null,
       balanceFen: acc.balanceFen || 0,
       withdrawFrozenFen: acc.withdrawFrozenFen || 0,
@@ -449,4 +544,4 @@ function updateShopProfile(db, {
   return db.merchants.get(m.id);
 }
 
-module.exports = { merchantLogin, merchantLogout, merchantByToken, merchantChangePassword, updateShopProfile, issueCoupon, verifyCoupon, bookAdSlot, releaseExpiredAdSlots, adminCreateMerchant, adminResetMerchantPassword, adminSetMerchantStatus, adminResetMerchantToken, adminListMerchants, submitEntryApplication, reviewEntryApplication, listEntryApplications };
+module.exports = { isMerchantActive, merchantLogin, merchantLogout, merchantByToken, merchantChangePassword, updateShopProfile, issueCoupon, verifyCoupon, bookAdSlot, releaseExpiredAdSlots, adminCreateMerchant, adminUpdateMerchant, adminResetMerchantPassword, adminSetMerchantStatus, adminResetMerchantToken, adminListMerchants, submitEntryApplication, reviewEntryApplication, listEntryApplications };

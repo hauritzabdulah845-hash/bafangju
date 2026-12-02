@@ -30,6 +30,7 @@
           <text class="tag {{item.status === 'unused' ? 'tag-green' : 'tag-gray'}}">{{item.statusText}}</text>
         </view>
         <view class="t-weak">{{item.merchantName}}<text wx:if="{{item.timesText}}" class="times-left"> · {{item.timesText}}</text></view>
+        <view wx:if="{{item.merchantDisabled && (item.status === 'unused' || item.status === 'using')}}" class="t-weak">该商家已停用，暂无法到店核销</view>
         <view wx:if="{{item.status === 'unused' || item.status === 'using'}}" class="code" bindtap="copyCode" data-code="{{item.code}}">
           消费码 <text class="code-num">{{item.code}}</text> · 到店出示，点击复制
         </view>

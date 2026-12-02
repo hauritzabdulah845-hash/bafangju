@@ -22,7 +22,7 @@
     </view>
     <view class="shop-addr"><text class="addr-pin"></text>{{merchant.address}}</view>
     <view class="shop-actions">
-      <view class="act" bindtap="navigate">
+      <view class="act" bindtap="navigate" wx:if="{{canNavigate}}">
         <text class="act-icon act-compass"></text><text class="act-text">导航去这里</text>
       </view>
       <view class="act" bindtap="call" wx:if="{{merchant.phone}}">

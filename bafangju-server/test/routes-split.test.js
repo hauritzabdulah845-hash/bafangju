@@ -86,6 +86,7 @@ GET /api/merchant/overview
 GET /api/merchant/products
 GET /api/merchant/withdraw/receiver
 GET /api/merchant/withdraw/status
+GET /api/merchant-categories
 GET /api/merchants/:id
 GET /api/merchants/nearby
 GET /api/messages
@@ -158,6 +159,9 @@ POST /api/admin/login
 POST /api/admin/logout
 POST /api/admin/merchant-applications/review
 POST /api/admin/merchants/create
+POST /api/admin/merchants/update
+GET /api/admin/coupons
+POST /api/admin/coupons/status
 POST /api/admin/merchants/reset-password
 POST /api/admin/merchants/reset-token
 POST /api/admin/merchants/status
@@ -294,7 +298,7 @@ function indexOfMiddleware(fnName) {
   return -1;
 }
 
-test('路由清单与拆分前基线完全一致（230 条）', () => {
+test('路由清单与拆分前基线完全一致（234 条）', () => {
   const actual = collectRoutes();
   assert.strictEqual(actual.length, EXPECTED_ROUTES.length, `路由总数应为 ${EXPECTED_ROUTES.length}，实际 ${actual.length}`);
   const missing = EXPECTED_ROUTES.filter((r) => !actual.includes(r));

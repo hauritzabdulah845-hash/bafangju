@@ -70,7 +70,10 @@ module.exports = function register(app, ctx) {
     const { categoryId } = req.query;
     // 身份来自会话（attachUser 已解析），不再信任 query 里的 userId
     const userId = req.user ? req.user.id : null;
-    const list = db.products.where((p) => p.status === 'on_sale' && (!categoryId || p.categoryId === categoryId));
+    // 停用商家的商品对用户端一律不可见（与详情、下单同口径，见 merchant.isMerchantActive）
+    const list = db.products.where((p) => p.status === 'on_sale'
+      && merchant.isMerchantActive(db, p.merchantId)
+      && (!categoryId || p.categoryId === categoryId));
     res.json(list.map((p) => {
       // 成本项（costFen/税费率/单均运营成本）与审核内部字段属商家/平台机密，不得下发到用户端
       const { costFen, taxFeeRate, opCostFen, submittedAt, reviewedAt, reviewNote, ...pubP } = p;
@@ -87,6 +90,8 @@ module.exports = function register(app, ctx) {
     const p = db.products.get(req.params.id);
     // 待审核 / 已驳回的商品尚未上架，对用户端一律视为不存在（防按 ID 直接探测未过审商品）
     if (!p || ['pending_review', 'rejected'].includes(p.status)) return res.status(404).json({ error: 'not found' });
+    // 归属商家已停用：同样视为不存在（停用后不得再看到、下单、付款）
+    if (!merchant.isMerchantActive(db, p.merchantId)) return res.status(404).json({ error: 'not found' });
     const { costFen, taxFeeRate, opCostFen, submittedAt, reviewedAt, reviewNote, ...pubP } = p;
     const cat = db.categories.get(p.categoryId);
     const n = ladder.stepCount(cat.r);
@@ -117,6 +122,13 @@ module.exports = function register(app, ctx) {
     });
     if (!r) return res.status(404).json({ error: '商家不存在或已停用' });
     res.json(r);
+  });
+
+  // ---------- 商家经营类目词表（公开只读） ----------
+  // 入驻表单与后台建档共用同一套类目（与商品类目同源），避免「入驻选的类目」与
+  // 「用户端图标映射 / 商品类目」三套词表对不上（历史问题：服饰鞋包/美容美发等无图标）。
+  app.get('/api/merchant-categories', (req, res) => {
+    res.json({ categories: catalog.adminListCategories(db).map((c) => ({ id: c.id, name: c.name })) });
   });
 
   // ---------- 阶梯进度公示（公开只读，登录后返回本人步位） ----------

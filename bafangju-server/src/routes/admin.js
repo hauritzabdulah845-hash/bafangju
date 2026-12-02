@@ -631,6 +631,48 @@ module.exports = function register(app, ctx) {
     } catch (e) { res.status(400).json({ error: e.message }); }
   });
 
+  // 编辑商家档案（名称 / 联系人 / 类目 / 地址 / 坐标）：此前后台无任何修改入口，商家改名换类目只能停用重建
+  app.post('/api/admin/merchants/update', (req, res) => {
+    try {
+      const m = merchant.adminUpdateMerchant(db, { ...(req.body || {}), operator: req.admin.username });
+      res.json({
+        ok: true,
+        merchant: {
+          id: m.id, name: m.name, contact: m.contact || '', category: m.category || '',
+          address: m.address || '', lat: m.lat == null ? null : m.lat, lng: m.lng == null ? null : m.lng,
+        },
+      });
+    } catch (e) { res.status(400).json({ error: e.message }); }
+  });
+
+  // ---------- 商家券管理（平台侧）：列表 + 停发 / 恢复 ----------
+  // 商家可自助发券/停发，但平台此前看不到任何券；问题券（违规文案、误发大额）无法处置。
+  app.get('/api/admin/coupons', (req, res) => {
+    const list = coupon.adminListCoupons(db, {
+      merchantId: req.query.merchantId ? String(req.query.merchantId) : '',
+      status: req.query.status ? String(req.query.status) : '',
+      limit: req.query.limit,
+    });
+    res.json(list.map((c) => ({
+      ...c,
+      amountOffYuan: fenToYuan(c.amountOffFen || 0),
+      minSpendYuan: fenToYuan(c.minSpendFen || 0),
+    })));
+  });
+
+  app.post('/api/admin/coupons/status', (req, res) => {
+    try {
+      const c = db.coupons.get(String(req.body.couponId || ''));
+      if (!c) throw new Error('券不存在');
+      // 归属校验沿用域层：merchantId 取券自身归属，平台侧不受「只能操作自己券」限制
+      const r = coupon.setCouponStatus(db, {
+        merchantId: c.merchantId, couponId: c.id, status: req.body.status,
+        operator: `admin:${req.admin.username}`,
+      });
+      res.json({ ok: true, coupon: { id: r.id, status: r.status, statusUpdatedAt: r.statusUpdatedAt || null } });
+    } catch (e) { res.status(400).json({ error: e.message }); }
+  });
+
   // 入驻证照私有文件：仅管理后台可查看（不挂静态路由，避免任何人凭 URL 直接访问，P0-3）
   app.get('/api/admin/uploads/private/:name', (req, res) => {
     const name = String(req.params.name || '');

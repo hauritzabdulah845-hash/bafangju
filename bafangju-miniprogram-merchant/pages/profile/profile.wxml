@@ -55,7 +55,7 @@
         <text class="menu-arrow">›</text>
       </view>
       <view class="menu" bindtap="go" data-url="/pages/ads/ads">
-        <text class="menu-name">广告位</text>
+        <text class="menu-name">轮播广告</text>
         <text class="menu-arrow">›</text>
       </view>
       <view class="menu" bindtap="go" data-url="/pages/withdraw/withdraw">

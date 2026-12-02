@@ -137,7 +137,8 @@ function merchantDetail(db, { merchantId, lat, lng, userId }) {
   const m = db.merchants.get(String(merchantId));
   if (!m || m.status !== 'active') return null;
   const center = validCoord(lat, lng) ? { lat: Number(lat), lng: Number(lng) } : null;
-  const d = center && validCoord(m.lat, m.lng) ? distanceM(center, { lat: Number(m.lat), lng: Number(m.lng) }) : null;
+  const located = validCoord(m.lat, m.lng);
+  const d = center && located ? distanceM(center, { lat: Number(m.lat), lng: Number(m.lng) }) : null;
 
   const coupons = validCouponsOf(db, m.id).map((c) => {
     const limit = Number(c.perUserLimit) || 1;
@@ -175,7 +176,10 @@ function merchantDetail(db, { merchantId, lat, lng, userId }) {
       name: m.name,
       category: m.category || '',
       address: m.address || '',
-      lat: Number(m.lat), lng: Number(m.lng),
+      // 未选点商家必须下发 null：Number(null) === 0 会被前端当成合法坐标，
+      // 「导航去这里」会把用户带到 (0,0) 几内亚湾。距离同理只在已选点时给。
+      lat: located ? Number(m.lat) : null,
+      lng: located ? Number(m.lng) : null,
       distanceM: d,
       distanceText: d == null ? '' : distanceText(d),
       phone: phoneOf(m),

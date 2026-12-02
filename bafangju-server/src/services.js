@@ -11,6 +11,7 @@ const dividend = require('./domain/dividend');
 const fulfillment = require('./domain/fulfillment');
 const level = require('./domain/level');
 const risk = require('./domain/risk');
+const merchant = require('./domain/merchant');
 const bizdate = require('./domain/bizdate');
 const { audit } = require('./store');
 
@@ -41,6 +42,8 @@ function createOrder(db, { userId, productId, addressId, idempotencyKey, directU
   const { value: order, replay } = db.idempotency.run(`create:${idempotencyKey}`, () => {
     const product = db.products.get(productId);
     if (!product || product.status !== 'on_sale') throw new Error('商品不可售');
+    // 归属商家已停用：禁止下单（否则用户会付款给一个已无法履约的商家）
+    if (!merchant.isMerchantActive(db, product.merchantId)) throw new Error('商品不可售');
     const category = db.categories.get(product.categoryId);
     if (!category) throw new Error('类目不存在');
     // 收货信息：快递到家商品必须选择地址簿地址（订单快照固化，后续改地址不追溯）
@@ -614,6 +617,8 @@ function rebuyOverview(db, userId) {
   for (const [productId, agg] of byProduct) {
     const p = db.products.get(productId);
     if (!p) continue;
+    // 归属商家已停用：复购中心不再展示（点进去也下不了单）
+    if (!merchant.isMerchantActive(db, p.merchantId)) continue;
     const cat = db.categories.get(p.categoryId);
     if (!cat) continue;
     const n = ladder.stepCount(cat.r);

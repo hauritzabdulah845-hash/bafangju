@@ -144,6 +144,10 @@ describe('模块权限映射（服务端拦截口径）', () => {
     assert.strictEqual(au.permsRequired('POST', '/orders/ship'), 'orders');
     assert.strictEqual(au.permsRequired('GET', '/catalog/products'), 'catalog');
     assert.strictEqual(au.permsRequired('GET', '/merchant-applications'), 'merchants');
+    assert.strictEqual(au.permsRequired('GET', '/coupons'), 'merchants');
+    assert.strictEqual(au.permsRequired('POST', '/coupons/status'), 'merchants');
+    assert.strictEqual(au.permsRequired('GET', '/merchant-fee-bills'), 'merchants');
+    assert.strictEqual(au.permsRequired('POST', '/merchant-fee-bills/pay'), 'merchants');
     assert.strictEqual(au.permsRequired('GET', '/advideos'), 'adCenter');
     assert.strictEqual(au.permsRequired('POST', '/advideos/create'), 'adCenter');
     assert.strictEqual(au.permsRequired('POST', '/adslots/book'), 'adCenter');

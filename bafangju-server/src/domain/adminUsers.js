@@ -74,7 +74,8 @@ function permsRequired(method, rawPath) {
   if (p.startsWith('/refund-anomalies')) return 'orders'; // 退款异常队列与订单同权限
   if (p.startsWith('/catalog')) return 'catalog';
   if (p.startsWith('/merchants') || p.startsWith('/merchant-applications')
-    || p.startsWith('/alliance-orders') || p.startsWith('/uploads/private')) return 'merchants';
+    || p.startsWith('/alliance-orders') || p.startsWith('/uploads/private')
+    || p.startsWith('/coupons') || p.startsWith('/merchant-fee-bills')) return 'merchants';
   // 广告中心可读取额度用于代投预览；发放/修改额度仍仅总账号
   if (method === 'GET' && p === '/ad-quotas') return 'adCenter';
   if (p.startsWith('/ad-quotas')) return 'super';

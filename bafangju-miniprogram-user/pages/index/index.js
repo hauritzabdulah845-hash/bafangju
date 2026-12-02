@@ -3,6 +3,7 @@ const loc = require('../../utils/loc');
 const env = require('../../utils/env');
 const content = require('../../utils/content');
 const L = require('../../utils/ladder');
+const { catIcon } = require('../../utils/categories');
 const app = getApp();
 
 Page({
@@ -22,13 +23,6 @@ Page({
     grain: 1, veg: 1, drink: 1, food: 1, shop: 1, fun: 1,
     beauty: 1, health: 1, hotel: 1, baby: 1, clean: 1, home: 1, all: 1,
   },
-  // emoji 兜底（附近商家头像等场景仍在用；金刚区已用定制图标）
-  ICON_FALLBACK: [
-    ['餐饮', '🍜'], ['甜品|茶|饮|奶茶', '🧋'], ['生鲜|果蔬|菜', '🥬'], ['超市|便利', '🛒'],
-    ['休闲|玩|娱乐|KTV', '🎳'], ['丽人|美|理发', '💇'], ['健康|养生|按摩', '💆'],
-    ['酒店|旅行|住宿', '🏨'], ['亲子|儿童|乐园', '🎠'], ['家政|保洁|维修', '🧹'],
-    ['粮油|食品', '🌾'], ['百货|家居', '🛍️'],
-  ],
   onLoad(options) {
     // 调试入口仅开发环境可见（正式版不暴露诊断按钮与后端地址）
     this.setData({ devMode: env.isDev() });
@@ -93,7 +87,6 @@ Page({
         const k = this.matchIconKey(c.name); // 金刚区图标 key（也用于选内置定制图）
         return {
           ...c,
-          icon: c.icon || this.matchIcon(c.name),
           ic: k, // 线性 SVG class（定制图加载失败时的兜底仍在 wxml 下层）
           iconImg: this.ICON_IMG[k]
             ? '/assets/icons/cat-' + k + '.png' // 内置定制图标：本地包内，最高优先
@@ -150,16 +143,8 @@ Page({
     }
     return 'all';
   },
-  // 经营类目 → 门店头像图标（复用金刚区定制红金图标，与附近商家页一致）
-  merchantIcon(category) {
-    const map = {
-      餐饮美食: '/assets/icons/cat-food.png', 甜点饮品: '/assets/icons/cat-drink.png', 生鲜果蔬: '/assets/icons/cat-veg.png',
-      超市便利: '/assets/icons/cat-shop.png', 休闲玩乐: '/assets/icons/cat-fun.png', 丽人美发: '/assets/icons/cat-beauty.png',
-      健康养生: '/assets/icons/cat-health.png', 酒店旅行: '/assets/icons/cat-hotel.png', 亲子乐园: '/assets/icons/cat-baby.png',
-      家政服务: '/assets/icons/cat-clean.png', 粮油食品: '/assets/icons/cat-grain.png', 百货家居: '/assets/icons/cat-home.png',
-    };
-    return map[category] || '/assets/icons/cat-shop.png';
-  },
+  // 经营类目 → 门店头像图标（与附近商家 / 商家详情共用 utils/categories 同一份映射）
+  merchantIcon(category) { return catIcon(category); },
   // 轮播帧组装：付费商家广告在前（曝光优先），平台运营帧兜底
   // 运营帧优先取后台配置（/api/home 下发），后台未配置时用内置 3 条兜底，保证首屏永不空窗
   buildSlides(ads, opsSlides) {
@@ -215,12 +200,6 @@ Page({
     else if (action === 'promotion') wx.navigateTo({ url: '/pages/promotion/promotion' });
     else if (action === 'merchants') wx.navigateTo({ url: '/pages/merchants/merchants' });
     else if (action === 'rules') wx.navigateTo({ url: '/pages/rules/rules' });
-  },
-  matchIcon(name) {
-    for (const [kw, icon] of this.ICON_FALLBACK) {
-      if (kw.split('|').some((k) => name.includes(k))) return icon;
-    }
-    return '🎁';
   },
   loadProducts(catId) {
     const userId = app.globalData.userId;

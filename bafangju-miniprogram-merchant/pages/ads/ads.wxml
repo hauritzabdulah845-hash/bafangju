@@ -1,4 +1,4 @@
-<!-- 广告位（商家端）：选位 → 素材 → 提交审核 → 效果统计（V3.7） -->
+<!-- 轮播广告（商家端，V4.3 额度制）：平台协助投放 → 进度与效果；视频广告仍为商家自助 -->
 <view class="ad-page">
 
   <!-- V4.2：视频广告自助入口（额度制） -->
@@ -12,39 +12,10 @@
     </view>
   </view>
 
+  <!-- 轮播广告：自助预订已下线（服务端返回 410），这里把原因和替代路径说清楚 -->
   <view class="card">
-    <view class="t1">选择广告位</view>
-    <view class="t-weak" style="margin-top:6rpx">不同广告位价格不同，按投放天数收费。提交后需平台审核，审核通过才开始计算投放时间。</view>
-    <view class="slot {{selectedId === item.id ? 'on' : ''}}" wx:for="{{slots}}" wx:key="id" data-id="{{item.id}}" bindtap="pick">
-      <view class="row-between">
-        <view>
-          <view class="t2 t-bold">{{item.name}}</view>
-          <view class="t-weak">{{item.positionLabel}} · 最少投 {{item.minDays}} 天</view>
-        </view>
-        <view style="text-align:right">
-          <view class="price">¥{{item.priceText}}</view>
-          <view class="tag {{item.status === 'available' ? 'green' : 'gray'}}" style="margin-top:6rpx">{{item.statusText}}</view>
-        </view>
-      </view>
-    </view>
-    <view class="empty" wx:if="{{!slots.length && !loading}}">平台暂未开放广告位</view>
-  </view>
-
-  <view class="card" wx:if="{{selectedId}}">
-    <view class="t1">投放素材</view>
-    <input class="ipt" placeholder="广告标题（如 国庆粮油节）" value="{{title}}" bindinput="onTitle" maxlength="40" />
-    <view class="row gap" style="margin-top:14rpx">
-      <view class="btn-plain btn-sm" bindtap="chooseImage">{{uploading ? '上传中…' : (imageUrl ? '重新上传' : '上传图片')}}</view>
-      <view class="btn-plain btn-sm" wx:if="{{imageUrl}}" bindtap="clearImage">清除</view>
-    </view>
-    <image wx:if="{{imageFull}}" class="ad-preview" src="{{imageFull}}" mode="aspectFill" />
-    <view class="t-weak" style="margin-top:8rpx">不上传图片时，广告会用纯文字 + 渐变色展示。</view>
-    <picker mode="selector" range="{{targetTypes}}" range-key="label" value="{{targetTypeIndex}}" bindchange="onTargetType">
-      <view class="ipt" style="margin-top:14rpx">点击跳转：{{targetTypeLabel}}</view>
-    </picker>
-    <input wx:if="{{targetType === 'product'}}" class="ipt" style="margin-top:14rpx" placeholder="点开后跳转的商品 ID" value="{{targetId}}" bindinput="onTarget" />
-    <input class="ipt" type="number" placeholder="投放天数（不少于最少天数，且为它的整数倍）" value="{{days}}" bindinput="onDays" />
-    <view class="btn" bindtap="book">{{submitting ? '提交中…' : '提交投放（待审核）'}}</view>
+    <view class="t1">轮播广告 · 平台协助投放</view>
+    <view class="t-weak" style="margin-top:6rpx">轮播广告位已不再支持商家自助预订，改为：联系平台运营 → 平台发放额度并代为投放。投放进度与效果在本页下方查看。</view>
   </view>
 
   <view class="card">

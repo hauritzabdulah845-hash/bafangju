@@ -12,7 +12,7 @@
 const express = require('express');
 
 module.exports = function register(app, ctx) {
-  const { db, svc, audit, pay, requireUser } = ctx;
+  const { db, svc, audit, pay, merchant, requireUser } = ctx;
 
   // ---------- 微信支付回调（v3 验签+解密） ----------
   app.post('/api/payment/notify-wx', express.raw({ type: '*/*', limit: '256kb' }), async (req, res) => {
@@ -130,6 +130,11 @@ module.exports = function register(app, ctx) {
       if (order.payType !== 'WX_PAY' || order.status !== 'pending_pay') {
         return res.status(400).json({ error: '订单状态不可支付' });
       }
+      // 停用前已创建的待支付订单：商家停用后不得再发起支付（避免用户付款后商家无法发货）
+      const orderProduct = db.products.get(order.productId);
+      if (orderProduct && !merchant.isMerchantActive(db, orderProduct.merchantId)) {
+        return res.status(400).json({ error: '该商品所属商家已停用，无法继续支付' });
+      }
       // 真实通道未就绪（缺回调地址等）时不下单：否则用户会被扣款而订单永远不入账
       const ready = pay.checkLiveReadiness(process.env);
       if (pay.resolvePayMode(process.env) === 'live' && !ready.ok) {
@@ -170,6 +175,10 @@ module.exports = function register(app, ctx) {
       const order = db.orders.get(req.body.orderId);
       if (!order || order.userId !== req.user.id) return res.status(404).json({ error: '订单不存在' });
       if (order.status !== 'pending_pay') return res.status(400).json({ error: '订单状态不可支付' });
+      const notifyProduct = db.products.get(order.productId);
+      if (notifyProduct && !merchant.isMerchantActive(db, notifyProduct.merchantId)) {
+        return res.status(400).json({ error: '该商品所属商家已停用，无法继续支付' });
+      }
       const { value, replay } = svc.onPaid(db, { orderId: order.id });
       audit(db, 'user', 'payment.mock_paid', { orderId: order.id });
       res.json({ ok: true, replay, ...value });

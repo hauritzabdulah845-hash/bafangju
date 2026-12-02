@@ -145,6 +145,7 @@ const AUDIT_META = {
   'merchant.change_password': ['warn', '商家自助修改密码', 'account'],
   'merchant.shop_update': ['info', '商家更新门店主页', 'account'],
   'merchant.create': ['warn', '创建商家', 'account'],
+  'merchant.update': ['warn', '后台编辑商家资料', 'account'],
   'merchant.status': ['warn', '商家状态变更', 'account'],
   'merchant.entry_apply': ['info', '商家入驻申请', 'account'],
   'merchant.entry_approved': ['warn', '商家入驻审核通过', 'account'],
@@ -179,7 +180,7 @@ const AUDIT_META = {
   'risk.appeal_rejected': ['warn', '申诉驳回', 'user'],
   'risk.loop_free_alert': ['alert', '免费单循环风控告警', 'user'],
 };
-const AUDIT_KEY = { orderId: '订单', userId: '用户', merchantId: '商家', refundNo: '退款单号', fen: '金额', amountFen: '金额', notifyFen: '回调金额', orderFen: '订单金额', paidFen: '实付金额', poolFen: '分红池', perSeatFen: '每席金额', poolBalanceFen: '池余额', dailyRatio: '日分配比例', maxSeats: '最大席位', paidCount: '发放席位', payouts: '发放笔数', date: '日期', periodId: '期次', count: '数量', users: '用户数', version: '版本', thresholds: '阈值', key: '开关', from: '原值', to: '新值', status: '状态', verified: '验签通过', replay: '重放回调', devMode: '开发模式', created: '新建账号', claimed: '领取奖励', provider: '渠道', error: '错误', quarter: '季度', company: '物流公司', trackingNo: '运单号', note: '备注', devDefaultWarn: '默认口令告警', productId: '商品', name: '名称', categoryId: '类目' };
+const AUDIT_KEY = { orderId: '订单', userId: '用户', merchantId: '商家', refundNo: '退款单号', fen: '金额', amountFen: '金额', notifyFen: '回调金额', orderFen: '订单金额', paidFen: '实付金额', poolFen: '分红池', perSeatFen: '每席金额', poolBalanceFen: '池余额', dailyRatio: '日分配比例', maxSeats: '最大席位', paidCount: '发放席位', payouts: '发放笔数', date: '日期', periodId: '期次', count: '数量', users: '用户数', version: '版本', thresholds: '阈值', key: '开关', from: '原值', to: '新值', status: '状态', verified: '验签通过', replay: '重放回调', devMode: '开发模式', created: '新建账号', claimed: '领取奖励', provider: '渠道', error: '错误', quarter: '季度', company: '物流公司', trackingNo: '运单号', note: '备注', devDefaultWarn: '默认口令告警', productId: '商品', name: '名称', categoryId: '类目', changes: '变更明细', couponId: '券', title: '标题' };
 // 前缀兜底：新增 action 未写入 AUDIT_META 时，按前缀推断分组与中文名，
 // 避免再次静默掉进 'other' 组（后台审计页只有 7 个分组页签，'other' 查不到）
 const AUDIT_PREFIX = [

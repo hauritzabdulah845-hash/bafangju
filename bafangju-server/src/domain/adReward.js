@@ -18,6 +18,7 @@
  */
 const crypto = require('crypto');
 const { audit } = require('../store');
+const merchant = require('./merchant');
 const bizdate = require('./bizdate');
 
 function nowISO() { return new Date().toISOString(); }
@@ -135,7 +136,7 @@ function listVideosForUser(db, userId, now = Date.now()) {
   const uid = String(userId);
   const today = bizdate.today();
   return db.adVideos.all()
-    .filter((v) => v.status === 'active')
+    .filter((v) => v.status === 'active' && merchant.isMerchantActive(db, v.merchantId))
     .sort((a, b) => (a.createdAt < b.createdAt ? 1 : -1))
     .map((v) => {
       const m = db.merchants.get(v.merchantId) || {};
@@ -162,10 +163,10 @@ function listVideosForUser(db, userId, now = Date.now()) {
 /** 广告跳转商品（带在投校验） */
 function productOfVideo(db, videoId) {
   const v = db.adVideos.get(String(videoId));
-  if (!v || v.status !== 'active') throw new Error('广告不在投');
+  if (!v || v.status !== 'active' || !merchant.isMerchantActive(db, v.merchantId)) throw new Error('广告不在投');
   if (!v.productId) throw new Error('该广告未绑定跳转商品');
   const p = db.products.get(v.productId);
-  if (!p) throw new Error('跳转商品不存在或已下架');
+  if (!p || !merchant.isMerchantActive(db, p.merchantId)) throw new Error('跳转商品不存在或已下架');
   return p;
 }
 
@@ -182,7 +183,7 @@ function ipOf(req) {
 function startWatch(db, { videoId, userId, ip, now = Date.now() }) {
   const uid = String(userId);
   const v = db.adVideos.get(String(videoId));
-  if (!v || v.status !== 'active') throw new Error('广告不在投或已结束');
+  if (!v || v.status !== 'active' || !merchant.isMerchantActive(db, v.merchantId)) throw new Error('广告不在投或已结束');
   if (v.claimedIpCount >= v.targetIpCount) throw new Error('今日名额已抢完');
   const today = bizdate.today();
   if (db.adRewardRecords.where((r) => r.videoId === v.id && r.userId === uid).length > 0) {

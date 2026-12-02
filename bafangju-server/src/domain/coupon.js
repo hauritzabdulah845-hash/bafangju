@@ -12,6 +12,7 @@ const { audit } = require('../store');
 const commission = require('./commission');
 const quarter = require('./quarter');
 const bizdate = require('./bizdate');
+const merchant = require('./merchant');
 
 const COUPON_TYPES = ['cash', 'discount', 'package'];
 
@@ -95,6 +96,22 @@ function listMerchantCoupons(db, merchantId) {
 }
 
 /**
+ * 后台券列表（平台侧管理）：可按商家 / 状态筛选，附商家名与领取 / 核销统计。
+ * 背景：后台此前看不到任何商家券，问题券无法处置（内容确认稿 §7「商家管理：…券…」）。
+ */
+function adminListCoupons(db, { merchantId, status, limit = 200 } = {}) {
+  return db.coupons.all()
+    .filter((c) => (!merchantId || String(c.merchantId) === String(merchantId))
+      && (!status || c.status === status))
+    .sort((a, b) => (a.createdAt < b.createdAt ? 1 : -1))
+    .slice(0, Math.max(1, Math.min(500, Number(limit) || 200)))
+    .map((c) => {
+      const m = db.merchants.get(c.merchantId) || {};
+      return { ...c, ...couponStats(db, c.id), merchantName: m.name || '', merchantStatus: m.status || '' };
+    });
+}
+
+/**
  * 暂停/恢复发券（商家自助止损）：发错券可一键停发，已领取的券不受影响，仍可正常核销。
  * 停发只影响「用户端是否还能领」：listAvailableCoupons 与 claimCoupon 均校验 status==='valid'。
  */
@@ -114,13 +131,15 @@ function setCouponStatus(db, { merchantId, couponId, status, operator = 'merchan
   return c;
 }
 
-/** 用户可领取的券（有效、有库存、未超限领） */
+/** 用户可领取的券（有效、有库存、未超限领；停用商家的券不再展示） */
 function listAvailableCoupons(db, { userId, merchantId } = {}) {
   const now = Date.now();
   const out = [];
   for (const c of db.coupons.all()) {
     if (c.status !== 'valid') continue;
     if (merchantId && String(c.merchantId) !== String(merchantId)) continue;
+    // 停用商家：券不可再领（商家已无法登录核销，领了也用不了）
+    if (!merchant.isMerchantActive(db, c.merchantId)) continue;
     if (c.validUntil && new Date(c.validUntil).getTime() < now) continue;
     const stats = couponStats(db, c.id);
     if (c.totalQty != null && stats.claimed >= c.totalQty) continue;
@@ -143,6 +162,8 @@ function claimCoupon(db, { couponId, userId }) {
   const coupon = db.coupons.get(String(couponId));
   if (!coupon) throw new Error('券不存在');
   if (coupon.status !== 'valid') throw new Error('该券已停止发放');
+  // 停用商家：拒绝领券（与可领列表同口径，避免按 ID 直接领取绕过）
+  if (!merchant.isMerchantActive(db, coupon.merchantId)) throw new Error('该商家已停用，暂不可领券');
   const now = Date.now();
   if (coupon.validUntil && new Date(coupon.validUntil).getTime() < now) throw new Error('该券已过期');
   const stats = couponStats(db, coupon.id);
@@ -192,6 +213,8 @@ function listUserCoupons(db, userId) {
         remainingTimes: Math.max(0, totalTimes - usedTimes),
         status: expired ? 'expired' : (exhausted ? 'used' : c.status),
         merchantName: m.name || '',
+        // 商家已停用：券仍展示（用户已领取的权益不隐藏），但明确告知暂无法到店核销
+        merchantDisabled: m.status === 'disabled',
         // 到店消费导向：带上门店位置，用户可直接导航（V4.4）
         merchantAddress: m.address || '',
         merchantLat: m.lat == null ? null : m.lat,
@@ -526,6 +549,7 @@ module.exports = {
   createCoupon,
   setCouponStatus,
   listMerchantCoupons,
+  adminListCoupons,
   listAvailableCoupons,
   claimCoupon,
   listUserCoupons,

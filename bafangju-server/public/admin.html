@@ -65,7 +65,7 @@
     <svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M2.8 4.6h10.4l-1 8.2a1 1 0 0 1-1 .9H4.8a1 1 0 0 1-1-.9l-1-8.2z"/><path d="M5.8 4.6 8 1.6l2.2 3"/></svg>
     商品管理<span class="nav-badge zero" id="badge-catalog">0</span>
   </div>
-  <div class="tab" data-pane="merchants" data-title="商家管理" data-sub="入驻审核 / 创建商家账号 / 联盟核销单与结算">
+  <div class="tab" data-pane="merchants" data-title="商家管理" data-sub="入驻审核 / 建档与编辑 / 商家券 / 联盟核销单与结算">
     <svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M2.2 5.4 4 2.4h8l1.8 3"/><path d="M2.6 5.4v8.2a1 1 0 0 0 1 1h8.8a1 1 0 0 0 1-1V5.4"/><path d="M6.2 5.4v-3h3.6v3"/><path d="M6.2 9.4h3.6"/></svg>
     商家管理<span class="nav-badge zero" id="badge-merchants">0</span>
   </div>
@@ -239,7 +239,7 @@
     <table id="entryApps" style="margin-top:10px;"><thead><tr><th>时间</th><th>名称/联系人</th><th>类目</th><th>地址</th><th>证照</th><th>状态</th><th style="width:170px">操作</th></tr></thead><tbody></tbody></table>
   </div>
   <div class="card">
-    <h3>创建商家账号 <span class="h3-extra">同时创建登录账号与初始密码，均仅展示一次</span></h3>
+    <h3>创建商家账号 <span class="h3-extra">同时创建登录账号与初始密码，均仅展示一次；填了坐标才会进用户端「附近商家」</span></h3>
     <div class="frow">
       <div class="field"><div class="f-label">商家名称</div><input id="mchName" placeholder="营业执照全称" style="width:170px"></div>
       <div class="field"><div class="f-label">联系人 / 电话</div><input id="mchContact" placeholder="如 张三 138xxxx" style="width:150px"></div>
@@ -248,11 +248,23 @@
       <button class="sm" onclick="createMerchant()">创建</button>
       <span id="mchCreateResult" class="muted"></span>
     </div>
+    <div class="frow">
+      <div class="field"><div class="f-label">经营类目</div><select id="mchCategory" style="width:130px"></select></div>
+      <div class="field"><div class="f-label">门店地址</div><input id="mchAddress" placeholder="详细地址" style="width:220px"></div>
+      <div class="field"><div class="f-label">纬度</div><input id="mchLat" placeholder="如 23.1291" style="width:110px"></div>
+      <div class="field"><div class="f-label">经度</div><input id="mchLng" placeholder="如 113.3644" style="width:110px"></div>
+      <span class="muted">坐标可留空（商家登录后可在「门店主页」自行选点）；未选点的商家不会出现在附近商家列表</span>
+    </div>
   </div>
   <div class="card">
-    <h3>商家列表 <span class="h3-extra">停用后登录与既有 token 立即失效；收款 / 券数 / 坐标等完整资料点「详情」查看</span></h3>
+    <h3>商家列表 <span class="h3-extra">停用后登录与既有 token 立即失效，其商品不再展示、不可下单，券不可再领；类目 / 地址 / 坐标 / 门店主页在「详情」里查看与修改</span></h3>
     <button class="sm" onclick="loadMerchants()">刷新</button>
     <table id="merchants" style="margin-top:10px;"><thead><tr><th>名称</th><th>登录账号</th><th>联系人</th><th>状态</th><th>余额</th><th>挂账（欠款）</th><th style="width:230px">操作</th></tr></thead><tbody></tbody></table>
+  </div>
+  <div class="card">
+    <h3>商家券 <span class="h3-extra">平台侧全量券（最近 200 张）：可代商家停发 / 恢复；停发后用户端不再展示、不可领取，已领取的券不受影响</span></h3>
+    <button class="sm" onclick="loadMerchantCoupons()">刷新</button>
+    <table id="merchantCoupons" style="margin-top:10px;"><thead><tr><th>券名</th><th>所属商家</th><th>类型 / 面额</th><th>已领 / 已核销</th><th>有效期</th><th>状态</th><th style="width:90px">操作</th></tr></thead><tbody></tbody></table>
   </div>
   <div class="card">
     <h3>商家结算 <span class="h3-extra">按商家查看当月已赚 / 冻结 / 广告花费 / 提现（口径见接口说明）</span></h3>

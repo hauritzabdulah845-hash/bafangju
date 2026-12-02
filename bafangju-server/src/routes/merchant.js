@@ -100,9 +100,13 @@ module.exports = function register(app, ctx) {
   app.post('/api/merchant/shop', async (req, res) => {
     try {
       const b = req.body || {};
-      if (b.intro !== undefined) {
-        await assertPublicTexts([{ content: b.intro, scene: 2, targetType: 'merchant', targetId: req.merchant.id }]);
+      const texts = [];
+      if (b.intro !== undefined) texts.push({ content: b.intro, scene: 2, targetType: 'merchant', targetId: req.merchant.id });
+      // 门店地址同样直接展示在用户端「附近商家 / 商家详情」，与简介一并过内容安全
+      if (b.address !== undefined && String(b.address || '').trim() !== (req.merchant.address || '')) {
+        texts.push({ content: b.address, scene: 2, targetType: 'merchant', targetId: req.merchant.id });
       }
+      if (texts.length) await assertPublicTexts(texts);
       if (b.coverUrl !== undefined && String(b.coverUrl || '').trim() && b.coverUrl !== (req.merchant.coverUrl || '')) {
         assertPublicMedia(String(b.coverUrl).trim(), { kind: 'image', targetType: 'merchant', targetId: req.merchant.id });
       }
@@ -148,11 +152,14 @@ module.exports = function register(app, ctx) {
   });
 
   // 发券（满减 / 折扣 / 次卡，V3.6）
-  app.post('/api/merchant/coupons/create', (req, res) => {
+  app.post('/api/merchant/coupons/create', async (req, res) => {
     try {
+      // 券名会直接展示在用户端「附近商家 / 商家详情 / 我的券」，属公开文本，必须过内容安全
+      //（此前只有商品、门店简介过了检测，券名是漏网入口）
+      await assertPublicTexts([{ content: req.body.title, scene: 3, targetType: 'coupon', targetId: req.merchant.id }]);
       const c = coupon.createCoupon(db, { ...req.body, merchantId: req.merchant.id });
       res.json({ ok: true, coupon: c });
-    } catch (e) { res.status(400).json({ error: e.message }); }
+    } catch (e) { res.status(e.status || 400).json({ error: e.message, code: e.code }); }
   });
 
   // 暂停/恢复发券（商家自助止损）：停发后用户端立即不可领，已领的券仍可正常核销

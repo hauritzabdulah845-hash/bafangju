@@ -3,6 +3,7 @@
 const api = require('../../utils/api');
 const loc = require('../../utils/loc');
 const content = require('../../utils/content');
+const { catIcon } = require('../../utils/categories');
 const app = getApp();
 
 const RADIUS_OPTS = [
@@ -12,13 +13,6 @@ const RADIUS_OPTS = [
   { label: '10km', value: 10000 },
 ];
 
-// 经营类目 → 门店头像图标（复用首页金刚区 AI 定制红金图标，未知类目兜底 cat-shop）
-const CAT_ICON = {
-  餐饮美食: '/assets/icons/cat-food.png', 甜点饮品: '/assets/icons/cat-drink.png', 生鲜果蔬: '/assets/icons/cat-veg.png',
-  超市便利: '/assets/icons/cat-shop.png', 休闲玩乐: '/assets/icons/cat-fun.png', 丽人美发: '/assets/icons/cat-beauty.png',
-  健康养生: '/assets/icons/cat-health.png', 酒店旅行: '/assets/icons/cat-hotel.png', 亲子乐园: '/assets/icons/cat-baby.png',
-  家政服务: '/assets/icons/cat-clean.png', 粮油食品: '/assets/icons/cat-grain.png', 百货家居: '/assets/icons/cat-home.png',
-};
 
 Page({
   data: {
@@ -109,7 +103,7 @@ Page({
     this.setData({
       merchants: list.map((m) => ({
         ...m,
-        icon: CAT_ICON[m.category] || '🏪',
+        icon: catIcon(m.category),
         // 商家自传门头照优先（真实门面比分类图标更能促成到店）
         coverImg: m.coverUrl ? api.BASE_URL + m.coverUrl : '',
         // 底部摘要：有券显示可领数，无券明确说"暂无"；有在售商品则追加

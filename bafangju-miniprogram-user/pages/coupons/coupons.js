@@ -50,7 +50,10 @@ Page({
   /** 到店导航：有坐标直接打开地图，无坐标复制地址 */
   goStore(e) {
     const { lat, lng, name, address } = e.currentTarget.dataset;
-    if (lat != null && lng != null && lat !== '' && lng !== '') {
+    // 0,0 不是真实门店坐标（旧数据/未选点），按无坐标处理，避免导航到几内亚湾
+    const hasCoord = lat != null && lng != null && lat !== '' && lng !== ''
+      && (Number(lat) !== 0 || Number(lng) !== 0);
+    if (hasCoord) {
       wx.openLocation({
         latitude: Number(lat), longitude: Number(lng),
         name: name || '商家门店', address: address || '', scale: 16,

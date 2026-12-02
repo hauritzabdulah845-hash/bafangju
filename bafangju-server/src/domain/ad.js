@@ -96,6 +96,8 @@ function listAdsForPosition(db, position, now = Date.now()) {
       .sort((x, y) => (x.createdAt < y.createdAt ? 1 : -1))[0];
     if (!b) continue;
     const m = db.merchants.get(b.merchantId) || {};
+    // 商家已停用时不展示其轮播广告（恢复启用后在有效档期内自动恢复）
+    if (m.status === 'disabled') continue;
     out.push({
       bookingId: b.id,
       slotId: s.id,
@@ -119,6 +121,8 @@ function activeBooking(db, bookingId, now = Date.now()) {
   if (b.status !== 'active') return null;
   if ((b.reviewStatus || 'approved') !== 'approved') return null;
   if (b.endAt && new Date(b.endAt).getTime() <= now) return null;
+  const m = b.merchantId ? db.merchants.get(String(b.merchantId)) : null;
+  if (m && m.status === 'disabled') return null;
   return b;
 }
 
