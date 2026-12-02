@@ -62,7 +62,7 @@
         <text class="menu-name">提现</text>
         <text class="menu-arrow">›</text>
       </view>
-      <view class="menu" bindtap="go" data-url="/subpkg-merchant/pages/entry/entry">
+      <view class="menu" wx:if="{{showEntry}}" bindtap="go" data-url="/subpkg-merchant/pages/entry/entry">
         <text class="menu-name">入驻资料</text>
         <text class="menu-arrow">›</text>
       </view>

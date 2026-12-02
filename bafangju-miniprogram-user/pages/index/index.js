@@ -3,10 +3,11 @@ const loc = require('../../utils/loc');
 const env = require('../../utils/env');
 const content = require('../../utils/content');
 const L = require('../../utils/ladder');
+const mode = require('../../utils/mode');
 const app = getApp();
 
 Page({
-  data: { categories: [], kingkong: [], products: [], allProducts: [], activeCat: '', keyword: '', downgrade: false, loadError: false, progressCard: null, ads: [], slides: [], slideIndex: 0, locName: '天河区', nearby: [], devMode: false, ct: {}, unreadMsg: 0, searchPh: '搜你想要的好物' },
+  data: { categories: [], kingkong: [], products: [], allProducts: [], activeCat: '', keyword: '', downgrade: false, loadError: false, progressCard: null, ads: [], slides: [], slideIndex: 0, locName: '天河区', nearby: [], devMode: false, showMerchantNearby: mode.MERCHANT_ENTRIES_ENABLED, ct: {}, unreadMsg: 0, searchPh: '搜你想要的好物' },
   // 平台运营帧：无任何商家投放时由它们兜底，保证首屏轮播永不空窗
   // 三帧均为成品 banner（5:2，1120×448，文字已做进图）→ 不再给 title/sub/btn，避免与图上文字重叠
   OPS_SLIDES: [
@@ -118,8 +119,9 @@ Page({
     this.loadProducts('');
     this.loadNearby();
   },
-  // 附近商家（首页横向预览）：失败静默，不影响主页其它内容
+  // 附近商家（首页横向预览）：自营模式下不加载；失败静默，不影响主页其它内容
   loadNearby() {
+    if (!mode.MERCHANT_ENTRIES_ENABLED) { this.setData({ nearby: [] }); return; }
     const cur = loc.current(app);
     api.get('/api/merchants/nearby?lat=' + cur.lat + '&lng=' + cur.lng + '&radius=5000')
       .then((r) => {
@@ -173,7 +175,9 @@ Page({
     }));
     // 后台运营帧：有标题（渐变底叠字）或有图（成品 banner）都算有效帧；两者都空视为未配置
     const cfg = (opsSlides || []).filter((s) => s && (s.title || s.imageUrl));
-    const ops = (cfg.length ? cfg : this.OPS_SLIDES).map((s) => ({
+    const source = cfg.length ? cfg : this.OPS_SLIDES;
+    // 自营模式：过滤掉一切指向「附近商家/店铺街」的运营帧（含后台下发帧）
+    const ops = source.filter((s) => mode.MERCHANT_ENTRIES_ENABLED || (!s || s.action !== 'merchants')).map((s) => ({
       ...s,
       type: 'ops',
       key: s.key || ('ops-' + (s.id || s.title)),
@@ -201,7 +205,7 @@ Page({
         .then((r) => {
           if (r && r.targetType === 'product' && r.targetId) {
             wx.navigateTo({ url: '/pages/product/product?id=' + r.targetId });
-          } else if (r && r.targetType === 'merchant' && r.targetId) {
+          } else if (r && r.targetType === 'merchant' && r.targetId && mode.MERCHANT_ENTRIES_ENABLED) {
             wx.navigateTo({ url: '/pages/merchant-detail/merchant-detail?id=' + r.targetId });
           }
         })
@@ -213,7 +217,7 @@ Page({
   runOpsAction(action) {
     if (action === 'returns') wx.switchTab({ url: '/pages/returns/returns' });
     else if (action === 'promotion') wx.navigateTo({ url: '/pages/promotion/promotion' });
-    else if (action === 'merchants') wx.navigateTo({ url: '/pages/merchants/merchants' });
+    else if (action === 'merchants' && mode.MERCHANT_ENTRIES_ENABLED) wx.navigateTo({ url: '/pages/merchants/merchants' });
     else if (action === 'rules') wx.navigateTo({ url: '/pages/rules/rules' });
   },
   matchIcon(name) {
@@ -373,6 +377,9 @@ Page({
     wx.navigateTo({ url: '/pages/product/product?id=' + e.currentTarget.dataset.id });
   },
   // 附近商家：区块「查看全部」→ 列表页；点头像 → 店铺详情
-  goMerchants() { wx.navigateTo({ url: '/pages/merchants/merchants' }); },
-  goMerchantDetail(e) { wx.navigateTo({ url: '/pages/merchant-detail/merchant-detail?id=' + e.currentTarget.dataset.id }); },
+  goMerchants() { if (mode.MERCHANT_ENTRIES_ENABLED) wx.navigateTo({ url: '/pages/merchants/merchants' }); },
+  goMerchantDetail(e) {
+    if (!mode.MERCHANT_ENTRIES_ENABLED) return;
+    wx.navigateTo({ url: '/pages/merchant-detail/merchant-detail?id=' + e.currentTarget.dataset.id });
+  },
 });

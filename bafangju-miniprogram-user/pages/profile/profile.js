@@ -3,6 +3,7 @@
 // 导航修正：tabBar 页（首页/订单/阶梯优惠/我的）必须 switchTab；跨 tab 传参走 globalData
 const api = require('../../utils/api');
 const content = require('../../utils/content');
+const mode = require('../../utils/mode');
 const app = getApp();
 
 const MENU_DEFAULTS = {
@@ -52,6 +53,7 @@ Page({
     ct: {},
     menu: {},
     isMerchant: false, // 商家工作台登录态（分包 subpkg-merchant，独立账号体系）
+    showMerchantServices: mode.MERCHANT_ENTRIES_ENABLED, // 自营模式下隐藏商家服务入口
     filing: { icp: null, police: null }, // 备案信息（公安联网备案 / ICP），未配置则隐藏
   },
   onShow() {
@@ -129,9 +131,14 @@ Page({
     app.globalData.ordersTab = e.currentTarget.dataset.tab || 'all';
     wx.switchTab({ url: '/pages/orders/orders' });
   },
-  goPage(e) { wx.navigateTo({ url: e.currentTarget.dataset.url }); },
+  goPage(e) {
+    const url = e.currentTarget.dataset.url || '';
+    if (!mode.MERCHANT_ENTRIES_ENABLED && url.indexOf('/subpkg-merchant/') === 0) return;
+    wx.navigateTo({ url });
+  },
   // 商家工作台：已登录商家直达工作台，未登录去商家登录页（分包）
   goMerchant() {
+    if (!mode.MERCHANT_ENTRIES_ENABLED) return;
     const url = this.data.isMerchant
       ? '/subpkg-merchant/pages/index/index'
       : '/subpkg-merchant/pages/login/login';

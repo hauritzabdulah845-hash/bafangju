@@ -159,7 +159,7 @@
     <!-- 附近商家：横滑一行紧凑卡，放在商品流之后。
          冷启动阶段 5km 内商家密度低，不再抢占首屏商品流上方的黄金位置；
          横滑一行既保留到店领券入口，又不把商品流挤出视口。 -->
-    <view class="sec-block" wx:if="{{nearby.length}}">
+    <view class="sec-block" wx:if="{{showMerchantNearby && nearby.length}}">
       <view class="sec-head">
         <view class="sec-h2">附近商家 · 联盟门店</view>
         <view class="t-weak" bindtap="goMerchants">查看全部 ›</view>

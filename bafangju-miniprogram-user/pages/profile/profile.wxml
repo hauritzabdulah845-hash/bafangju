@@ -118,8 +118,8 @@
       </view>
     </view>
 
-    <!-- 商家服务（单小程序双角色：商家工作台在分包 subpkg-merchant，账号密码登录，与顾客身份并存） -->
-    <view class="card">
+    <!-- 商家服务（自营模式下整体隐藏；补齐电商平台类目后打开 mode 开关即可恢复） -->
+    <view class="card" wx:if="{{showMerchantServices}}">
       <view class="menu" bindtap="goMerchant">
         <text class="menu-name">{{isMerchant ? '商家工作台（已登录）' : '商家工作台'}}</text>
         <text class="menu-arrow">›</text>

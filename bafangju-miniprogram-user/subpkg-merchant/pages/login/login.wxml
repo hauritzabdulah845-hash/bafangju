@@ -9,6 +9,6 @@
     </view>
   </view>
   <view class="btn {{!username || !password || loading ? 'disabled' : ''}}" bindtap="doLogin">登 录</view>
-  <view class="entry-link" bindtap="goEntry">还没有账号？申请入驻（提交资质审核） ›</view>
-  <view class="muted login-note">账号与初始密码由平台审核通过后提供；核销、投放广告位、收益与提现均需登录。</view>
+  <view class="entry-link" wx:if="{{showEntry}}" bindtap="goEntry">还没有账号？申请入驻（提交资质审核） ›</view>
+  <view class="muted login-note">账号与初始密码由平台统一分配；核销、投放广告位、收益与提现均需登录。</view>
 </view>

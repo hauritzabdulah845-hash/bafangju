@@ -1,8 +1,9 @@
 // 商家登录（V3.8）：账号 + 密码；不再"输入名称即登录"，也不自动注册
 const api = require('../../utils/api');
+const mode = require('../../utils/mode');
 
 Page({
-  data: { username: '', password: '', showPwd: false, loading: false },
+  data: { username: '', password: '', showPwd: false, loading: false, showEntry: mode.MERCHANT_ENTRIES_ENABLED },
   onUsername(e) { this.setData({ username: e.detail.value }); },
   onPassword(e) { this.setData({ password: e.detail.value }); },
   togglePwd() { this.setData({ showPwd: !this.data.showPwd }); },
@@ -33,7 +34,7 @@ Page({
       this.setData({ loading: false });
     }
   },
-  goEntry() { wx.navigateTo({ url: '/subpkg-merchant/pages/entry/entry' }); },
+  goEntry() { if (mode.MERCHANT_ENTRIES_ENABLED) wx.navigateTo({ url: '/subpkg-merchant/pages/entry/entry' }); },
   onShow() {
     // 自动跳回工作台必须同时具备 merchantId 与 token：
     // 只看 merchantId 会与 401 兜底形成互跳死循环（token 已被服务端轮换/重置时）

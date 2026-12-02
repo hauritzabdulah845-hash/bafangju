@@ -1,5 +1,6 @@
 // 商家入驻申请：资质材料提交（名称/联系人/电话/类目/地址/营业执照+门头照），提交后等待平台人工审核
 const api = require('../../utils/api');
+const mode = require('../../utils/mode');
 
 const CATEGORIES = ['餐饮美食', '百货家居', '服饰鞋包', '生鲜果蔬', '美容美发', '休闲娱乐', '其他'];
 
@@ -41,6 +42,11 @@ Page({
   },
   // 页面同时被「登录页 → 申请入驻」和「我的 → 入驻资料」复用，按登录态分流
   onLoad() {
+    // 自营模式：入驻页不可达；即使通过历史链接直接进入也立即返回登录页
+    if (!mode.MERCHANT_ENTRIES_ENABLED) {
+      wx.redirectTo({ url: '/pages/login/login' });
+      return;
+    }
     const app = getApp();
     let hasToken = false;
     try { hasToken = !!wx.getStorageSync('merchant_token'); } catch (e) { /* ignore */ }
