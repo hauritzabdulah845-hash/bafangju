@@ -87,6 +87,8 @@ module.exports = function register(app, ctx) {
       phone: m.phone || '', profileUpdatedAt: m.profileUpdatedAt || null,
       status: m.status, createdAt: m.createdAt || null,
       mustChangePassword: !!m.mustChangePassword,
+      licenseExpireAt: m.licenseExpireAt || '',
+      licenseState: merchant.licenseStateOf(m),
       entry: a ? {
         status: a.status, appliedAt: a.appliedAt || null, reviewedAt: a.reviewedAt || null,
         reviewReason: a.reviewReason || '', contact: a.contact || '', phone: a.phone || '',

@@ -18,8 +18,34 @@ module.exports = function register(app, ctx) {
     db, audit, svc, adminAuth, loginLimiter, bizdate, wxmp, risk, coupon, ad, ladder, quarter, dividend,
     commission, transfer, merchant, fulfillment, orderIndex, withdraw, levelDomain, catalog, ops, content,
     fenToYuan, ensureWxRefund, PRIVATE_UPLOAD_DIR, UPLOAD_DIR, upload, adReward, adCenter, adminUsers,
-    refund, applyRefundResult, syncRefundOrder, contentSecurity,
+    refund, applyRefundResult, syncRefundOrder, contentSecurity, merchantStores, merchantOps,
   } = ctx;
+
+  /** 行级商家数据范围：总账号 / 历史未配置范围的子管理员为 all，其余按 assigned/region 判定 */
+  function canAccessMerchant(req, m) {
+    return adminUsers.canAccessMerchant(req.admin, m);
+  }
+
+  /** 返回 null 表示不限范围；否则返回当前管理员可访问的 merchantId 集合 */
+  function allowedMerchantIds(req) {
+    if (!req.admin || req.admin.role === 'super') return null;
+    if ((req.admin.merchantScope || 'all') === 'all') return null;
+    return new Set(db.merchants.where((m) => canAccessMerchant(req, m)).map((m) => String(m.id)));
+  }
+
+  function requireMerchantAccess(req, res, merchantId) {
+    const m = db.merchants.get(String(merchantId || ''));
+    if (!m) { res.status(404).json({ error: '商家不存在' }); return null; }
+    if (!canAccessMerchant(req, m)) { res.status(403).json({ error: '无权操作该商家数据' }); return null; }
+    return m;
+  }
+
+  /** CSV 单元格：防 Excel/WPS 公式注入（= + - @ 开头先加 '），再按 RFC4180 转义 */
+  function csvCell(v) {
+    let s = v == null ? '' : String(v);
+    if (/^[=+@]/.test(s) || /^-[^\d\s]/.test(s)) s = "'" + s;
+    return '"' + s.replace(/"/g, '""') + '"';
+  }
 
   // ---------- 管理后台鉴权（必须先于本文件所有 /api/admin/* 路由注册） ----------
   // 两级账号：总账号（adminAccounts/adminSessions，全场唯一，权限恒为全部）
@@ -56,7 +82,12 @@ module.exports = function register(app, ctx) {
       }
       req.admin = {
         uid: u.uid || u.id,
-        username: u.id, role: 'admin', permissions: u.permissions || [],
+        username: u.id,
+        role: 'admin',
+        permissions: u.permissions || [],
+        // 行级商家数据范围：每次请求实时读取，调整后下一请求即生效
+        merchantScope: adminUsers.scopeOf(u).merchantScope,
+        merchantRegions: adminUsers.scopeOf(u).merchantRegions,
       };
       return next();
     }
@@ -113,12 +144,19 @@ module.exports = function register(app, ctx) {
       role: isSuper ? 'super' : 'admin',
       permissions: isSuper ? adminUsers.PERM_KEYS : req.admin.permissions,
       permCatalog: adminUsers.PERMS,
+      merchantScope: isSuper ? 'all' : req.admin.merchantScope,
+      merchantRegions: isSuper ? [] : (req.admin.merchantRegions || []),
+      merchantScopes: adminUsers.MERCHANT_SCOPES,
     });
   });
 
   // ---------- 子管理员账号管理（仅总账号；守卫按 /users → super 拦截） ----------
   app.get('/api/admin/users', (req, res) => {
-    res.json({ users: adminUsers.list(db), perms: adminUsers.PERMS });
+    res.json({
+      users: adminUsers.list(db),
+      perms: adminUsers.PERMS,
+      merchantScopes: adminUsers.MERCHANT_SCOPES,
+    });
   });
   app.post('/api/admin/users/create', (req, res) => {
     try {
@@ -126,6 +164,7 @@ module.exports = function register(app, ctx) {
       const u = adminUsers.create(db, {
         username: b.username, password: b.password,
         permissions: b.permissions, note: b.note,
+        merchantScope: b.merchantScope, merchantRegions: b.merchantRegions,
         actor: req.admin.username, actorId: req.admin.uid,
       });
       res.json({ ok: true, user: u });
@@ -136,7 +175,8 @@ module.exports = function register(app, ctx) {
       const b = req.body || {};
       const u = adminUsers.update(db, {
         username: b.username, permissions: b.permissions, enabled: b.enabled,
-        note: b.note, actor: req.admin.username, actorId: req.admin.uid,
+        note: b.note, merchantScope: b.merchantScope, merchantRegions: b.merchantRegions,
+        actor: req.admin.username, actorId: req.admin.uid,
       });
       res.json({ ok: true, user: u });
     } catch (e) { res.status(400).json({ error: e.message }); }
@@ -458,7 +498,9 @@ module.exports = function register(app, ctx) {
 
   // ---------- 商家结算单（按自然月汇总，只读） ----------
   app.get('/api/admin/merchants/settlement', (req, res) => {
-    const merchantId = String(req.query.merchantId);
+    const target = requireMerchantAccess(req, res, req.query.merchantId);
+    if (!target) return;
+    const merchantId = String(target.id);
     const month = req.query.month || bizdate.monthOf(); // 北京时间 YYYY-MM
     const inMonth = (ts) => bizdate.monthOfIso(ts) === month;
     const flows = db.earningFlows.where((f) => f.userId === merchantId && inMonth(f.ts));
@@ -490,9 +532,31 @@ module.exports = function register(app, ctx) {
   app.get('/api/admin/alliance-orders', (req, res) => {
     const merchantId = req.query.merchantId ? String(req.query.merchantId) : null;
     const month = req.query.month || null;
+    const allowed = allowedMerchantIds(req);
+    if (merchantId && allowed && !allowed.has(merchantId)) {
+      return res.status(403).json({ error: '无权查看该商家联盟单' });
+    }
+    if (!allowed) {
+      return res.json({
+        summary: coupon.serviceFeeSummary(db, { merchantId, month }),
+        list: coupon.listAllianceOrders(db, { merchantId, limit: 100 }),
+      });
+    }
+    // 区域/负责人口径：先按范围取全量，再在内存内汇总与分页，防止汇总数字泄露范围外数据
+    const scoped = coupon.listAllianceOrders(db, { merchantId, limit: 100000 })
+      .filter((a) => allowed.has(String(a.merchantId)))
+      .filter((a) => !month || bizdate.monthOfIso(a.createdAt) === month);
+    const sum = (key) => scoped.reduce((s, a) => s + (a[key] || 0), 0);
     res.json({
-      summary: coupon.serviceFeeSummary(db, { merchantId, month }),
-      list: coupon.listAllianceOrders(db, { merchantId, limit: 100 }),
+      summary: {
+        count: scoped.length,
+        amountFen: sum('amountFen'),
+        couponServiceFeeFen: sum('couponServiceFeeFen'),
+        verifyServiceFeeFen: sum('verifyServiceFeeFen'),
+        baseFen: sum('baseFen'),
+        commissionFen: sum('commissionFen'),
+      },
+      list: scoped.slice(0, 100),
     });
   });
 
@@ -614,21 +678,229 @@ module.exports = function register(app, ctx) {
     res.status(410).json({ error: '季度分红手工发放入口已下线，请使用 /api/admin/quarter/payout-auto（自动口径 + 幂等）' });
   });
 
-  // ---------- 商家管理（建档 / 启停 / 重置 token / 重置口令） ----------
+  // ---------- 商家管理（建档 / 检索 / 运营档案 / 启停 / 重置凭据） ----------
   app.get('/api/admin/merchants', (req, res) => {
-    res.json(merchant.adminListMerchants(db));
+    const q = req.query || {};
+    // 兼容旧调用方：不带查询参数仍返回数组；新列表显式 paged=1 才返回分页对象
+    const paged = q.paged === '1' || q.page !== undefined || q.pageSize !== undefined;
+    if (paged) return res.json(merchant.adminQueryMerchants(db, q, req.admin));
+    res.json(merchant.adminListMerchants(db, { scope: req.admin }));
+  });
+
+  // 筛选项 / 负责人候选（子管理员只见自己范围内的数据）
+  app.get('/api/admin/merchants/meta', (req, res) => {
+    res.json(merchant.adminMerchantMeta(db, req.admin));
+  });
+
+  // 运营异常队列：只提醒，不自动改资金、不自动处罚
+  app.get('/api/admin/merchants/exceptions', (req, res) => {
+    res.json(merchant.adminMerchantExceptions(db, {
+      scope: req.admin,
+      type: String(req.query.type || ''),
+      limit: Number(req.query.limit) || 200,
+    }));
+  });
+
+  // 导出当前筛选结果（服务端按数据范围过滤；CSV 防公式注入）
+  app.get('/api/admin/merchants/export', (req, res) => {
+    const rows = merchant.adminExportMerchants(db, req.query || {}, req.admin, req.admin.username);
+    const headers = ['商家ID', '名称', '登录账号', '联系人', '类目', '区域', '标签', '运营分组',
+      '负责人', '状态', '风险等级', '健康度', '健康分', '资质到期日', '地址', '纬度', '经度',
+      '门店ID', '余额(分)', '挂账(分)', '最近登录', '创建时间'];
+    const lines = [headers.map(csvCell).join(',')];
+    for (const m of rows) {
+      lines.push([
+        m.id, m.name, m.username, m.contact, m.category, m.region, (m.tags || []).join('|'),
+        m.group, m.ownerName, m.status, m.riskLevel, m.healthGrade, m.healthScore,
+        m.licenseExpireAt, m.address, m.lat == null ? '' : m.lat, m.lng == null ? '' : m.lng,
+        m.storeId, m.balanceFen, m.debtFen, m.lastLoginAt || '', m.createdAt || '',
+      ].map(csvCell).join(','));
+    }
+    const body = '\uFEFF' + lines.join('\r\n');
+    res.setHeader('Content-Type', 'text/csv; charset=utf-8');
+    res.setHeader('Content-Disposition', `attachment; filename="merchants-${bizdate.today()}.csv"`);
+    res.send(body);
   });
 
   app.post('/api/admin/merchants/create', (req, res) => {
     try {
-      const { merchant: m, initialPassword } = merchant.adminCreateMerchant(db, req.body || {});
+      const b = { ...(req.body || {}) };
+      // 子管理员创建商家时强制纳入自己的数据范围，防止建完自己看不见或塞给别人
+      if (req.admin.role !== 'super') {
+        if ((req.admin.merchantScope || 'all') === 'assigned') {
+          b.ownerAdminId = req.admin.uid;
+        } else if (req.admin.merchantScope === 'region') {
+          const regions = req.admin.merchantRegions || [];
+          if (!regions.includes(String(b.region || ''))) {
+            return res.status(403).json({ error: '只能在您负责的区域内创建商家' });
+          }
+          b.ownerAdminId = req.admin.uid;
+        }
+      }
+      const { merchant: m, initialPassword } = merchant.adminCreateMerchant(db, {
+        ...b, operator: req.admin.username,
+      });
       res.json({
         ok: true,
-        merchant: { id: m.id, name: m.name, contact: m.contact, status: m.status, username: m.username },
+        merchant: {
+          id: m.id, name: m.name, contact: m.contact, status: m.status, username: m.username,
+          region: m.region || '', ownerAdminId: m.ownerAdminId || '',
+        },
         token: m.token, // token 仅建档时返回一次
         initialPassword, // 初始密码仅本次返回，请转交商家
       });
     } catch (e) { res.status(400).json({ error: e.message }); }
+  });
+
+  // 更新运营档案（白名单字段；不开放名称/账号/余额/token/口令）
+  app.post('/api/admin/merchants/update', (req, res) => {
+    try {
+      const m = requireMerchantAccess(req, res, req.body && req.body.merchantId);
+      if (!m) return;
+      const view = merchant.adminUpdateMerchant(db, {
+        merchantId: m.id,
+        patch: (req.body && req.body.patch) || {},
+        operator: req.admin.username,
+      });
+      res.json({ ok: true, merchant: view });
+    } catch (e) { res.status(400).json({ error: e.message }); }
+  });
+
+  // 批量分配负责人/区域/标签：仅总账号（adminUsers.permsRequired 已拦截）
+  app.post('/api/admin/merchants/assign', (req, res) => {
+    try {
+      if (req.admin.role !== 'super') return res.status(403).json({ error: '仅总账号可分配负责人或区域' });
+      const r = merchant.adminAssignMerchants(db, { ...(req.body || {}), operator: req.admin.username });
+      res.json({ ok: true, ...r });
+    } catch (e) { res.status(400).json({ error: e.message }); }
+  });
+
+  // 批量导入：仅总账号；每行独立随机密码，仅本次响应返回
+  app.post('/api/admin/merchants/import', (req, res) => {
+    try {
+      if (req.admin.role !== 'super') return res.status(403).json({ error: '仅总账号可批量导入商家' });
+      const r = merchant.adminImportMerchants(db, {
+        rows: (req.body || {}).rows,
+        operator: req.admin.username,
+      });
+      res.json({ ok: true, ...r });
+    } catch (e) { res.status(400).json({ error: e.message }); }
+  });
+
+  // 商家详情：基础资料 + 默认门店 + 近期工单/巡店，统一走数据范围校验
+  app.get('/api/admin/merchants/detail', (req, res) => {
+    const target = requireMerchantAccess(req, res, req.query.merchantId);
+    if (!target) return;
+    res.json({
+      merchant: merchant.adminMerchantView(db, target),
+      stores: merchantStores.listStores(db, target.id),
+      workOrders: merchantOps.listWorkOrders(db, {
+        scope: req.admin, merchantId: target.id, page: 1, pageSize: 5,
+      }).list,
+      inspections: merchantOps.listInspections(db, {
+        scope: req.admin, merchantId: target.id, limit: 5,
+      }).list,
+    });
+  });
+
+  // 运营看板：区域 / 负责人 / 健康度 / 工单负载（只读，不进入资金口径）
+  app.get('/api/admin/merchants/dashboard', (req, res) => {
+    res.json(merchantOps.merchantDashboard(db, { scope: req.admin }));
+  });
+
+  // 门店档案：当前为默认一店，与商家主档同步；为后续多门店保留独立主键
+  app.get('/api/admin/merchants/stores', (req, res) => {
+    const target = requireMerchantAccess(req, res, req.query.merchantId);
+    if (!target) return;
+    res.json({ merchantId: target.id, list: merchantStores.listStores(db, target.id) });
+  });
+
+  // ---------- 商家异常工单（Phase 2：只做协同，不改资金/审核状态机） ----------
+  app.get('/api/admin/merchants/work-orders', (req, res) => {
+    try {
+      res.json(merchantOps.listWorkOrders(db, {
+        scope: req.admin,
+        status: String(req.query.status || ''),
+        merchantId: String(req.query.merchantId || ''),
+        owner: String(req.query.owner || ''),
+        page: Number(req.query.page) || 1,
+        pageSize: Number(req.query.pageSize) || 20,
+      }));
+    } catch (e) { res.status(e.status || 400).json({ error: e.message }); }
+  });
+
+  app.post('/api/admin/merchants/work-orders/create', (req, res) => {
+    try {
+      const target = requireMerchantAccess(req, res, req.body && req.body.merchantId);
+      if (!target) return;
+      const b = req.body || {};
+      const workOrder = merchantOps.createWorkOrder(db, {
+        merchantId: target.id,
+        kind: b.kind,
+        title: b.title,
+        detail: b.detail,
+        level: b.level,
+        source: b.source || 'manual',
+        ownerAdminId: b.ownerAdminId,
+        dueAt: b.dueAt,
+        actor: req.admin,
+      });
+      res.json({ ok: true, workOrder });
+    } catch (e) { res.status(e.status || 400).json({ error: e.message }); }
+  });
+
+  app.post('/api/admin/merchants/work-orders/update', (req, res) => {
+    try {
+      const old = merchantOps.getWorkOrder(db, req.body && req.body.workOrderId);
+      if (!old) return res.status(404).json({ error: '工单不存在' });
+      const target = requireMerchantAccess(req, res, old.merchantId);
+      if (!target) return;
+      const b = req.body || {};
+      const workOrder = merchantOps.updateWorkOrder(db, {
+        workOrderId: old.id,
+        status: b.status,
+        ownerAdminId: b.ownerAdminId,
+        dueAt: b.dueAt,
+        note: b.note,
+        resolution: b.resolution,
+        actor: req.admin,
+      });
+      res.json({ ok: true, workOrder });
+    } catch (e) { res.status(e.status || 400).json({ error: e.message }); }
+  });
+
+  // ---------- 商家巡店 / 整改记录（Phase 2） ----------
+  app.get('/api/admin/merchants/inspections', (req, res) => {
+    try {
+      const merchantId = String(req.query.merchantId || '');
+      if (merchantId) {
+        const target = requireMerchantAccess(req, res, merchantId);
+        if (!target) return;
+      }
+      res.json(merchantOps.listInspections(db, {
+        scope: req.admin,
+        merchantId,
+        limit: Number(req.query.limit) || 20,
+      }));
+    } catch (e) { res.status(e.status || 400).json({ error: e.message }); }
+  });
+
+  app.post('/api/admin/merchants/inspections', (req, res) => {
+    try {
+      const b = req.body || {};
+      const target = requireMerchantAccess(req, res, b.merchantId);
+      if (!target) return;
+      const r = merchantOps.createInspection(db, {
+        merchantId: target.id,
+        result: b.result,
+        summary: b.summary,
+        note: b.note,
+        nextInspectAt: b.nextInspectAt,
+        rectificationDueAt: b.rectificationDueAt,
+        actor: req.admin,
+      });
+      res.json({ ok: true, ...r });
+    } catch (e) { res.status(e.status || 400).json({ error: e.message }); }
   });
 
   // 入驻证照私有文件：仅管理后台可查看（不挂静态路由，避免任何人凭 URL 直接访问，P0-3）
@@ -659,14 +931,33 @@ module.exports = function register(app, ctx) {
 
   app.post('/api/admin/merchants/status', (req, res) => {
     try {
-      const m = merchant.adminSetMerchantStatus(db, req.body || {});
-      res.json({ ok: true, merchant: { id: m.id, name: m.name, status: m.status } });
+      const target = requireMerchantAccess(req, res, req.body && req.body.merchantId);
+      if (!target) return;
+      const to = String((req.body && req.body.status) || '');
+      const reason = String((req.body && req.body.reason) || '').trim();
+      // 停用必须写明原因；启用不强制，但保留操作人与时间
+      if (to === 'disabled' && !reason) return res.status(400).json({ error: '停用商家必须填写原因' });
+      const m = merchant.adminSetMerchantStatus(db, {
+        merchantId: target.id,
+        status: to,
+        reason,
+        operator: req.admin.username,
+      });
+      res.json({
+        ok: true,
+        merchant: {
+          id: m.id, name: m.name, status: m.status,
+          statusReason: m.statusReason || '', statusUpdatedAt: m.statusUpdatedAt || null,
+        },
+      });
     } catch (e) { res.status(400).json({ error: e.message }); }
   });
 
   app.post('/api/admin/merchants/reset-token', (req, res) => {
     try {
-      const m = merchant.adminResetMerchantToken(db, req.body || {});
+      const target = requireMerchantAccess(req, res, req.body && req.body.merchantId);
+      if (!target) return;
+      const m = merchant.adminResetMerchantToken(db, { merchantId: target.id, operator: req.admin.username });
       res.json({ ok: true, merchantId: m.id, token: m.token }); // 新 token 仅本次返回
     } catch (e) { res.status(400).json({ error: e.message }); }
   });
@@ -674,8 +965,10 @@ module.exports = function register(app, ctx) {
   // 重置商家密码（V3.8）：旧 token 立即失效；不传 password 则自动生成并返回一次
   app.post('/api/admin/merchants/reset-password', (req, res) => {
     try {
+      const target = requireMerchantAccess(req, res, req.body && req.body.merchantId);
+      if (!target) return;
       const { merchant: m, initialPassword } = merchant.adminResetMerchantPassword(db, {
-        merchantId: req.body.merchantId, password: req.body.password, operator: req.admin.username,
+        merchantId: target.id, password: req.body.password, operator: req.admin.username,
       });
       res.json({ ok: true, merchantId: m.id, username: m.username, initialPassword });
     } catch (e) { res.status(400).json({ error: e.message }); }

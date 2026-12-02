@@ -321,8 +321,24 @@ async function loadMe() {
     const e = await apiGet('/api/merchant/earnings');
     balance = fen2yuan(e.balanceFen); frozen = fen2yuan(e.frozenFen);
   } catch (e) { /* ignore */ }
+  // 资质到期提醒（V4.7）：只提醒不阻断经营，商家可据此联系运营更新证照
+  let licenseTip = '';
+  try {
+    const p = await apiGet('/api/merchant/profile');
+    const st = p.licenseState;
+    if (st === 'expired' || st === 'expiring' || st === 'missing') {
+      const text = st === 'expired' ? `营业执照/资质已于 ${p.licenseExpireAt} 到期，请尽快更新`
+        : st === 'expiring' ? `资质将于 ${p.licenseExpireAt} 到期，请提前办理续期`
+          : '尚未登记资质到期日，请补充证照信息';
+      licenseTip = `<div class="card" style="border-left:4px solid ${st === 'expired' ? '#C5221F' : '#E8890C'}">
+        <div style="font-weight:700;margin-bottom:4px">${st === 'expired' ? '资质已过期' : st === 'expiring' ? '资质即将到期' : '资质待登记'}</div>
+        <div class="t-weak">${escHtml(text)}；如已更新，请联系平台运营在后台登记，避免影响后续核销与结算。</div>
+      </div>`;
+    }
+  } catch (e) { /* 资质提醒失败不影响「我的」页 */ }
   const initial = (MERCHANT.name || '商').slice(0, 1);
   el.innerHTML = `
+    ${licenseTip}
     <div class="card">
       <div class="me-head">
         <div class="me-avatar">${escHtml(initial)}</div>
