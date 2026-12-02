@@ -2,6 +2,7 @@
 // 要点：类目只能选平台已有类目（让利比例由平台定）；提交/修改后平台审核通过才上架；
 // 驳回会写明原因，修改后可重新提交审核。
 const api = require('../../utils/api');
+const { productYuanToFen } = require('../../utils/money');
 
 Page({
   data: {
@@ -107,15 +108,16 @@ Page({
     if (d.submitting) return;
     if (!d.categories.length) { wx.showToast({ title: '平台还没有可选类目，请联系平台客服', icon: 'none' }); return; }
     if (!d.name.trim()) { wx.showToast({ title: '请填写商品名称', icon: 'none' }); return; }
-    const priceYuan = Number(d.priceYuan);
-    const costYuan = Number(d.costYuan);
-    if (!(priceYuan > 0)) { wx.showToast({ title: '请填写正确的售价', icon: 'none' }); return; }
-    if (!(costYuan >= 0) || costYuan >= priceYuan) { wx.showToast({ title: '成本价需低于售价', icon: 'none' }); return; }
+    const priceFen = productYuanToFen(d.priceYuan);
+    const costFen = productYuanToFen(d.costYuan);
+    if (priceFen === null || priceFen <= 0) { wx.showToast({ title: '售价需大于0，最多两位小数', icon: 'none' }); return; }
+    if (costFen === null) { wx.showToast({ title: '请填写成本，最多两位小数', icon: 'none' }); return; }
+    if (costFen >= priceFen) { wx.showToast({ title: '成本价需低于售价', icon: 'none' }); return; }
     const body = {
       categoryId: d.categories[d.catIndex].id,
       name: d.name.trim(),
-      priceFen: Math.round(priceYuan * 100),
-      costFen: Math.round(costYuan * 100),
+      priceFen,
+      costFen,
       deliveryType: d.deliveryTypes[d.deliveryIndex].key,
       imageUrl: d.imageUrl,
       sellingPoint: d.sellingPoint.trim(),

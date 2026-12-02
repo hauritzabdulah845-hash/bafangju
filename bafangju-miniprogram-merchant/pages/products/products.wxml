@@ -11,7 +11,7 @@
   <view class="field-label">商品详情（选填，{{description.length}}/2000 字）</view>
   <textarea class="ipt area" maxlength="2000" auto-height placeholder="支持换行和分段，可介绍产地、规格、口感、食用方法、配送说明等" value="{{description}}" data-k="description" bindinput="onInput"></textarea>
   <view class="field-tip">纯文字排版，不支持 HTML；保存后需平台审核，通过后在用户端商品详情页展示。</view>
-  <view class="field-tip">价格按元填写：例如 99 元填 99，9 元 9 角填 9.90。成本填写每件的进货、包装及商家承担的物流等实际成本，必须低于售价；如共 45 元填 45。税费和平台运营成本由平台另行计算，请勿重复计入。</view>
+  <view class="field-tip">价格按元填写，最多两位小数：例如 99 元填 99，9 元 9 角填 9.90。成本填写每件的进货、包装及商家承担的物流等实际成本，必须低于售价；如共 45 元填 45。税费和平台运营成本由平台另行计算，请勿重复计入。</view>
   <view class="row gap">
     <input class="ipt half" type="digit" placeholder="售价（元）" value="{{priceYuan}}" data-k="priceYuan" bindinput="onInput" />
     <input class="ipt half" type="digit" placeholder="成本价（元，不对外展示）" value="{{costYuan}}" data-k="costYuan" bindinput="onInput" />

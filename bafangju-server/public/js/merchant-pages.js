@@ -146,8 +146,8 @@ function renderProducts() {
       <div class="t-weak" style="margin:-4px 0 10px">纯文字排版，不支持 HTML；保存后需平台审核，通过后在用户端商品详情页展示。</div>
       <div class="form-label">售价（元） / 成本（元）</div>
       <div style="display:flex;gap:10px">
-        <input id="pdPrice" class="inp" type="number" inputmode="decimal" placeholder="售价" value="${editing ? fen2yuan(editing.priceFen) : ''}">
-        <input id="pdCost" class="inp" type="number" inputmode="decimal" placeholder="成本" value="${editing ? fen2yuan(editing.costFen) : ''}">
+        <input id="pdPrice" class="inp" type="text" inputmode="decimal" placeholder="售价（最多两位小数）" value="${editing ? fen2yuan(editing.priceFen) : ''}">
+        <input id="pdCost" class="inp" type="text" inputmode="decimal" placeholder="成本（最多两位小数）" value="${editing ? fen2yuan(editing.costFen) : ''}">
       </div>
       <div class="form-label">类目</div>
       ${P.cats.length ? `<select id="pdCat" class="inp">${catOpts}</select>` : '<div class="t-weak" style="margin-bottom:12px">平台还没有可选类目，请联系平台客服</div>'}
@@ -196,21 +196,32 @@ function cancelEditProduct() {
   renderProducts();
 }
 
+// 商品价格以元输入，精确解析到分，拒绝空值和多于两位小数。
+function merchantProductYuanToFen(value) {
+  const text = String(value == null ? '' : value).trim();
+  const parts = /^(\d+)(?:\.(\d{1,2}))?$/.exec(text);
+  if (!parts) return null;
+  const whole = Number(parts[1]);
+  if (!Number.isSafeInteger(whole) || whole > Math.floor(Number.MAX_SAFE_INTEGER / 100)) return null;
+  const fen = whole * 100 + Number((parts[2] || '').padEnd(2, '0'));
+  return Number.isSafeInteger(fen) ? fen : null;
+}
 async function submitProduct() {
   const name = document.getElementById('pdName').value.trim();
-  const priceYuan = Number(document.getElementById('pdPrice').value);
-  const costYuan = Number(document.getElementById('pdCost').value);
+  const priceFen = merchantProductYuanToFen(document.getElementById('pdPrice').value);
+  const costFen = merchantProductYuanToFen(document.getElementById('pdCost').value);
   if (!P.cats.length) { toast('平台还没有可选类目，请联系平台客服', 'err'); return; }
   if (!name) { toast('请填写商品名称', 'err'); return; }
-  if (!(priceYuan > 0)) { toast('请填写正确的售价', 'err'); return; }
-  if (!(costYuan >= 0) || costYuan >= priceYuan) { toast('成本价需低于售价', 'err'); return; }
+  if (priceFen === null || priceFen <= 0) { toast('售价须大于 0 元，最多两位小数', 'err'); return; }
+  if (costFen === null) { toast('请填写成本，最多两位小数', 'err'); return; }
+  if (costFen >= priceFen) { toast('成本价需低于售价', 'err'); return; }
   const body = {
     categoryId: document.getElementById('pdCat').value,
     name,
     sellingPoint: document.getElementById('pdSellingPoint').value.trim(),
     description: document.getElementById('pdDescription').value.trim(),
-    priceFen: Math.round(priceYuan * 100),
-    costFen: Math.round(costYuan * 100),
+    priceFen,
+    costFen,
     deliveryType: document.getElementById('pdDelivery').value,
     imageUrl: P.imageUrl,
   };
