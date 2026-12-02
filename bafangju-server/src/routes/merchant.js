@@ -338,7 +338,8 @@ module.exports = function register(app, ctx) {
       .slice(0, 100)
       .map((o) => {
         const p = db.products.get(o.productId) || {};
-        return { ...o, productName: p.name || '', priceYuan: fenToYuan(o.priceFen), paidYuan: fenToYuan(o.paidFen) };
+        const { adminArchivedAt, adminArchivedBy, adminTestOrder, ...visible } = o;
+        return { ...visible, productName: p.name || '', priceYuan: fenToYuan(o.priceFen), paidYuan: fenToYuan(o.paidFen) };
       });
     res.json(list);
   });

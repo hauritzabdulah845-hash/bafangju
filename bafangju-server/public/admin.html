@@ -171,14 +171,27 @@
     <div class="tr-item" data-f="aftersale">退款 · 售后<b id="oc-aftersale"></b></div>
     <div class="tr-item" data-f="refund_anomaly">退款异常<b id="oc-refund_anomaly"></b></div>
     <div class="tr-tools">
+      <select id="orderArchiveFilter"><option value="active">日常订单</option><option value="archived">已归档</option><option value="all">全部（含归档）</option></select>
+      <select id="orderTestFilter"><option value="all">全部订单</option><option value="test">仅测试标记</option><option value="normal">未标记测试</option></select>
       <select id="orderFilter"><option value="">全部类型</option><option value="WX_PAY">微信支付</option><option value="FREE">免单订单（历史）</option></select>
       <input id="orderKeyword" placeholder="商品名 / 订单号" style="width:170px">
       <button class="sm" onclick="loadOrders()">查询</button>
     </div>
   </div>
+  <div class="card" style="padding:10px 14px;margin-bottom:10px">
+    仅总账号可整理：勾选后归档、恢复或标记测试。归档不删除记录、不影响用户订单和财务；仅已结束且无待处理售后或退款异常的订单可归档，后续出现问题会重新出现在日常订单中。测试标记仅供筛选，不改变统计或资金。
+    <div class="drawer-acts" style="margin-top:8px">
+      <button class="sm" onclick="selectVisibleOrders(true)">全选本页</button>
+      <button class="sm plain" onclick="selectVisibleOrders(false)">取消选择</button>
+      <button class="sm" onclick="organizeOrders('archive')">批量归档</button>
+      <button class="sm plain" onclick="organizeOrders('restore')">恢复归档</button>
+      <button class="sm plain" onclick="organizeOrders('mark_test')">标记测试</button>
+      <button class="sm plain" onclick="organizeOrders('unmark_test')">取消测试标记</button>
+    </div>
+  </div>
   <div id="refundAlertBar" class="card" style="display:none;border-left:4px solid var(--danger);padding:10px 14px;margin-bottom:10px;font-size:13px"></div>
   <div class="card">
-    <table id="orders"><thead><tr><th>商品</th><th>类型</th><th>状态</th><th>标价</th><th>实付</th><th>第几单</th><th>发货/核销</th><th style="width:200px">操作</th></tr></thead><tbody></tbody></table>
+    <table id="orders"><thead><tr><th>选择</th><th>商品</th><th>类型</th><th>状态</th><th>标价</th><th>实付</th><th>第几单</th><th>发货/核销</th><th style="width:200px">操作</th></tr></thead><tbody></tbody></table>
   </div>
 </div>
 
@@ -210,16 +223,31 @@
   </div>
   <div class="card">
     <h3>商品管理 <span class="h3-extra">价格单位为分；改价遵循「成交快照不追溯」；下架仅禁新下单</span></h3>
+    <details class="hint-live" style="margin-bottom:12px">
+      <summary>新手填写指引（价格、成本、图片和商品介绍）</summary>
+      <p><b>标价：</b>顾客购买时的商品价格，按“分”填写，只能填正整数。例如 99 元填 9900，9.9 元填 990，勿直接填 99。</p>
+      <p><b>成本：</b>每件商品的实际成本，按“分”填写且必须低于标价。例如进货 40 元、包装 2 元、由商家承担的物流 3 元，共 45 元，填 4500。税费和每单运营成本在后面的独立字段填写，请勿重复计入。</p>
+      <p><b>商品图片：</b>上传清晰、真实的商品主图，建议展示商品全貌和规格；支持 PNG、JPEG、WEBP，最大 4MB，上传需通过安全检测。目前只支持一张主图，暂不支持多张详情图。</p>
+      <p><b>商品介绍：</b>卖点用一句话概括（最多 60 字）；详情用纯文字分段写清产地、规格、材质或成分、使用方法及配送说明（最多 2000 字），不要夸大宣传。详情暂不支持插入图片。</p>
+      <p><b>其他：</b>税费+通道费率用小数，如 0.06 表示 6%；运营成本单位为分/单。新增时留空使用平台当前默认值。选择符合实际的配送方式。上架后请点“算账”检查平台留存；改价不影响已成交订单快照。</p>
+    </details>
     <div class="frow">
       <div class="field"><div class="f-label">所属类目</div><select id="prodCat"></select></div>
       <div class="field"><div class="f-label">商品名称</div><input id="prodName" placeholder="如 五常大米 5kg" style="width:160px"></div>
-      <div class="field"><div class="f-label">标价（分）</div><input id="prodPrice" type="number" placeholder="如 9900" style="width:110px"></div>
-      <div class="field"><div class="f-label">成本（分）</div><input id="prodCost" type="number" placeholder="含供货与物流" style="width:110px"></div>
-      <div class="field"><div class="f-label">税费+通道费率</div><input id="prodTaxRate" type="number" step="0.01" min="0" max="0.5" placeholder="默认 0.06" style="width:130px"></div>
+      <div class="field"><div class="f-label">标价（分）</div><input id="prodPrice" type="number" placeholder="99元填9900" style="width:110px"></div>
+      <div class="field"><div class="f-label">成本（分）</div><input id="prodCost" type="number" placeholder="45元填4500" style="width:110px"></div>
+      <div class="field"><div class="f-label">税费+通道费率</div><input id="prodTaxRate" type="number" step="0.01" min="0" max="0.5" placeholder="留空用平台默认" style="width:130px"></div>
       <div class="field"><div class="f-label">运营成本（分/单）</div><input id="prodOpCost" type="number" placeholder="如 50" style="width:120px"></div>
       <div class="field"><div class="f-label">配送方式</div><select id="prodDelivery"><option value="express">快递到家（需收货地址）</option><option value="store">到店自提/核销</option></select></div>
       <div class="field"><div class="f-label">归属商家</div><select id="prodMerchant"><option value="">平台自营</option></select></div>
-      <div class="field"><div class="f-label">图片路径（选填）</div><input id="prodImg" placeholder="/img/products/p_xx.png" style="width:240px"></div>
+      <div class="field"><div class="f-label">商品图片（选填）</div>
+        <button class="sm plain" onclick="pickProductImage('prodImg','prodImgPreview')">上传图片</button>
+        <input type="file" id="prodImgFile" accept="image/png,image/jpeg,image/webp" style="display:none" onchange="uploadProductImage(this,'prodImg','prodImgPreview')">
+        <input id="prodImg" placeholder="或填站内路径 /img/products/p_xx.png" style="width:240px">
+        <img id="prodImgPreview" class="thumb" alt="" style="display:none;margin-left:6px">
+      </div>
+      <div class="field"><div class="f-label">商品卖点（选填）</div><input id="prodSellingPoint" maxlength="60" placeholder="一句话吸引用户，60 字内" style="width:220px"></div>
+      <div class="field" style="flex:2"><div class="f-label">商品详情（选填）</div><textarea id="prodDesc" rows="2" maxlength="2000" placeholder="产地、规格、食用方法、配送说明等" style="width:100%;min-width:260px;padding:8px;border:1px solid var(--line);border-radius:8px"></textarea></div>
       <button class="sm" onclick="createProduct()">上架</button>
       <span id="prodResult" class="muted"></span>
     </div>

@@ -46,6 +46,7 @@ async function api(path, { method = 'GET', token, body } = {}) {
 
 /** 全部管理后台接口清单（与 src/server.js 注册保持一致） */
 const ADMIN_ROUTES = [
+  ['POST', '/api/admin/orders/organize'],
   ['GET', '/api/admin/rules'],
   ['GET', '/api/admin/level-config'],
   ['POST', '/api/admin/level-config'],

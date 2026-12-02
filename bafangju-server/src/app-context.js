@@ -27,6 +27,7 @@ const dividend = require('./domain/dividend');
 const levelDomain = require('./domain/level');
 const nearby = require('./domain/nearby');
 const orderIndex = require('./domain/orderIndex');
+const orderArchive = require('./domain/orderArchive');
 const merchant = require('./domain/merchant');
 const userAccount = require('./domain/userAccount');
 const upload = require('./domain/upload');
@@ -71,7 +72,8 @@ function buildContext({ db, UPLOAD_DIR, PRIVATE_UPLOAD_DIR }) {
 
   /** 订单对外视图：金额一律分→元统一出口，避免各路由自行换算导致口径不一致 */
   function pub(o) {
-    return { ...o, priceYuan: fenToYuan(o.priceFen), paidYuan: fenToYuan(o.paidFen) };
+    const { adminArchivedAt, adminArchivedBy, adminTestOrder, ...visible } = o;
+    return { ...visible, priceYuan: fenToYuan(o.priceFen), paidYuan: fenToYuan(o.paidFen) };
   }
 
   /**
@@ -226,7 +228,7 @@ function buildContext({ db, UPLOAD_DIR, PRIVATE_UPLOAD_DIR }) {
   return {
     db, UPLOAD_DIR, PRIVATE_UPLOAD_DIR,
     audit, svc, auth, pay, adminAuth, adminUsers, loginLimiter, bizdate, promotion, wxmp, risk, fulfillment, coupon, ad,
-    ladder, quarter, dividend, levelDomain, nearby, orderIndex, merchant, userAccount,
+    ladder, quarter, dividend, levelDomain, nearby, orderIndex, orderArchive, merchant, userAccount,
     upload, catalog, commission, transfer, withdraw, ops, content, contentSecurity, adReward, adCenter, refund,
     fenToYuan,
     attachUser, requireUser, pub, ensureWxRefund, applyRefundResult, syncRefundOrder, sweepProcessingRefunds,

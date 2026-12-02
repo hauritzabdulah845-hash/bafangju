@@ -118,13 +118,13 @@
       </view>
     </view>
 
-    <!-- 商家服务（自营模式下整体隐藏；补齐电商平台类目后打开 mode 开关即可恢复） -->
+    <!-- 自营工作台与平台入驻入口分别受开关控制 -->
     <view class="card" wx:if="{{showMerchantServices}}">
       <view class="menu" bindtap="goMerchant">
         <text class="menu-name">{{isMerchant ? '商家工作台（已登录）' : '商家工作台'}}</text>
         <text class="menu-arrow">›</text>
       </view>
-      <view class="menu" bindtap="goPage" data-url="/subpkg-merchant/pages/entry/entry">
+      <view class="menu" wx:if="{{showMerchantEntry}}" bindtap="goPage" data-url="/subpkg-merchant/pages/entry/entry">
         <text class="menu-name">商家入驻申请</text>
         <text class="menu-arrow">›</text>
       </view>

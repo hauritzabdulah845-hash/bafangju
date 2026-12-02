@@ -53,7 +53,10 @@ Page({
     ct: {},
     menu: {},
     isMerchant: false, // 商家工作台登录态（分包 subpkg-merchant，独立账号体系）
-    showMerchantServices: mode.MERCHANT_ENTRIES_ENABLED, // 自营模式下隐藏商家服务入口
+    // 自营工作台（商品上传/维护）是正常经营能力：自营模式下仍保留入口；
+    // 只有「入驻申请 / 附近商家 / 店铺街」等平台化入口才受 MERCHANT_ENTRIES_ENABLED 控制。
+    showMerchantServices: mode.MERCHANT_WORKBENCH_ENABLED,
+    showMerchantEntry: mode.MERCHANT_ENTRIES_ENABLED,
     filing: { icp: null, police: null }, // 备案信息（公安联网备案 / ICP），未配置则隐藏
   },
   onShow() {
@@ -133,12 +136,13 @@ Page({
   },
   goPage(e) {
     const url = e.currentTarget.dataset.url || '';
-    if (!mode.MERCHANT_ENTRIES_ENABLED && url.indexOf('/subpkg-merchant/') === 0) return;
+    if (!mode.MERCHANT_ENTRIES_ENABLED && url.indexOf('entry/entry') >= 0) return;
+    if (!mode.MERCHANT_WORKBENCH_ENABLED && url.indexOf('/subpkg-merchant/') === 0) return;
     wx.navigateTo({ url });
   },
   // 商家工作台：已登录商家直达工作台，未登录去商家登录页（分包）
   goMerchant() {
-    if (!mode.MERCHANT_ENTRIES_ENABLED) return;
+    if (!mode.MERCHANT_WORKBENCH_ENABLED) return;
     const url = this.data.isMerchant
       ? '/subpkg-merchant/pages/index/index'
       : '/subpkg-merchant/pages/login/login';

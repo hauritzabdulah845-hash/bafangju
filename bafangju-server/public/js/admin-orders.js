@@ -10,8 +10,10 @@ document.querySelectorAll('#pane-orders .tr-item').forEach((el) => el.onclick = 
 });
 async function loadOrders() {
   const payType = document.getElementById('orderFilter').value;
+  const params = new URLSearchParams({ archive: document.getElementById('orderArchiveFilter').value, test: document.getElementById('orderTestFilter').value, keyword: document.getElementById('orderKeyword').value.trim() });
+  if (payType) params.set('payType', payType);
   const [list, anomalies] = await Promise.all([
-    authed('/api/admin/orders' + (payType ? '?payType=' + payType : '')).then((r) => r.json()),
+    authed('/api/admin/orders?' + params).then((r) => { if (!r.ok) throw new Error('订单加载失败'); return r.json(); }),
     authed('/api/admin/refund-anomalies').then((r) => r.json()).catch(() => null),
   ]);
   paneData.orders = list;
@@ -51,7 +53,7 @@ function renderOrders(list) {
   const kw = document.getElementById('globalSearch').value.trim();
   const view = list.filter((o) => matchOrderTab(o, orderTab) && (!kw || (o.name || '').includes(kw) || (o.productId || '').includes(kw) || String(o.id || '').includes(kw)));
   const tb = document.querySelector('#orders tbody');
-  if (!view.length) { tb.innerHTML = '<tr><td colspan="8"><div class="empty"><div class="e-icon">📦</div>暂无订单</div></td></tr>'; return; }
+  if (!view.length) { tb.innerHTML = '<tr><td colspan="9"><div class="empty"><div class="e-icon">📦</div>暂无订单</div></td></tr>'; return; }
   tb.innerHTML = view.map((o) => {
     const [pt, pc] = PAY[o.payType] || [o.payType, ''];
     // S4：微信退款处理中不显示"已退款"，展示"退款中"，与资金未变动保持一致；失败单展示明确失败态
@@ -78,7 +80,8 @@ function renderOrders(list) {
     const anomalyLine = anomaly
       ? `<div class="muted" style="color:var(--danger)">异常：${escHtml(anomaly.reason || '')} · 已重试 ${anomaly.attempts || 0} 次</div>` : '';
     return `<tr>
-      <td><div class="prod-cell">${thumbHtml(o.imageUrl, o.name)}<div><div class="p-name">${escHtml(o.name || o.productId)}</div><div class="muted">ID ${escHtml(o.id || '')} · ${escHtml(o.userId || '')}</div></div></div></td>
+      <td>${MY.role === 'super' ? `<input type="checkbox" class="order-select" value="${escHtml(o.id)}" aria-label="选择订单 ${escHtml(o.id)}">` : '-'}</td>
+      <td><div class="prod-cell">${thumbHtml(o.imageUrl, o.name)}<div><div class="p-name">${escHtml(o.name || o.productId)}</div><div class="muted">ID ${escHtml(o.id || '')} · ${escHtml(o.userId || '')}${o.adminTestOrder ? ' · 测试标记' : ''}${o.adminEffectivelyArchived ? ' · 已归档' : (o.adminArchivedAt ? ' · 归档后有待处理事项' : '')}</div></div></div></td>
       <td><span class="tag ${pc}">${pt}</span></td>
       <td>${statusCell}</td>
       <td>${o.priceYuan}</td><td class="money">${o.paidYuan}</td><td>${o.step || '-'}</td>
@@ -147,3 +150,24 @@ async function retryRefund(orderId) {
   loadOrders();
 }
 
+
+// 仅组织后台视图，不删除或变更业务状态；服务端再次验证权限和订单状态。
+function selectVisibleOrders(selected) {
+  document.querySelectorAll('#orders .order-select').forEach((el) => { el.checked = selected; });
+}
+async function organizeOrders(action) {
+  if (MY.role !== 'super') return toast('仅总账号可整理订单', 'err');
+  const ids = Array.from(document.querySelectorAll('#orders .order-select:checked'), (el) => el.value);
+  if (!ids.length) return toast('请先勾选订单', 'err');
+  const labels = { archive: '归档', restore: '恢复归档', mark_test: '标记测试', unmark_test: '取消测试标记' };
+  const reason = prompt('请输入' + labels[action] + '原因（必填，最多 200 字）：');
+  if (reason === null) return;
+  if (!reason.trim() || reason.trim().length > 200) return toast('原因必填且不超过 200 字', 'err');
+  if (!confirm(`确认对所选 ${ids.length} 笔订单执行“${labels[action]}”？此操作不会删除订单或改变资金。`)) return;
+  try {
+    const result = await post('/api/admin/orders/organize', { orderIds: ids, action, reason: reason.trim() });
+    if (result.error) return toast('操作失败：' + result.error, 'err');
+    toast('已处理 ' + result.count + ' 笔订单');
+    await loadOrders();
+  } catch (e) { toast('操作失败：' + (e.message || '网络异常'), 'err'); }
+}

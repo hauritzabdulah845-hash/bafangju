@@ -70,6 +70,7 @@ function permsRequired(method, rawPath) {
   }
 
   if (p.startsWith('/users')) return 'super';
+  if (p === '/orders/organize') return 'super';
   if (p.startsWith('/orders')) return 'orders';
   if (p.startsWith('/refund-anomalies')) return 'orders'; // 退款异常队列与订单同权限
   if (p.startsWith('/catalog')) return 'catalog';

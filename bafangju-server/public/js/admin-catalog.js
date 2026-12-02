@@ -1,7 +1,8 @@
-// admin-catalog.js —— 商品管理（类目 r 值 / 上下架 / 算账）
+// admin-catalog.js —— 商品管理（类目 r 值 / 商品上架 / 完整编辑 / 图片上传 / 商品审核 / 算账）
 // ==================== 商品管理 ====================
 let prodTab = 'on_sale';
 let PRODUCT_CACHE = [];
+let CATALOG_META = { cats: [], merchants: [] };
 let PD_CURRENT_ID = '';
 document.querySelectorAll('#pane-catalog .tr-item').forEach((el) => el.onclick = () => {
   document.querySelectorAll('#pane-catalog .tr-item').forEach((x) => x.classList.remove('on'));
@@ -13,13 +14,12 @@ async function loadCatalog() {
   const [cats, prods, merchants, pending] = await Promise.all([
     authed('/api/admin/catalog/categories').then((r) => r.json()),
     authed('/api/admin/catalog/products').then((r) => r.json()),
-    authed('/api/admin/merchants').then((r) => r.json()).catch(() => []),
-    authed('/api/admin/catalog/products/pending').then((r) => r.json()).catch(() => []),
+    authed('/api/admin/merchants').then((r) => r.ok ? r.json() : []).catch(() => []),
+    authed('/api/admin/catalog/products/pending').then((r) => r.ok ? r.json() : []).catch(() => []),
   ]);
   renderPendingProducts(pending || []);
+  CATALOG_META = { cats: cats || [], merchants: merchants || [] };
   paneData.catalog = prods;
-  const kw = document.getElementById('prodKeyword').value.trim();
-  const view = prods.filter((p) => p.status === prodTab && (!kw || (p.name || '').includes(kw) || String(p.id || '').includes(kw)));
   document.getElementById('pc-on').textContent = prods.filter((p) => p.status === 'on_sale').length ? ' ' + prods.filter((p) => p.status === 'on_sale').length : '';
   document.getElementById('pc-off').textContent = prods.filter((p) => p.status === 'off_sale').length ? ' ' + prods.filter((p) => p.status === 'off_sale').length : '';
   renderProducts(prods);
@@ -36,7 +36,9 @@ async function loadCatalog() {
     msel.innerHTML = '<option value="">平台自营</option>' + merchants.map((m) => `<option value="${m.id}">${escHtml(m.name)}</option>`).join('');
   }
   const sel = document.getElementById('prodCat');
-  if (!sel.options.length) sel.innerHTML = cats.map((c) => `<option value="${c.id}">${escHtml(c.name)}（n=${c.n}）</option>`).join('');
+  const selectedCat = sel.value;
+  sel.innerHTML = cats.map((c) => `<option value="${escHtml(c.id)}">${escHtml(c.name)}（n=${c.n}）</option>`).join('');
+  if (cats.some((c) => String(c.id) === selectedCat)) sel.value = selectedCat;
 }
 function renderProducts(list) {
   const kw = document.getElementById('prodKeyword').value.trim();
@@ -53,11 +55,12 @@ function renderProducts(list) {
       <td><span class="tag ${p.status === 'on_sale' ? 'green' : 'accent'}">${p.status === 'on_sale' ? '在售' : '已下架'}</span></td>
       <td><button class="sm ghost" data-act="previewEcon" data-id="${escHtml(p.id)}">算账</button>
           <button class="sm plain" data-act="showProductDetail" data-id="${escHtml(p.id)}">详情</button>
+          <button class="sm" data-act="editProduct" data-id="${escHtml(p.id)}">编辑</button>
           <button class="sm" data-act="toggleProduct" data-id="${escHtml(p.id)}" data-p1="${escHtml(p.status)}">${p.status === 'on_sale' ? '下架' : '上架'}</button></td></tr>`).join('');
   // 抽屉开着时同步刷新
   if (PD_CURRENT_ID && document.getElementById('productDrawer').classList.contains('on')) refreshProductDetail();
 }
-/** 商品详情抽屉：承接从列表里移出的 成本/税率/运营成本/让利率 r/原价单数 n/改价/归属商家 */
+/** 商品详情抽屉：承接从列表里移出的 成本/税率/运营成本/让利率 r/原价单数 n/改价/归属等低频操作 */
 function showProductDetail(id) {
   const p = PRODUCT_CACHE.find((x) => String(x.id) === String(id));
   if (!p) return toast('商品信息已过期，请刷新列表', 'err');
@@ -82,6 +85,7 @@ function showProductDetail(id) {
     `<div class="hint-live" style="margin:10px 0 0"><b>上架前算账</b> — 点下方按钮预览一整轮的收益/留存，留存为负必须调价。</div>
      <div class="drawer-acts">
       <button class="sm" data-act="previewEcon" data-id="${escHtml(p.id)}">算账</button>
+      <button class="sm" data-act="editProduct" data-id="${escHtml(p.id)}">编辑商品</button>
       <button class="sm ghost" data-act="editPrice" data-id="${escHtml(p.id)}" data-p1="${escHtml(p.priceFen)}" data-p2="${escHtml(p.costFen)}">改价/成本</button>
       <button class="sm ghost" data-act="assignMerchant" data-id="${escHtml(p.id)}">改归属商家</button>
       <button class="sm plain" data-act="toggleProduct" data-id="${escHtml(p.id)}" data-p1="${escHtml(p.status)}">${p.status === 'on_sale' ? '下架' : '上架'}</button>
@@ -132,6 +136,42 @@ async function updateCategoryR(id) {
   document.getElementById('prodCat').innerHTML = '';
   loadCatalog();
 }
+
+// ==================== 商品图片上传（后台直传公开素材目录） ====================
+function pickProductImage(inputId, previewId) {
+  const el = document.getElementById(inputId + 'File');
+  if (el) { el.dataset.input = inputId; el.dataset.preview = previewId; el.click(); }
+}
+async function uploadProductImage(input, inputId, previewId) {
+  const file = input.files && input.files[0];
+  if (!file) return;
+  if (file.size > 4 * 1024 * 1024) { toast('图片不能超过 4MB', 'err'); input.value = ''; return; }
+  const dataBase64 = await new Promise((res, rej) => {
+    const fr = new FileReader();
+    fr.onload = () => res(fr.result);
+    fr.onerror = () => rej(new Error('读取失败'));
+    fr.readAsDataURL(file);
+  }).catch(() => null);
+  input.value = '';
+  if (!dataBase64) { toast('图片读取失败', 'err'); return; }
+  toast('图片上传中…');
+  let up;
+  try { up = await post('/api/admin/upload', { dataBase64 }); }
+  catch (e) { toast('上传失败：' + (e.message || '网络异常'), 'err'); return; }
+  if (!up || up.error || !up.url) { toast('上传失败：' + ((up && up.error) || '未知错误'), 'err'); return; }
+  const target = document.getElementById(inputId);
+  if (target) target.value = up.url;
+  const pv = document.getElementById(previewId);
+  if (pv) { pv.src = up.url; pv.style.display = ''; }
+  toast('图片已上传');
+}
+function resetProductForm() {
+  ['prodName', 'prodPrice', 'prodCost', 'prodTaxRate', 'prodOpCost', 'prodImg', 'prodSellingPoint', 'prodDesc'].forEach((id) => {
+    const el = document.getElementById(id); if (el) el.value = '';
+  });
+  const pv = document.getElementById('prodImgPreview');
+  if (pv) { pv.style.display = 'none'; pv.removeAttribute('src'); }
+}
 async function createProduct() {
   const taxRaw = document.getElementById('prodTaxRate').value;
   const opRaw = document.getElementById('prodOpCost').value;
@@ -143,16 +183,99 @@ async function createProduct() {
     deliveryType: document.getElementById('prodDelivery').value,
     merchantId: document.getElementById('prodMerchant').value || undefined,
     imageUrl: document.getElementById('prodImg').value.trim(),
+    sellingPoint: document.getElementById('prodSellingPoint').value.trim(),
+    description: document.getElementById('prodDesc').value.trim(),
     taxFeeRate: taxRaw === '' ? undefined : Number(taxRaw),
     opCostFen: opRaw === '' ? undefined : parseInt(opRaw, 10),
   };
   const res = await post('/api/admin/catalog/products', body);
   if (res.error) { toast('失败：' + res.error, 'err'); return; }
   toast('上架成功');
-  document.getElementById('prodName').value = ''; document.getElementById('prodPrice').value = ''; document.getElementById('prodCost').value = '';
-  document.getElementById('prodTaxRate').value = ''; document.getElementById('prodOpCost').value = '';
+  resetProductForm();
   previewEcon(res.product.id); // 上架即算账，留存为负立刻可见
   loadCatalog();
+}
+
+// ==================== 完整编辑商品（名称 / 类目 / 价格 / 成本 / 图文 / 配送） ====================
+let EDIT_PRODUCT_ID = '';
+function editProduct(id) {
+  const p = PRODUCT_CACHE.find((x) => String(x.id) === String(id));
+  if (!p) return toast('商品信息已过期，请刷新列表', 'err');
+  EDIT_PRODUCT_ID = String(id);
+  const cats = CATALOG_META.cats || [];
+  const catOpts = cats.map((c) => `<option value="${escHtml(c.id)}" ${String(c.id) === String(p.categoryId) ? 'selected' : ''}>${escHtml(c.name)}（n=${c.n ?? '-'}）</option>`).join('');
+  const merchants = CATALOG_META.merchants || [];
+  const missingMerchant = p.merchantId && !merchants.some((m) => String(m.id) === String(p.merchantId));
+  const merchantOpts = '<option value="">平台自营</option>' + (missingMerchant ? `<option value="${escHtml(p.merchantId)}">${escHtml(p.merchantId)}（当前归属）</option>` : '') + merchants
+    .map((m) => `<option value="${escHtml(m.id)}">${escHtml(m.name)}</option>`).join('');
+  const body = `
+    <details class="hint-live" style="margin-bottom:12px">
+      <summary>新手填写指引（价格、成本、图片和商品介绍）</summary>
+      <p><b>标价：</b>按分填写正整数，99 元填 9900，9.9 元填 990。</p>
+      <p><b>成本：</b>每件的进货、包装及商家承担的物流等实际成本，按分填写且低于标价；例如 45 元填 4500。税费和每单运营成本在独立字段填写，不要重复计入。</p>
+      <p><b>商品图片：</b>上传清晰真实的主图，支持 PNG、JPEG、WEBP，最大 4MB，需通过安全检测。目前仅支持一张主图，不支持多张详情图。</p>
+      <p><b>商品介绍：</b>卖点不超过 60 字；详情用纯文字分段介绍产地、规格、成分或材质、使用方法和配送说明，不超过 2000 字，暂不支持插图。</p>
+      <p><b>其他：</b>税费+通道费率 0.06 表示 6%，运营成本以分/单填写；编辑时留空表示保留原值。保存后可点击“算账”检查平台留存。</p>
+    </details>
+    <div class="frow">
+      <div class="field"><div class="f-label">商品名称</div><input id="epName" value="${escHtml(p.name)}" style="width:200px"></div>
+      <div class="field"><div class="f-label">所属类目</div><select id="epCat">${catOpts}</select></div>
+      <div class="field"><div class="f-label">标价（分）</div><input id="epPrice" type="number" value="${escHtml(p.priceFen)}" style="width:110px"></div>
+      <div class="field"><div class="f-label">成本（分）</div><input id="epCost" type="number" value="${escHtml(p.costFen)}" style="width:110px"></div>
+    </div>
+    <div class="frow">
+      <div class="field"><div class="f-label">税费+通道费率</div><input id="epTaxRate" type="number" step="0.01" min="0" max="0.5" value="${p.taxFeeRate ?? ''}" style="width:120px"></div>
+      <div class="field"><div class="f-label">运营成本（分/单）</div><input id="epOpCost" type="number" value="${p.opCostFen ?? ''}" style="width:120px"></div>
+      <div class="field"><div class="f-label">配送方式</div><select id="epDelivery"><option value="express" ${p.deliveryType === 'store' ? '' : 'selected'}>快递到家</option><option value="store" ${p.deliveryType === 'store' ? 'selected' : ''}>到店自提/核销</option></select></div>
+      <div class="field"><div class="f-label">归属商家</div><select id="epMerchant">${merchantOpts}</select></div>
+    </div>
+    <div class="frow">
+      <div class="field"><div class="f-label">商品卖点</div><input id="epSellingPoint" maxlength="60" value="${escHtml(p.sellingPoint || '')}" style="width:260px"></div>
+    </div>
+    <div class="frow"><div class="field" style="flex:1"><div class="f-label">商品详情</div><textarea id="epDesc" maxlength="2000" rows="5" style="width:100%;padding:8px;border:1px solid var(--line);border-radius:8px">${escHtml(p.description || '')}</textarea></div></div>
+    <div class="frow">
+      <div class="field"><div class="f-label">商品图片</div>
+        <button class="sm plain" onclick="pickProductImage('epImg','epImgPreview')">上传图片</button>
+        <input type="file" id="epImgFile" accept="image/png,image/jpeg,image/webp" style="display:none" onchange="uploadProductImage(this,'epImg','epImgPreview')">
+        <input id="epImg" value="${escHtml(p.imageUrl || '')}" placeholder="/uploads/xxx.png" style="width:240px">
+        <img id="epImgPreview" class="thumb" src="${escHtml(p.imageUrl || '')}" alt="" style="${p.imageUrl ? '' : 'display:none;'}margin-left:6px">
+      </div>
+    </div>
+    <div class="drawer-acts">
+      <button class="sm" onclick="saveProductEdit()">保存修改</button>
+      <button class="sm plain" onclick="closeEditProduct()">取消</button>
+    </div>
+    <div class="muted" style="margin-top:8px">改价/改类目只影响后续订单，已成交订单按下单快照结算；改类目会同步改变该商品的阶梯参数 r/n。</div>`;
+  document.getElementById('pdTitle').textContent = '编辑商品 · ' + (p.name || '');
+  document.getElementById('pdBody').innerHTML = body;
+  document.getElementById('productDrawer').classList.add('on');
+  const msel = document.getElementById('epMerchant');
+  if (msel) msel.value = p.merchantId || '';
+}
+function closeEditProduct() { EDIT_PRODUCT_ID = ''; closeDrawer('productDrawer'); PD_CURRENT_ID = ''; }
+async function saveProductEdit() {
+  if (!EDIT_PRODUCT_ID) return;
+  const taxRaw = document.getElementById('epTaxRate').value;
+  const opRaw = document.getElementById('epOpCost').value;
+  const body = {
+    id: EDIT_PRODUCT_ID,
+    name: document.getElementById('epName').value.trim(),
+    categoryId: document.getElementById('epCat').value,
+    priceFen: parseInt(document.getElementById('epPrice').value, 10),
+    costFen: parseInt(document.getElementById('epCost').value, 10),
+    taxFeeRate: taxRaw === '' ? undefined : Number(taxRaw),
+    opCostFen: opRaw === '' ? undefined : parseInt(opRaw, 10),
+    deliveryType: document.getElementById('epDelivery').value,
+    merchantId: document.getElementById('epMerchant').value,
+    sellingPoint: document.getElementById('epSellingPoint').value,
+    description: document.getElementById('epDesc').value,
+    imageUrl: document.getElementById('epImg').value.trim(),
+  };
+  const res = await post('/api/admin/catalog/products/update', body);
+  if (res.error) { toast('保存失败：' + res.error, 'err'); return; }
+  toast('商品已更新');
+  closeEditProduct();
+  await loadCatalog();
 }
 async function previewEcon(productId) {
   const el = document.getElementById('econPreview');
