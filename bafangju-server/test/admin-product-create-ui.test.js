@@ -22,7 +22,7 @@ test('新增商品入口和独立抽屉保留填写指引、上传及提交控�
 test('新增抽屉保留草稿、阻止重复提交，失败可重试，成功清空并关闭', async () => {
   const nodes = {};
   const el = (id) => nodes[id] || (nodes[id] = { value: '', disabled: false, style: {}, removeAttribute() {}, classList: { on: false, add() { this.on = true; }, remove() { this.on = false; } } });
-  for (const [id, value] of Object.entries({ prodCat: '1', prodName: '测试商品', prodPrice: '9900', prodCost: '4500', prodDelivery: 'express', prodMerchant: '', prodImg: '', prodSellingPoint: '', prodDesc: '', prodTaxRate: '', prodOpCost: '' })) el(id).value = value;
+  for (const [id, value] of Object.entries({ prodCat: '1', prodName: '测试商品', prodPrice: '99.00', prodCost: '45.00', prodDelivery: 'express', prodMerchant: '', prodImg: '', prodSellingPoint: '', prodDesc: '', prodTaxRate: '', prodOpCost: '' })) el(id).value = value;
   let resolvePost, calls = 0, refreshes = 0, previews = 0;
   const ctx = { document: { querySelectorAll: () => [], getElementById: el }, paneData: {}, toast() {}, closeDrawer(id, event) { if (!event || event.target === el(id)) el(id).classList.remove('on'); }, post() { calls++; return new Promise((resolve) => { resolvePost = resolve; }); } };
   vm.createContext(ctx);
@@ -52,7 +52,7 @@ test('新增抽屉保留草稿、阻止重复提交，失败可重试，成功�
 test('详情图上传、排序、移除及预览使用当前表单内容', async () => {
   const nodes = {};
   const el = (id) => nodes[id] || (nodes[id] = { value: '', innerHTML: '', classList: { on: false, add() { this.on = true; } } });
-  for (const [id, value] of Object.entries({ prodName: '<新商品>', prodPrice: '9900', prodImg: '/uploads/main.png', prodSellingPoint: '当季', prodDesc: '两行\n介绍' })) el(id).value = value;
+  for (const [id, value] of Object.entries({ prodName: '<新商品>', prodPrice: '99.00', prodImg: '/uploads/main.png', prodSellingPoint: '当季', prodDesc: '两行\n介绍' })) el(id).value = value;
   let counter = 0;
   class FileReader { readAsDataURL() { this.result = 'data:image/png;base64,YWJj'; this.onload(); } }
   const context = { document: { querySelectorAll: () => [], getElementById: el }, paneData: {}, FileReader, toast() {}, escHtml: (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c])), yuan: (n) => '¥' + (n / 100).toFixed(2), post: async () => ({ url: `/uploads/${++counter}.png` }) };
@@ -71,4 +71,54 @@ test('详情图上传、排序、移除及预览使用当前表单内容', async
   assert.doesNotMatch(el('productPreviewBody').innerHTML, /\/uploads\/2.png/);
   assert.match(el('productPreviewBody').innerHTML, /\/uploads\/1.png/);
   assert.equal(el('productPreviewDrawer').classList.on, true);
+});
+
+test('元输入精确转换成分：空值、负数、多位小数、溢出均被拒绝', () => {
+  const context = { document: { querySelectorAll: () => [] }, paneData: {} };
+  vm.createContext(context);
+  vm.runInContext(fs.readFileSync(path.join(root, 'js/admin-catalog.js'), 'utf8'), context);
+  for (const [value, expected] of [['99', 9900], ['9.90', 990], ['0.01', 1], ['0.29', 29], ['1.01', 101], ['0', 0], ['001.2', 120]]) {
+    assert.equal(context.parseProductYuan(value, '金额'), expected);
+  }
+  for (const value of ['', '-1', '1.999', '1e3', '.5', 'abc', '90071992547410.00']) {
+    assert.throws(() => context.parseProductYuan(value, '金额'));
+  }
+  assert.equal(context.parseProductYuan('', '运营成本', true), undefined);
+  assert.equal(context.productFenToYuan(9900), '99.00');
+  assert.equal(context.productFenToYuan(1), '0.01');
+  assert.equal(context.productFenToYuan(0), '0.00');
+  assert.throws(() => context.productPriceFields('0', '0', ''), /标价/);
+  assert.throws(() => context.productPriceFields('10', '10', ''), /成本/);
+});
+
+test('新增、编辑和快捷改价以元显示和提交；非法金额不得发请求', async () => {
+  const nodes = {};
+  const el = (id) => nodes[id] || (nodes[id] = { value: '', disabled: false, innerHTML: '', textContent: '', style: {}, removeAttribute() {}, classList: { add() {}, remove() {}, contains: () => false } });
+  const vals = { prodCat: 'c1', prodName: '大米', prodPrice: '99.00', prodCost: '45.29', prodOpCost: '0.50', prodDelivery: 'express', prodMerchant: '', prodImg: '', prodSellingPoint: '', prodDesc: '', prodTaxRate: '' };
+  for (const [id, value] of Object.entries(vals)) el(id).value = value;
+  const requests = [], notices = [], prompts = [];
+  const context = { document: { querySelectorAll: () => [], getElementById: el }, paneData: {}, toast: (msg) => notices.push(msg), closeDrawer() {}, escHtml: (s) => String(s == null ? '' : s), yuan: (n) => '¥' + (n / 100).toFixed(2), post: async (path, body) => { requests.push({ path, body }); return { product: { id: 'p1' } }; }, prompt: () => prompts.shift() };
+  vm.createContext(context);
+  vm.runInContext(fs.readFileSync(path.join(root, 'js/admin-catalog.js'), 'utf8'), context);
+  context.loadCatalog = () => {}; context.previewEcon = () => {};
+  el('prodPrice').value = '1.999'; await context.createProduct();
+  assert.equal(requests.length, 0); assert.match(notices.pop(), /最多两位小数/);
+  el('prodPrice').value = '99.00'; await context.createProduct();
+  assert.equal(requests[0].body.priceFen, 9900);
+  assert.equal(requests[0].body.costFen, 4529);
+  assert.equal(requests[0].body.opCostFen, 50);
+  vm.runInContext("PRODUCT_CACHE = [{ id:'p1', name:'大米', categoryId:'c1', priceFen:9900, costFen:4529, opCostFen:50, status:'on_sale' }]; CATALOG_META = {cats:[{id:'c1',name:'粮油'}],merchants:[]};", context);
+  context.editProduct('p1');
+  assert.match(el('pdBody').innerHTML, /id="epPrice"[^>]*value="99\.00"/);
+  assert.match(el('pdBody').innerHTML, /id="epCost"[^>]*value="45\.29"/);
+  assert.match(el('pdBody').innerHTML, /id="epOpCost"[^>]*value="0\.50"/);
+  for (const [id, value] of Object.entries({ epName:'大米', epCat:'c1', epPrice:'19.99', epCost:'0.29', epOpCost:'', epTaxRate:'', epDelivery:'express', epMerchant:'', epSellingPoint:'', epDesc:'', epImg:'' })) el(id).value = value;
+  await context.saveProductEdit();
+  assert.equal(requests[1].body.priceFen, 1999);
+  assert.equal(requests[1].body.costFen, 29);
+  assert.equal(requests[1].body.opCostFen, undefined);
+  prompts.push('9.90', '2.50'); await context.editPrice('p1', '9900', '4529');
+  assert.equal(requests[2].body.priceFen, 990); assert.equal(requests[2].body.costFen, 250);
+  prompts.push('1e3', '2'); await context.editPrice('p1', '9900', '4529');
+  assert.equal(requests.length, 3);
 });

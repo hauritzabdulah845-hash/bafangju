@@ -142,8 +142,8 @@ function createProduct(db, { categoryId, name, priceFen, costFen, deliveryType, 
   const cat = db.categories.get(categoryId);
   if (!cat) throw new Error('类目不存在');
   name = sanitizeProductName(name);
-  if (!Number.isInteger(priceFen) || priceFen <= 0) throw new Error('标价必须为正整数分');
-  if (!Number.isInteger(costFen) || costFen < 0 || costFen >= priceFen) throw new Error('成本必须为非负整数分且低于标价（分佣基数=实付-成本）');
+  if (!Number.isSafeInteger(priceFen) || priceFen <= 0) throw new Error('标价必须为正整数分');
+  if (!Number.isSafeInteger(costFen) || costFen < 0 || costFen >= priceFen) throw new Error('成本必须为非负整数分且低于标价（分佣基数=实付-成本）');
   if (status != null && !['on_sale', 'pending_review'].includes(status)) throw new Error('status 只能为 on_sale/pending_review');
   // 履约归属：商品可归属某个商家（商家端只能看/发自己商品的订单）；留空即平台自营
   let mid = null;
@@ -156,7 +156,7 @@ function createProduct(db, { categoryId, name, priceFen, costFen, deliveryType, 
   const rate = taxFeeRate == null || taxFeeRate === '' ? db.switches.get('defaultTaxFeeRate') : Number(taxFeeRate);
   if (!Number.isFinite(rate) || rate < 0 || rate >= 1) throw new Error('税费+通道费率须为 0~1 之间的小数（如 0.06）');
   const op = opCostFen == null || opCostFen === '' ? db.switches.get('defaultOpCostFen') : Number(opCostFen);
-  if (!Number.isInteger(op) || op < 0) throw new Error('运营成本必须为非负整数分');
+  if (!Number.isSafeInteger(op) || op < 0) throw new Error('运营成本必须为非负整数分');
   const dt = deliveryType === 'store' ? 'store' : 'express';
   const url = sanitizeImageUrl(imageUrl);
   const images = sanitizeDetailImages(detailImages === undefined ? [] : detailImages);
@@ -208,11 +208,11 @@ function updateProduct(db, { id, categoryId, name, priceFen, costFen, taxFeeRate
     p.categoryId = String(categoryId);
   }
   if (priceFen != null) {
-    if (!Number.isInteger(priceFen) || priceFen <= 0) throw new Error('标价必须为正整数分');
+    if (!Number.isSafeInteger(priceFen) || priceFen <= 0) throw new Error('标价必须为正整数分');
     if (priceFen !== p.priceFen) { changes.priceFen = { from: p.priceFen, to: priceFen }; p.priceFen = priceFen; }
   }
   if (costFen != null) {
-    if (!Number.isInteger(costFen) || costFen < 0 || costFen >= p.priceFen) throw new Error('成本必须为非负整数分且低于标价');
+    if (!Number.isSafeInteger(costFen) || costFen < 0 || costFen >= p.priceFen) throw new Error('成本必须为非负整数分且低于标价');
     if (costFen !== p.costFen) { changes.costFen = { from: p.costFen, to: costFen }; p.costFen = costFen; }
   }
   if (status != null) {
@@ -250,7 +250,7 @@ function updateProduct(db, { id, categoryId, name, priceFen, costFen, taxFeeRate
   }
   if (opCostFen != null && opCostFen !== '') {
     const op = Number(opCostFen);
-    if (!Number.isInteger(op) || op < 0) throw new Error('运营成本必须为非负整数分');
+    if (!Number.isSafeInteger(op) || op < 0) throw new Error('运营成本必须为非负整数分');
     if (op !== p.opCostFen) { changes.opCostFen = { from: p.opCostFen, to: op }; p.opCostFen = op; }
   }
   if (merchantId !== undefined) {
@@ -311,11 +311,11 @@ function merchantUpdateProduct(db, { merchantId, productId, categoryId, name, pr
     p.categoryId = String(categoryId);
   }
   if (priceFen != null) {
-    if (!Number.isInteger(priceFen) || priceFen <= 0) throw new Error('标价必须为正整数分');
+    if (!Number.isSafeInteger(priceFen) || priceFen <= 0) throw new Error('标价必须为正整数分');
     p.priceFen = priceFen;
   }
   if (costFen != null) {
-    if (!Number.isInteger(costFen) || costFen < 0 || costFen >= p.priceFen) throw new Error('成本必须为非负整数分且低于标价');
+    if (!Number.isSafeInteger(costFen) || costFen < 0 || costFen >= p.priceFen) throw new Error('成本必须为非负整数分且低于标价');
     p.costFen = costFen;
   }
   if (deliveryType != null) {

@@ -8,6 +8,32 @@ let DETAIL_IMAGE_FORMS = { create: [], edit: [] };
 let DETAIL_UPLOAD_BUSY = { create: false, edit: false };
 let PRODUCT_IMAGE_BUSY = { create: false, edit: false };
 let EDIT_FORM_VERSION = 0;
+// 表单按元输入，使用字符串拆分为整数分，避免浮点乘法舍入和 parseInt 截断。
+function parseProductYuan(raw, label, optional = false) {
+  const text = String(raw == null ? '' : raw).trim();
+  if (!text && optional) return undefined;
+  const parts = /^(\d+)(?:\.(\d{1,2}))?$/.exec(text);
+  if (!parts) throw new Error(label + '请输入非负金额（元），最多两位小数');
+  const whole = Number(parts[1]);
+  const fraction = Number((parts[2] || '').padEnd(2, '0'));
+  if (!Number.isSafeInteger(whole) || whole > Math.floor(Number.MAX_SAFE_INTEGER / 100)) throw new Error(label + '金额过大');
+  const fen = whole * 100 + fraction;
+  if (!Number.isSafeInteger(fen)) throw new Error(label + '金额过大');
+  return fen;
+}
+function productFenToYuan(fen) {
+  if (!Number.isSafeInteger(fen) || fen < 0) return '';
+  return Math.floor(fen / 100) + '.' + String(fen % 100).padStart(2, '0');
+}
+function productPriceFields(priceRaw, costRaw, opRaw) {
+  const priceFen = parseProductYuan(priceRaw, '标价');
+  const costFen = parseProductYuan(costRaw, '成本');
+  const opCostFen = parseProductYuan(opRaw, '运营成本', true);
+  if (priceFen <= 0) throw new Error('标价必须大于 0 元');
+  if (costFen >= priceFen) throw new Error('成本必须低于标价');
+  return { priceFen, costFen, opCostFen };
+}
+
 document.querySelectorAll('#pane-catalog .tr-item').forEach((el) => el.onclick = () => {
   document.querySelectorAll('#pane-catalog .tr-item').forEach((x) => x.classList.remove('on'));
   el.classList.add('on');
@@ -54,7 +80,7 @@ function renderProducts(list) {
     `<tr><td><div class="prod-cell">${thumbHtml(p.imageUrl, p.name)}<div class="p-name">${escHtml(p.name)}<div class="muted" style="font-size:11px">ID ${escHtml(p.id)}</div></div></div></td>
       <td>${escHtml(p.categoryName || '-')}</td><td>${p.merchantId ? escHtml(p.merchantId) : '<span class="tag">自营</span>'}</td>
       <td class="money">${yuan(p.priceFen)}</td>
-      <td><span class="muted" style="font-size:11px">成本 ${yuan(p.costFen)} · 税率 ${p.taxFeeRate ?? '-'} · 运营 ${p.opCostFen ?? '-'} · r=${p.r ?? '-'} · n=${p.n ?? '-'}</span></td>
+      <td><span class="muted" style="font-size:11px">成本 ${yuan(p.costFen)} · 税率 ${p.taxFeeRate ?? '-'} · 运营 ${p.opCostFen == null ? '-' : yuan(p.opCostFen)} /单 · r=${p.r ?? '-'} · n=${p.n ?? '-'}</span></td>
       <td>${p.deliveryType === 'store' ? '<span class="tag blue">到店</span>' : '<span class="tag orange">快递</span>'}</td>
       <td><span class="tag ${p.status === 'on_sale' ? 'green' : 'accent'}">${p.status === 'on_sale' ? '在售' : '已下架'}</span></td>
       <td><button class="sm ghost" data-act="previewEcon" data-id="${escHtml(p.id)}">算账</button>
@@ -79,7 +105,7 @@ function showProductDetail(id) {
     row('标价', `<b class="money">${yuan(p.priceFen)}</b>`) +
     row('成本', yuan(p.costFen)) +
     row('税率', p.taxFeeRate ?? '-') +
-    row('运营成本/单', (p.opCostFen ?? '-') + (typeof p.opCostFen === 'number' ? ' 分' : '')) +
+    row('运营成本/单', p.opCostFen == null ? '-' : yuan(p.opCostFen)) +
     row('让利率 r', p.r ?? '-') +
     row('原价单数 n', p.n ?? '-') +
     row('配送方式', p.deliveryType === 'store' ? '到店自提/核销' : '快递到家') +
@@ -233,7 +259,9 @@ function renderProductPreview(p) {
 function previewProductForm(form) {
   const prefix = form === 'create' ? 'prod' : 'ep';
   const get = (id) => (document.getElementById(prefix + id).value || '').trim();
-  renderProductPreview({ name: get('Name'), priceFen: get('Price'), imageUrl: get('Img'), sellingPoint: get('SellingPoint'), description: get('Desc'), detailImages: DETAIL_IMAGE_FORMS[form] });
+  let priceFen;
+  try { priceFen = parseProductYuan(get('Price'), '标价'); } catch (_) { priceFen = 0; }
+  renderProductPreview({ name: get('Name'), priceFen, imageUrl: get('Img'), sellingPoint: get('SellingPoint'), description: get('Desc'), detailImages: DETAIL_IMAGE_FORMS[form] });
 }
 function previewStoredProduct(id) {
   const p = PRODUCT_CACHE.find((x) => String(x.id) === String(id));
@@ -261,11 +289,14 @@ async function createProduct() {
   if (DETAIL_UPLOAD_BUSY.create || PRODUCT_IMAGE_BUSY.create) return toast('图片上传中，请稍后提交', 'err');
   const taxRaw = document.getElementById('prodTaxRate').value;
   const opRaw = document.getElementById('prodOpCost').value;
+  let amounts;
+  try { amounts = productPriceFields(document.getElementById('prodPrice').value, document.getElementById('prodCost').value, opRaw); }
+  catch (e) { toast(e.message, 'err'); return; }
   const body = {
     categoryId: document.getElementById('prodCat').value,
     name: document.getElementById('prodName').value.trim(),
-    priceFen: parseInt(document.getElementById('prodPrice').value, 10),
-    costFen: parseInt(document.getElementById('prodCost').value, 10),
+    priceFen: amounts.priceFen,
+    costFen: amounts.costFen,
     deliveryType: document.getElementById('prodDelivery').value,
     merchantId: document.getElementById('prodMerchant').value || undefined,
     imageUrl: document.getElementById('prodImg').value.trim(),
@@ -273,7 +304,7 @@ async function createProduct() {
     sellingPoint: document.getElementById('prodSellingPoint').value.trim(),
     description: document.getElementById('prodDesc').value.trim(),
     taxFeeRate: taxRaw === '' ? undefined : Number(taxRaw),
-    opCostFen: opRaw === '' ? undefined : parseInt(opRaw, 10),
+    opCostFen: amounts.opCostFen,
   };
   submit.disabled = true;
   let res;
@@ -306,21 +337,21 @@ function editProduct(id) {
   const body = `
     <details class="hint-live" style="margin-bottom:12px">
       <summary>新手填写指引（价格、成本、图片和商品介绍）</summary>
-      <p><b>标价：</b>按分填写正整数，99 元填 9900，9.9 元填 990。</p>
-      <p><b>成本：</b>每件的进货、包装及商家承担的物流等实际成本，按分填写且低于标价；例如 45 元填 4500。税费和每单运营成本在独立字段填写，不要重复计入。</p>
+      <p><b>标价：</b>按元填写，最多两位小数，99 元填 99，9.9 元填 9.90。</p>
+      <p><b>成本：</b>每件的进货、包装及商家承担的物流等实际成本，按元填写且低于标价；例如 45 元填 45。税费和每单运营成本在独立字段填写，不要重复计入。</p>
       <p><b>商品图片：</b>上传清晰真实的主图，支持 PNG、JPEG、WEBP，最大 4MB，需通过安全检测。主图为一张，另可上传最多 10 张详情图并调整顺序。</p>
       <p><b>商品介绍：</b>卖点不超过 60 字；详情用纯文字分段介绍产地、规格、成分或材质、使用方法和配送说明，不超过 2000 字；详情图在下方单独上传。</p>
-      <p><b>其他：</b>税费+通道费率 0.06 表示 6%，运营成本以分/单填写；编辑时留空表示保留原值。保存后可点击“算账”检查平台留存。</p>
+      <p><b>其他：</b>税费+通道费率 0.06 表示 6%，运营成本以元/单填写；编辑时留空表示保留原值。保存后可点击“算账”检查平台留存。</p>
     </details>
     <div class="frow">
       <div class="field"><div class="f-label">商品名称</div><input id="epName" value="${escHtml(p.name)}" style="width:200px"></div>
       <div class="field"><div class="f-label">所属类目</div><select id="epCat">${catOpts}</select></div>
-      <div class="field"><div class="f-label">标价（分）</div><input id="epPrice" type="number" value="${escHtml(p.priceFen)}" style="width:110px"></div>
-      <div class="field"><div class="f-label">成本（分）</div><input id="epCost" type="number" value="${escHtml(p.costFen)}" style="width:110px"></div>
+      <div class="field"><div class="f-label">标价（元）</div><input id="epPrice" type="text" inputmode="decimal" value="${escHtml(productFenToYuan(p.priceFen))}" style="width:110px"></div>
+      <div class="field"><div class="f-label">成本（元）</div><input id="epCost" type="text" inputmode="decimal" value="${escHtml(productFenToYuan(p.costFen))}" style="width:110px"></div>
     </div>
     <div class="frow">
       <div class="field"><div class="f-label">税费+通道费率</div><input id="epTaxRate" type="number" step="0.01" min="0" max="0.5" value="${p.taxFeeRate ?? ''}" style="width:120px"></div>
-      <div class="field"><div class="f-label">运营成本（分/单）</div><input id="epOpCost" type="number" value="${p.opCostFen ?? ''}" style="width:120px"></div>
+      <div class="field"><div class="f-label">运营成本（元/单）</div><input id="epOpCost" type="text" inputmode="decimal" value="${escHtml(productFenToYuan(p.opCostFen))}" style="width:120px"></div>
       <div class="field"><div class="f-label">配送方式</div><select id="epDelivery"><option value="express" ${p.deliveryType === 'store' ? '' : 'selected'}>快递到家</option><option value="store" ${p.deliveryType === 'store' ? 'selected' : ''}>到店自提/核销</option></select></div>
       <div class="field"><div class="f-label">归属商家</div><select id="epMerchant">${merchantOpts}</select></div>
     </div>
@@ -360,14 +391,17 @@ async function saveProductEdit() {
   if (DETAIL_UPLOAD_BUSY.edit || PRODUCT_IMAGE_BUSY.edit) return toast('图片上传中，请稍后保存', 'err');
   const taxRaw = document.getElementById('epTaxRate').value;
   const opRaw = document.getElementById('epOpCost').value;
+  let amounts;
+  try { amounts = productPriceFields(document.getElementById('epPrice').value, document.getElementById('epCost').value, opRaw); }
+  catch (e) { toast(e.message, 'err'); return; }
   const body = {
     id: EDIT_PRODUCT_ID,
     name: document.getElementById('epName').value.trim(),
     categoryId: document.getElementById('epCat').value,
-    priceFen: parseInt(document.getElementById('epPrice').value, 10),
-    costFen: parseInt(document.getElementById('epCost').value, 10),
+    priceFen: amounts.priceFen,
+    costFen: amounts.costFen,
     taxFeeRate: taxRaw === '' ? undefined : Number(taxRaw),
-    opCostFen: opRaw === '' ? undefined : parseInt(opRaw, 10),
+    opCostFen: amounts.opCostFen,
     deliveryType: document.getElementById('epDelivery').value,
     merchantId: document.getElementById('epMerchant').value,
     sellingPoint: document.getElementById('epSellingPoint').value,
@@ -389,18 +423,21 @@ async function previewEcon(productId) {
     const rows = d.rows.map((r) =>
       `<tr><td>第 ${r.step} 单</td><td>${(r.paidFen / 100).toFixed(2)}</td><td>${(r.allocFen / 100).toFixed(2)}</td><td>${(r.commissionBaseFen / 100).toFixed(2)}</td></tr>`).join('');
     const bad = d.platformRetainFen < 0;
-    el.innerHTML = `<b>${escHtml(d.productName)}</b>（n=${d.n}，税率 ${d.taxFeeRate}，运营 ${d.opCostFen} 分/单）`
+    el.innerHTML = `<b>${escHtml(d.productName)}</b>（n=${d.n}，税率 ${d.taxFeeRate}，运营 ${yuan(d.opCostFen)} /单）`
       + `<table style="margin-top:8px"><thead><tr><th>第几单</th><th>实付(元)</th><th>可分配收益(元)</th><th>佣金基数(元)</th></tr></thead><tbody>${rows}</tbody></table>`
       + `<p style="margin:8px 0 0" class="${bad ? 'warn' : 'ok'}">一整轮可分配 ${d.allocTotalYuan} 元 · 佣金基数合计 ${d.commissionBaseTotalYuan} 元 · <b>平台留存 ${d.platformRetainYuan} 元</b>`
       + (bad ? ' ⚠️ 为负：必须调价 / 调 r / 降成本' : ' ✓ 不会亏') + '</p>';
   } catch (e) { el.textContent = '算账失败：' + e.message; }
 }
 async function editPrice(id, oldPrice, oldCost) {
-  const priceFen = parseInt(prompt(`新标价（分，当前 ${oldPrice}）：`, oldPrice), 10);
-  if (!Number.isInteger(priceFen)) return;
-  const costFen = parseInt(prompt(`新成本（分，当前 ${oldCost}）：`, oldCost), 10);
-  if (!Number.isInteger(costFen)) return;
-  const res = await post('/api/admin/catalog/products/update', { id, priceFen, costFen });
+  const priceRaw = prompt('新标价（元）：', productFenToYuan(Number(oldPrice)));
+  if (priceRaw === null) return;
+  const costRaw = prompt('新成本（元）：', productFenToYuan(Number(oldCost)));
+  if (costRaw === null) return;
+  let amounts;
+  try { amounts = productPriceFields(priceRaw, costRaw, ''); }
+  catch (e) { toast(e.message, 'err'); return; }
+  const res = await post('/api/admin/catalog/products/update', { id, priceFen: amounts.priceFen, costFen: amounts.costFen });
   res.error ? toast('失败：' + res.error, 'err') : toast('已更新（已成交订单按下单快照结算，不追溯）');
   loadCatalog();
 }
