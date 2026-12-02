@@ -16,7 +16,7 @@ const path = require('node:path');
 module.exports = function register(app, ctx) {
   const {
     db, audit, svc, adminAuth, loginLimiter, bizdate, wxmp, risk, coupon, ad, ladder, quarter, dividend,
-    commission, transfer, merchant, fulfillment, orderIndex, withdraw, levelDomain, catalog, ops, content,
+    commission, transfer, merchant, fulfillment, orderIndex, orderArchive, withdraw, levelDomain, catalog, ops, content,
     fenToYuan, ensureWxRefund, PRIVATE_UPLOAD_DIR, UPLOAD_DIR, upload, adReward, adCenter, adminUsers,
     refund, applyRefundResult, syncRefundOrder, contentSecurity,
   } = ctx;
@@ -801,11 +801,26 @@ module.exports = function register(app, ctx) {
 
   // ---------- 订单 / 队位 / 免单管理 ----------
   app.get('/api/admin/orders', (req, res) => {
-    const { status, payType } = req.query;
+    const { status, payType, archive, test, keyword } = req.query;
+    const anomalies = orderArchive.anomalyIds(db);
+    const kw = typeof keyword === 'string' ? keyword.trim().slice(0, 100) : '';
     res.json(db.orders.all()
-      .filter((o) => (!status || o.status === status) && (!payType || o.payType === payType))
+      .filter((o) => {
+        const archived = orderArchive.isArchived(o, anomalies);
+        const product = db.products.get(o.productId) || {};
+        return (!status || o.status === status) && (!payType || o.payType === payType)
+          && (!archive || archive === 'all' || (archive === 'archived' ? archived : archive === 'active' && !archived))
+          && (!test || test === 'all' || (test === 'test' ? !!o.adminTestOrder : test === 'normal' && !o.adminTestOrder))
+          && (!kw || String(o.id).includes(kw) || String(o.productId || '').includes(kw) || String(product.name || '').includes(kw));
+      })
       .sort((a, b) => (a.createdAt < b.createdAt ? 1 : -1)).slice(0, 200)
-      .map((o) => ({ ...o, name: (db.products.get(o.productId) || {}).name, imageUrl: (db.products.get(o.productId) || {}).imageUrl || '', priceYuan: fenToYuan(o.priceFen), paidYuan: fenToYuan(o.paidFen) })));
+      .map((o) => ({ ...o, adminEffectivelyArchived: orderArchive.isArchived(o, anomalies), name: (db.products.get(o.productId) || {}).name, imageUrl: (db.products.get(o.productId) || {}).imageUrl || '', priceYuan: fenToYuan(o.priceFen), paidYuan: fenToYuan(o.paidFen) })));
+  });
+
+  // 总账号专属：只改变后台标记，不删除订单或修改账务。
+  app.post('/api/admin/orders/organize', (req, res) => {
+    try { res.json({ ok: true, ...orderArchive.change(db, { ...req.body, operator: req.admin.username }) }); }
+    catch (e) { res.status(400).json({ error: e.message }); }
   });
 
   app.get('/api/admin/queue-slots', (req, res) => {

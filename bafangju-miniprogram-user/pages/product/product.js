@@ -51,6 +51,7 @@ Page({
         nextPayYuan: api.fen2yuan(raw.nextPayFen),
         priceYuan: api.fen2yuan(raw.priceFen),
         img: raw.imageUrl ? api.BASE_URL + raw.imageUrl : '',
+        detailImagesFull: (Array.isArray(raw.detailImages) ? raw.detailImages : []).filter((url) => typeof url === 'string' && /^\/(img|uploads)\/[\w\-./]+$/i.test(url) && !url.includes('..')).map((url) => api.BASE_URL + url),
         // 商家文案为纯文本：按换行拆段，避免在 WXML 里渲染任何 HTML。
         descriptionParas: String(raw.description || '').split(/\n+/).map((x) => x.trim()).filter(Boolean).map((text, id) => ({ id, text })),
       };

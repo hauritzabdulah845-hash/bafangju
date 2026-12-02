@@ -4,11 +4,12 @@
  * - mockProvider：当前开发/测试行为（预下单返回 mock 参数，支付由 /api/payment/notify 模拟）；
  * - wxpayProvider：微信支付 API v3 JSAPI 真实下单（RSA-SHA256 请求签名）。
  *   配置 WX_MCHID / WX_MERCHANT_SERIAL / WX_PRIVATE_KEY(PEM 或路径) 后启用；
- *   回调验签与解密需微信平台证书（接入商户号后补充 verifyNotify），当前未实现、明确报错防止绕过验签。
- * 合规：金额整数分；out_trade_no = 订单号幂等；不触碰分账。
+ *   回调验签与解密需要微信平台证书/公钥与 APIv3 密钥；缺材料时明确拒绝，防止绕过验签。
+ * 合规：金额整数分；out_trade_no 由编排层传入持久化的商户订单号，保持幂等；不触碰分账。
  */
 const crypto = require('crypto');
 const fs = require('fs');
+const wxTradeNo = require('./wxTradeNo');
 
 /**
  * 读取 PEM：既支持直接给 PEM 内容，也支持给文件路径。
@@ -101,10 +102,11 @@ function wxpayProvider(cfg, fetchImpl) {
 
   return {
     name: 'wxpay',
-    /** JSAPI 统一下单：out_trade_no = orderId（幂等），金额整数分；返回小程序调起支付所需参数 */
+    /** JSAPI 统一下单：orderId 为已持久化商户订单号（幂等），金额整数分。 */
     async createPrepay({ orderId, openid, amountFen, description }) {
       if (!Number.isInteger(amountFen) || amountFen <= 0) throw new Error('金额非法（整数分）');
       if (!openid) throw new Error('缺少 openid（请重新登录后再支付）');
+      if (!wxTradeNo.valid(String(orderId == null ? '' : orderId))) throw new Error('商户订单号格式错误（须为 6 至 32 位合法字符）');
       const urlPath = '/v3/pay/transactions/jsapi';
       const body = JSON.stringify({
         appid: cfg.appid, mchid: cfg.mchid, description,
@@ -128,11 +130,31 @@ function wxpayProvider(cfg, fetchImpl) {
       // 小程序侧 wx.requestPayment 需要 timeStamp/nonceStr/package/signType/paySign（由商户私钥签名）
       return { provider: 'wxpay', prepayId: data.prepay_id, payParams: buildJsapiPayParams(cfg, data.prepay_id) };
     },
-    /** 查询订单（对账用） */
+    /** 查询订单：必须验证微信应答签名和商户/订单归属，才可用于自动入账或关单。 */
     async queryOrder(orderId) {
-      const urlPath = `/v3/pay/transactions/out-trade-no/${orderId}?mchid=${cfg.mchid}`;
-      const res = await f(BASE + urlPath, { headers: { Authorization: buildAuthHeader(cfg, 'GET', urlPath, '') } });
-      return res.json();
+      const tradeNo = String(orderId);
+      const urlPath = `/v3/pay/transactions/out-trade-no/${encodeURIComponent(tradeNo)}?mchid=${encodeURIComponent(cfg.mchid)}`;
+      const res = await f(BASE + urlPath, { signal: AbortSignal.timeout(10000), headers: { Accept: 'application/json', Authorization: buildAuthHeader(cfg, 'GET', urlPath, '') } });
+      const raw = await res.text();
+      if (!cfg.platformCert || !res.headers || typeof res.headers.get !== 'function') throw new Error('微信查询应答缺少验签材料');
+      const ts = res.headers.get('wechatpay-timestamp'), nonce = res.headers.get('wechatpay-nonce');
+      const signature = res.headers.get('wechatpay-signature'), serial = res.headers.get('wechatpay-serial');
+      if (!ts || !nonce || !signature || !serial) throw new Error('微信查询应答缺少验签头');
+      if (!Number.isFinite(Number(ts)) || Math.abs(Math.floor(Date.now() / 1000) - Number(ts)) > 300) throw new Error('微信查询应答时间戳无效');
+      if (cfg.platformSerial && serial !== cfg.platformSerial) throw new Error('微信查询应答证书序列号不匹配');
+      if (!crypto.createVerify('RSA-SHA256').update(`${ts}\n${nonce}\n${raw}\n`).verify(cfg.platformCert, signature, 'base64')) throw new Error('微信查询应答验签失败');
+      const data = JSON.parse(raw);
+      if (!res.ok || data.code) throw new Error(`微信订单查询失败：${data.code || res.status} ${data.message || ''}`);
+      if (data.out_trade_no !== tradeNo || data.mchid !== cfg.mchid || data.appid !== cfg.appid) throw new Error('微信订单查询返回商户、应用或订单号不匹配');
+      return data;
+    },
+    /** 发起关单；仅确认请求受理，最终必须再次查询到 CLOSED 才能关闭本地订单。 */
+    async closeOrder(orderId) {
+      const urlPath = `/v3/pay/transactions/out-trade-no/${encodeURIComponent(String(orderId))}/close`;
+      const body = JSON.stringify({ mchid: cfg.mchid });
+      const res = await f(BASE + urlPath, { method: 'POST', signal: AbortSignal.timeout(10000), headers: { 'Content-Type': 'application/json', Accept: 'application/json', Authorization: buildAuthHeader(cfg, 'POST', urlPath, body) }, body });
+      if (!res.ok) throw new Error(`微信关单未确认（HTTP ${res.status}），请稍后查单`);
+      return { accepted: true };
     },
     /**
      * 申请退款（v3 /v3/refund/domestic/refunds）：out_refund_no 幂等。

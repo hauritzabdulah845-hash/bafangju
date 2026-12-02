@@ -143,3 +143,25 @@ test('平台待审队列：含商家名与类目阶梯参数，先提交先审',
   assert.strictEqual(pending[0].r, 0.2);
   assert.ok(pending[0].n >= 1);
 });
+
+test('完整编辑商品校验类目、价格并在失败时不产生部分更新', () => {
+  const db = setup();
+  db.categories.insert({ id: 'c2', name: '其他', r: 0.3 });
+  const p = catalog.submitProductByMerchant(db, { merchantId: 'm1', ...VALID });
+  const before = { ...p };
+  assert.throws(() => catalog.updateProduct(db, { id: p.id, name: '新名称', categoryId: 'missing' }), /类目/);
+  assert.deepStrictEqual({ ...db.products.get(p.id) }, before);
+  assert.throws(() => catalog.updateProduct(db, { id: p.id, priceFen: 1000 }), /成本/);
+  assert.deepStrictEqual({ ...db.products.get(p.id) }, before);
+  assert.throws(() => catalog.merchantUpdateProduct(db, { merchantId: 'm1', productId: p.id, name: '新名称', categoryId: 'missing' }), /类目/);
+  assert.deepStrictEqual({ ...db.products.get(p.id) }, before);
+  assert.throws(() => catalog.merchantUpdateProduct(db, { merchantId: 'm1', productId: p.id, priceFen: 1000 }), /成本/);
+  assert.deepStrictEqual({ ...db.products.get(p.id) }, before);
+  const updated = catalog.updateProduct(db, { id: p.id, name: '新名称', categoryId: 'c2', priceFen: 6000, costFen: 2000 });
+  assert.strictEqual(updated.categoryId, 'c2');
+  assert.strictEqual(updated.changes.name.to, '新名称');
+  assert.strictEqual(updated.changes.categoryId.to, 'c2');
+  catalog.merchantUpdateProduct(db, { merchantId: 'm1', productId: p.id, categoryId: 'c1', name: '重新提交' });
+  assert.strictEqual(db.products.get(p.id).status, 'pending_review');
+  assert.strictEqual(db.products.get(p.id).categoryId, 'c1');
+});

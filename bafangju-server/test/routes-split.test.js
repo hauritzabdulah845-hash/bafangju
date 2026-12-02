@@ -164,6 +164,7 @@ POST /api/admin/merchants/status
 POST /api/admin/messages/broadcast
 POST /api/admin/orders/after-sale/resolve
 POST /api/admin/orders/complete
+POST /api/admin/orders/organize
 POST /api/admin/orders/refund
 POST /api/admin/orders/refund/sync
 POST /api/admin/orders/ship

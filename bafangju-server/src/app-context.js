@@ -27,6 +27,8 @@ const dividend = require('./domain/dividend');
 const levelDomain = require('./domain/level');
 const nearby = require('./domain/nearby');
 const orderIndex = require('./domain/orderIndex');
+const wxTradeNo = require('./domain/wxTradeNo');
+const orderArchive = require('./domain/orderArchive');
 const merchant = require('./domain/merchant');
 const userAccount = require('./domain/userAccount');
 const upload = require('./domain/upload');
@@ -71,7 +73,8 @@ function buildContext({ db, UPLOAD_DIR, PRIVATE_UPLOAD_DIR }) {
 
   /** 订单对外视图：金额一律分→元统一出口，避免各路由自行换算导致口径不一致 */
   function pub(o) {
-    return { ...o, priceYuan: fenToYuan(o.priceFen), paidYuan: fenToYuan(o.paidFen) };
+    const { adminArchivedAt, adminArchivedBy, adminTestOrder, wxTradeNo: internalTradeNo, ...visible } = o;
+    return { ...visible, priceYuan: fenToYuan(o.priceFen), paidYuan: fenToYuan(o.paidFen) };
   }
 
   /**
@@ -89,7 +92,7 @@ function buildContext({ db, UPLOAD_DIR, PRIVATE_UPLOAD_DIR }) {
     if (order.refundStatus === 'SUCCESS') return null; // 已成功：走本地幂等落库
     const refundNo = order.refundNo || `RF_${order.id}`;
     const r = await provider.refund({
-      orderId: order.id,
+      orderId: order.wxTradeNo || order.id,
       refundNo,
       amountFen: order.paidFen,
       totalFen: order.paidFen,
@@ -103,6 +106,47 @@ function buildContext({ db, UPLOAD_DIR, PRIVATE_UPLOAD_DIR }) {
     });
     audit(db, operator, 'payment.refund_requested', { orderId: order.id, refundNo, fen: r.amountFen, status: r.status });
     return r;
+  }
+
+  // 支付超时：微信查单 → 关单 → 再次查单确认 CLOSED；任何异常均保留待付款并留痕。
+  // SUCCESS 只能依据验签后的微信查询结果入账，USERPAYING/NOTFOUND 等不猜测。
+  const reconcilingWxOrders = new Set();
+  async function reconcileExpiredWxOrder(orderId, now = Date.now()) {
+    const order = db.orders.get(orderId);
+    if (!order || order.status !== 'pending_pay' || order.payType !== 'WX_PAY' || !order.expireAt || Number(order.expireAt) >= now) return;
+    if (order.wxPaymentAttempted === false && !order.wxPrepayStartedAt && order.payProvider !== 'wxpay') return;
+    if (reconcilingWxOrders.has(order.id)) return;
+    reconcilingWxOrders.add(order.id);
+    try {
+      db.orders.update(order.id, { wxReconcileCheckedAt: new Date(now).toISOString() });
+      const provider = pay.getPayProvider(process.env);
+      if (provider.name !== 'wxpay') throw new Error('真实支付通道不可用，不能自动关闭可能已支付的订单');
+      const tradeNo = order.wxTradeNo || String(order.id); // 历史订单沿用旧单号，绝不生成新号查单
+      const data = await provider.queryOrder(tradeNo);
+      if (order.status !== 'pending_pay') return;
+      if (data.trade_state === 'SUCCESS') {
+        if (!data.transaction_id || !data.amount || !Number.isInteger(data.amount.total) || data.amount.total !== order.paidFen || data.amount.currency !== 'CNY') throw new Error('微信已支付订单金额或交易号不匹配，需人工核对');
+        const result = svc.onPaid(db, { orderId: order.id, wxTransactionId: data.transaction_id });
+        audit(db, 'system:cron', 'payment.query_paid', { orderId: order.id, wxTradeNo: tradeNo, replay: result.replay });
+      } else if (data.trade_state === 'CLOSED' || data.trade_state === 'REVOKED') {
+        db.orders.update(order.id, { wxClosedConfirmedAt: new Date(now).toISOString(), wxCloseState: data.trade_state });
+        svc.releaseOrder(db, order.id);
+        audit(db, 'system:cron', 'payment.close_confirmed', { orderId: order.id, wxTradeNo: tradeNo, state: data.trade_state });
+      } else if (data.trade_state === 'NOTPAY') {
+        await provider.closeOrder(tradeNo);
+        audit(db, 'system:cron', 'payment.close_requested', { orderId: order.id, wxTradeNo: tradeNo });
+        // 不因 HTTP 关单成功立即取消：下一轮重新验签查单，确认 CLOSED。
+      }
+    } catch (e) {
+      audit(db, 'system:cron', 'payment.reconcile_error', { orderId: order.id, error: e.message });
+    } finally { reconcilingWxOrders.delete(order.id); }
+  }
+  async function sweepExpiredWxOrders(now = Date.now()) {
+    const pending = db.orders.where((o) => o.status === 'pending_pay' && o.payType === 'WX_PAY'
+      && o.expireAt && Number(o.expireAt) < now && (o.wxPaymentAttempted !== false || o.wxPrepayStartedAt || o.payProvider === 'wxpay')
+      && (!o.wxReconcileCheckedAt || now - Date.parse(o.wxReconcileCheckedAt) >= 60000));
+    pending.sort((a, b) => String(a.wxReconcileCheckedAt || '').localeCompare(String(b.wxReconcileCheckedAt || '')));
+    for (const order of pending.slice(0, 50)) await reconcileExpiredWxOrder(order.id, now);
   }
 
   /**
@@ -226,10 +270,10 @@ function buildContext({ db, UPLOAD_DIR, PRIVATE_UPLOAD_DIR }) {
   return {
     db, UPLOAD_DIR, PRIVATE_UPLOAD_DIR,
     audit, svc, auth, pay, adminAuth, adminUsers, loginLimiter, bizdate, promotion, wxmp, risk, fulfillment, coupon, ad,
-    ladder, quarter, dividend, levelDomain, nearby, orderIndex, merchant, userAccount,
+    ladder, quarter, dividend, levelDomain, nearby, orderIndex, orderArchive, wxTradeNo, merchant, userAccount,
     upload, catalog, commission, transfer, withdraw, ops, content, contentSecurity, adReward, adCenter, refund,
     fenToYuan,
-    attachUser, requireUser, pub, ensureWxRefund, applyRefundResult, syncRefundOrder, sweepProcessingRefunds,
+    attachUser, requireUser, pub, ensureWxRefund, applyRefundResult, syncRefundOrder, sweepProcessingRefunds, reconcileExpiredWxOrder, sweepExpiredWxOrders,
   };
 }
 

@@ -70,3 +70,6 @@
 .p-desc { margin-top: 18rpx; }
 .p-desc-p { font-size: 28rpx; color: #4A4A4A; line-height: 1.8; white-space: pre-wrap; }
 .p-desc-p + .p-desc-p { margin-top: 18rpx; }
+
+/* 商品详情长图按原比例依次展示 */
+.p-detail-image { display: block; width: 100%; margin-top: 16rpx; }

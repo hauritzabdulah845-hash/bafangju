@@ -12,6 +12,7 @@ const fulfillment = require('./domain/fulfillment');
 const level = require('./domain/level');
 const risk = require('./domain/risk');
 const bizdate = require('./domain/bizdate');
+const wxTradeNo = require('./domain/wxTradeNo');
 const { audit } = require('./store');
 
 /** 计算用户在某类目的当前步位（1..n+4），周期完成后回 1 */
@@ -72,6 +73,8 @@ function createOrder(db, { userId, productId, addressId, idempotencyKey, directU
     const order = db.orders.insert({
       userId, productId, categoryId: category.id,
       payType: 'WX_PAY',
+      wxTradeNo: wxTradeNo.generate(db), // 独立于内部递增 ID，供微信下单/回调/退款一致使用
+      wxPaymentAttempted: false, // 先持久化尝试标记，再向微信请求预下单
       status: 'pending_pay', // pending_pay -> paid -> shipped -> done | refunded | cancelled
       priceFen: product.priceFen,
       paidFen,
@@ -105,6 +108,8 @@ function createOrder(db, { userId, productId, addressId, idempotencyKey, directU
 /** 释放超时未支付订单（归还步位由"计数仅在支付后累计"保证，无需显式回退） */
 function releaseOrder(db, orderId) {
   const order = db.orders.get(orderId);
+  // 老订单未记录尝试状态时按已尝试处理；不得把可能在微信付款的单直接取消。
+  if (order && order.payType === 'WX_PAY' && (order.wxPaymentAttempted !== false || order.payProvider === 'wxpay' || order.wxPrepayStartedAt) && !order.wxClosedConfirmedAt) return;
   if (order && order.status === 'pending_pay' && Date.now() > order.expireAt) {
     db.orders.update(orderId, { status: 'cancelled' });
     audit(db, 'system', 'order.release', { orderId });

@@ -303,7 +303,7 @@ module.exports = function register(app, ctx) {
     const list = db.orders.where((o) => o.userId === req.user.id)
       .sort((a, b) => (a.createdAt < b.createdAt ? 1 : -1))
       .map((o) => ({
-        ...o,
+        ...pub(o),
         name: (db.products.get(o.productId) || {}).name,
         imageUrl: (db.products.get(o.productId) || {}).imageUrl || '',
         // 售后窗口是否仍开放（仅 done 状态受窗口限制）：前端据此隐藏超期订单的"申请售后"按钮，
