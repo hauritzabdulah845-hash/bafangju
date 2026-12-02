@@ -37,6 +37,18 @@ function request(method, path, data) {
           clearMerchantSession();
           wx.redirectTo({ url: '/subpkg-merchant/pages/login/login' });
           reject(new Error('登录已失效，请重新登录'));
+        } else if (res.statusCode === 403 && res.data && res.data.code === 'PASSWORD_CHANGE_REQUIRED') {
+          // 初始密码未改：服务端已拒绝经营接口，统一送到强制改密页（避免重复跳转）。
+          let route = '';
+          try {
+            const pages = getCurrentPages();
+            route = pages.length ? pages[pages.length - 1].route : '';
+          } catch (e) { /* ignore */ }
+          // 同一份源码会派生到独立商家包；用后缀判断，避免两套路径写死后再次漂移。
+          if (!/(^|\/)pages\/password\/password$/.test(route)) {
+            wx.redirectTo({ url: '/subpkg-merchant/pages/password/password?force=1' });
+          }
+          reject(new Error(res.data.error || '请先修改初始密码'));
         } else reject(new Error((res.data && res.data.error) || ('HTTP ' + res.statusCode)));
       },
       fail: (err) => {

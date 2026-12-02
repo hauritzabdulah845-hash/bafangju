@@ -11,6 +11,12 @@
     <view class="head-sub">平台通知、订单与收益到账提醒</view>
   </view>
 
+  <!-- 客服入口：承接隐私政策中的查询、删除、注销咨询（需在微信公众平台启用客服） -->
+  <view class="contact-bar">
+    <button class="contact-btn" open-type="contact" show-message-card="true" send-message-title="八方聚客服" send-message-path="/pages/index/index">联系在线客服</button>
+    <view class="contact-tip">账号查询、删除或注销遇到问题时可联系客服</view>
+  </view>
+
   <!-- 消息卡流 -->
   <view class="msg-list">
     <view class="card msg-card {{item.read ? '' : 'unread'}}" wx:for="{{msgs}}" wx:key="id">

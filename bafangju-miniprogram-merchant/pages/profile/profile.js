@@ -36,11 +36,15 @@ Page({
   },
   goWithdraw() { wx.navigateTo({ url: '/pages/withdraw/withdraw' }); },
   logout() {
-    wx.removeStorageSync('merchantId');
-    wx.removeStorageSync('merchantName');
-    wx.removeStorageSync('merchant_token'); // 登录凭据必须一并清除，避免退出后 token 残留
-    app.globalData.merchantId = null;
-    app.globalData.merchantName = null;
-    wx.reLaunch({ url: '/pages/login/login' });
+    const clear = () => {
+      wx.removeStorageSync('merchantId');
+      wx.removeStorageSync('merchantName');
+      wx.removeStorageSync('merchant_token'); // 登录凭据必须一并清除，避免退出后 token 残留
+      app.globalData.merchantId = null;
+      app.globalData.merchantName = null;
+      wx.reLaunch({ url: '/pages/login/login' });
+    };
+    // 先通知服务端轮换 token，再清本地；网络失败也允许本机退出，但旧 token 仍应尽快由后台重置。
+    api.post('/api/merchant/logout', {}).then(clear, clear);
   },
 });

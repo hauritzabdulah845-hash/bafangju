@@ -10,7 +10,7 @@
  * - 已拼件数等销量类数据取自真实订单聚合索引，不允许出现虚构销量。
  */
 module.exports = function register(app, ctx) {
-  const { db, svc, ad, ladder, coupon, nearby, quarter, orderIndex, catalog, merchant, fenToYuan, ops, content } = ctx;
+  const { db, svc, ad, ladder, coupon, nearby, quarter, orderIndex, catalog, merchant, fenToYuan, ops, content, contentSecurity } = ctx;
 
   // ---------- 健康检查探针（负载均衡/Nginx/PM2 探活；无需鉴权，不泄露敏感信息） ----------
   app.get('/api/health', (req, res) => {
@@ -166,10 +166,18 @@ module.exports = function register(app, ctx) {
   });
 
   // ---------- 商家入驻资质（公开提交 → 管理员审核 → 通过建档） ----------
-  app.post('/api/merchant-entry/apply', (req, res) => {
+  app.post('/api/merchant-entry/apply', async (req, res) => {
     try {
-      res.json({ ok: true, application: merchant.submitEntryApplication(db, req.body || {}) });
-    } catch (e) { res.status(400).json({ error: e.message }); }
+      const b = req.body || {};
+      // 入驻资料会进入商家公开主页：名称、类目、地址、备注均先过内容安全。
+      await contentSecurity.assertTexts(db, [
+        { content: b.name, scene: 2, targetType: 'merchant_application' },
+        { content: b.category, scene: 2, targetType: 'merchant_application' },
+        { content: b.address, scene: 2, targetType: 'merchant_application' },
+        { content: b.remark, scene: 2, targetType: 'merchant_application' },
+      ]);
+      res.json({ ok: true, application: merchant.submitEntryApplication(db, b) });
+    } catch (e) { res.status(e.status || 400).json({ error: e.message, code: e.code }); }
   });
 
   // ---------- 入驻进度查询：名称 + 手机号双因子匹配，只回状态/时间/驳回原因 ----------

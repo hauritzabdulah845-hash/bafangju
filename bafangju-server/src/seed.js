@@ -10,9 +10,31 @@ const crypto = require('node:crypto');
 const { audit } = require('./store');
 const adminAuth = require('./domain/adminAuth');
 
-/** 幂等种子：持久化库已有数据时跳过（重启不重复建数据） */
-function seed(db) {
+/** 平台基础广告位：生产也需要，但不属于演示商家数据 */
+function seedBaseAdSlots(db) {
+  let created = 0;
+  if (!db.adSlots.get('ad_home_banner')) {
+    db.adSlots.insert({ id: 'ad_home_banner', merchantId: null, name: '首页横幅位', status: 'available', minDays: 7, feePerCycleFen: 20000 });
+    created += 1;
+  }
+  if (!db.adSlots.get('ad_cat_grain')) {
+    db.adSlots.insert({ id: 'ad_cat_grain', merchantId: null, name: '粮油类目顶部', status: 'available', minDays: 7, feePerCycleFen: 10000 });
+    created += 1;
+  }
+  return created;
+}
+
+/**
+ * 幂等种子：持久化库已有数据时跳过（重启不重复建数据）。
+ * demo=false 用于生产：只保留平台基础广告位，不创建演示商品、商家、优惠券。
+ */
+function seed(db, { demo = true } = {}) {
   if (db.products.all().length > 0) return;
+  if (!demo) {
+    const adSlots = seedBaseAdSlots(db);
+    audit(db, 'system', 'seed.production_base', { adSlots });
+    return;
+  }
   const cat = db.categories.insert({ id: 'cat_grain', name: '粮油食品', r: 0.2 });
   db.products.insert({ id: 'p_rice', categoryId: cat.id, name: '东北大米 5kg', priceFen: 1000, costFen: 300, status: 'on_sale' });
   db.products.insert({ id: 'p_oil', categoryId: cat.id, name: '花生油 1.8L', priceFen: 800, costFen: 240, status: 'on_sale' });
@@ -28,8 +50,7 @@ function seed(db) {
   db.products.update('p_oil', { merchantId: m.id });
   db.coupons.insert({ id: 'c_demo1', merchantId: m.id, title: '满30减5', amountOffFen: 500, minSpendFen: 3000, code: 'BFJ0001', status: 'valid', createdAt: new Date().toISOString() });
   db.coupons.insert({ id: 'c_demo2', merchantId: m.id, title: '满50减10', amountOffFen: 1000, minSpendFen: 5000, code: 'BFJ0002', status: 'valid', createdAt: new Date().toISOString() });
-  db.adSlots.insert({ id: 'ad_home_banner', merchantId: null, name: '首页横幅位', status: 'available', minDays: 7, feePerCycleFen: 20000 });
-  db.adSlots.insert({ id: 'ad_cat_grain', merchantId: null, name: '粮油类目顶部', status: 'available', minDays: 7, feePerCycleFen: 10000 });
+  seedBaseAdSlots(db);
   audit(db, 'system', 'seed', { categories: 1, products: 2, merchants: 1, coupons: 2, adSlots: 2 });
 }
 
@@ -37,7 +58,8 @@ function seed(db) {
  * 附近商家演示数据（幂等）：围绕广州天河播种 6 家异业联盟门店（坐标 + 券 + 部分在售商品），
  * 供"附近商家 → 领券 → 到店核销"闭环演示。已播种（seedTag=nearby_demo）则跳过。
  */
-function seedNearbyMerchants(db) {
+function seedNearbyMerchants(db, { demo = true } = {}) {
+  if (!demo) return;
   if (db.merchants.where((m) => m.seedTag === 'nearby_demo').length > 0) return;
   const catId = (name) => (db.categories.where((c) => c.name === name)[0] || {}).id;
   const now = new Date().toISOString();

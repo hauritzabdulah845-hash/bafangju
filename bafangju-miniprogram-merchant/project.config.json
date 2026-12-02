@@ -1,13 +1,13 @@
 {
   "compileType": "miniprogram",
-  "appid": "wxa8811b4cc88f9857",
-  "projectname": "bafangju-merchant",
+  "appid": "touristappid",
+  "projectname": "bafangju-merchant-internal-check-only",
   "libVersion": "3.4.10",
   "setting": {
     "es6": true,
     "postcss": true,
     "minified": true,
-    "urlCheck": false,
+    "urlCheck": true,
     "ignoreDevUnusedFiles": false,
     "compileWorklet": false,
     "uglifyFileName": false,

@@ -130,11 +130,24 @@
       </view>
     </view>
 
+    <!-- 账号安全：退出只清用户身份；注销会吊销全部会话并删除/匿名化资料 -->
+    <view class="card" wx:if="{{userId}}">
+      <view class="menu" bindtap="logout">
+        <text class="menu-name">退出登录</text>
+        <text class="menu-arrow">›</text>
+      </view>
+      <view class="menu" bindtap="cancelAccount">
+        <text class="menu-name">账号注销</text>
+        <text class="menu-arrow">›</text>
+      </view>
+    </view>
+
     <view class="notice">{{ct['profile.compliance'] || '合规声明：本平台不承诺全额返、不承诺保本、不形成资金池；阶梯优惠已算在商品售价里；排队分红只分平台真实利润；贡献值不能换现金。'}}</view>
 
-    <!-- 备案信息（公安联网备案 / ICP）：后台未配置时整块隐藏 -->
+    <!-- 网站 ICP / 公安联网备案号：后台未配置时整块隐藏。
+         小程序备案号由微信在发布后自动展示于「更多资料」，无需在此重复悬挂。 -->
     <view class="filing-block" wx:if="{{filing.icp || filing.police}}">
-      <view class="filing-line" wx:if="{{filing.icp}}" bindtap="copyFiling" data-no="{{filing.icp.no}}">ICP备案号：{{filing.icp.no}}</view>
+      <view class="filing-line" wx:if="{{filing.icp}}" bindtap="copyFiling" data-no="{{filing.icp.no}}">网站ICP备案号：{{filing.icp.no}}</view>
       <view class="filing-line" wx:if="{{filing.police}}" bindtap="copyFiling" data-no="{{filing.police.no}}">{{filing.police.no}}</view>
     </view>
 

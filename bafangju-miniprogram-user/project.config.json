@@ -7,7 +7,7 @@
     "es6": true,
     "postcss": true,
     "minified": true,
-    "urlCheck": false,
+    "urlCheck": true,
     "ignoreDevUnusedFiles": false,
     "compileWorklet": false,
     "uglifyFileName": false,

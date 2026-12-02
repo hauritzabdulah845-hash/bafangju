@@ -12,10 +12,10 @@ const fs = require('node:fs');
 const path = require('node:path');
 
 module.exports = function register(app, ctx) {
-  const { db, audit, upload, UPLOAD_DIR, PRIVATE_UPLOAD_DIR } = ctx;
+  const { db, audit, upload, contentSecurity, UPLOAD_DIR, PRIVATE_UPLOAD_DIR } = ctx;
 
   // 用途 purpose：entry=入驻证照（落私有目录，仅管理后台可查看）；material=商品广告素材（落公开目录，必须登录）
-  app.post('/api/upload', (req, res) => {
+  app.post('/api/upload', async (req, res) => {
     let identity = null;
     try {
       const body = req.body || {};
@@ -39,13 +39,34 @@ module.exports = function register(app, ctx) {
       const priv = purpose === upload.PURPOSE.ENTRY;
       const dir = priv ? PRIVATE_UPLOAD_DIR : UPLOAD_DIR;
       const name = upload.randomFileName(type.ext);
+      const url = priv ? `/uploads-private/${name}` : `/uploads/${name}`;
+      // ⑤ 公开素材先过内容安全：通过才直接可用；待审素材虽留档供复核，但业务引用会被拦截。
+      let security = { status: 'pass', provider: 'none' };
+      if (!priv) {
+        security = await contentSecurity.checkImage(db, {
+          buffer: buf, mime: type.mime, mediaUrl: url,
+          targetType: `${identity.tier}_upload`,
+          targetId: identity.tier === 'user' ? identity.id : '',
+          fetchImpl: undefined,
+        });
+        if (security.status === 'risky') {
+          audit(db, identity.actor, 'upload.content_rejected', { purpose, url, reviewId: security.reviewId });
+          return res.status(422).json({ error: '图片未通过安全检测，请更换后重试', code: 'CONTENT_REJECTED', reviewId: security.reviewId });
+        }
+      }
       fs.mkdirSync(dir, { recursive: true });
       fs.writeFileSync(path.join(dir, name), buf);
-      // ⑤ 记账 + 审计留痕
+      // ⑥ 记账 + 审计留痕
       for (const s of scopes) upload.consumeDailyQuota(db, s.scope, buf.length);
-      const url = priv ? `/uploads-private/${name}` : `/uploads/${name}`;
-      audit(db, identity.actor, 'upload.image', { tier: identity.tier, purpose, url, bytes: buf.length, ext: type.ext });
-      res.json({ ok: true, url, ext: type.ext, bytes: buf.length, scope: priv ? 'private' : 'public' });
+      audit(db, identity.actor, 'upload.image', {
+        tier: identity.tier, purpose, url, bytes: buf.length, ext: type.ext,
+        securityStatus: security.status, reviewId: security.reviewId || null,
+      });
+      res.json({
+        ok: true, url, ext: type.ext, bytes: buf.length, scope: priv ? 'private' : 'public',
+        securityStatus: security.status,
+        ...(security.status === 'review' ? { warning: '素材正在安全审核，审核通过后才能发布' } : {}),
+      });
     } catch (e) {
       const status = e.status || 400;
       if (status === 429 || status === 401 || status === 403) {

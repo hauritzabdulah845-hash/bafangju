@@ -35,6 +35,7 @@ GET /api/admin/advideos/pricing-preview
 GET /api/admin/alliance-orders
 GET /api/admin/audit
 GET /api/admin/content
+GET /api/admin/content-security/reviews
 GET /api/admin/catalog/categories
 GET /api/admin/catalog/products
 GET /api/admin/catalog/products/pending
@@ -59,6 +60,7 @@ GET /api/admin/settings/wxmp
 GET /api/admin/stats/daily
 GET /api/admin/task-config
 GET /api/admin/uploads/private/:name
+GET /api/admin/user-cancellations
 GET /api/admin/withdraw/requests
 GET /api/admin/withdraw/transfers
 GET /api/ads
@@ -108,6 +110,7 @@ GET /api/user/promotion/earnings
 GET /api/user/promotion/profile
 GET /api/user/promotion/qrcode
 GET /api/user/promotion/team
+GET /api/user/account/cancellation-check
 GET /api/user/profile
 GET /api/user/rebuy
 GET /api/user/withdraw/status
@@ -121,6 +124,7 @@ POST /api/admin/catalog/categories
 POST /api/admin/catalog/categories/update
 POST /api/admin/content/reset
 POST /api/admin/content/update
+POST /api/admin/content-security/resolve
 POST /api/admin/reward-withdrawals/approve
 POST /api/admin/reward-withdrawals/offline-confirm
 POST /api/admin/reward-withdrawals/offline-mark
@@ -191,6 +195,7 @@ POST /api/merchant/coupons/create
 POST /api/merchant/coupons/redeem
 POST /api/merchant/coupons/verify
 POST /api/merchant/login
+POST /api/merchant/logout
 POST /api/merchant/change-password
 POST /api/merchant/orders/ship
 POST /api/merchant/orders/verify
@@ -220,6 +225,7 @@ POST /api/user/appeals
 POST /api/user/bind-referral
 POST /api/user/login
 POST /api/user/logout
+POST /api/user/account/cancel
 POST /api/user/profile
 POST /api/user/realname
 POST /api/user/reward-withdraw
@@ -288,7 +294,7 @@ function indexOfMiddleware(fnName) {
   return -1;
 }
 
-test('路由清单与拆分前基线完全一致（220 条）', () => {
+test('路由清单与拆分前基线完全一致（230 条）', () => {
   const actual = collectRoutes();
   assert.strictEqual(actual.length, EXPECTED_ROUTES.length, `路由总数应为 ${EXPECTED_ROUTES.length}，实际 ${actual.length}`);
   const missing = EXPECTED_ROUTES.filter((r) => !actual.includes(r));

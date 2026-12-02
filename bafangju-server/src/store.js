@@ -232,7 +232,7 @@ const TABLE_DEFS = [
   ['adminAccounts'], ['adminSessions'], // 管理后台账号（scrypt 摘要）与登录会话
   ['adminUsers'], ['adminUserSessions'], // 子管理员账号（总账号创建/授权）与会话（V4.1）
   ['blacklist'], ['appeals'], ['riskAlerts'],
-  ['userSessions'], ['addressBook'], // 风控：黑名单/用户申诉/循环免单预警
+  ['userSessions'], ['addressBook'], ['userCancellations'], ['contentReviews'], // 用户会话、地址簿、账号注销、内容安全审核
   ['ruleConfirmations'], // 规则版本确认留档（V3.17 §5.2-1：用户确认过的规则版本 + 时间）
   ['uploadQuota'], // 上传每日配额计数（P0-3：按主体/IP/全局落库，重启不重置）
   ['opsSlides'],   // 首页运营轮播帧（后台可配：标题/副标题/按钮/跳转/图/排序/上下线）
@@ -296,6 +296,8 @@ function createStore(options = {}) {
     riskAlerts: mk('riskAlerts'),              // 循环免单等风险预警（不自动处置）
     userSessions: mk('userSessions'),          // 用户登录会话（token → userId，下单强制登录态）
     addressBook: mk('addressBook'),            // 收货地址簿（下单需选择，订单快照收货信息）
+    userCancellations: mk('userCancellations'), // 账号注销完成记录（只存处理摘要，不存敏感资料）
+    contentReviews: mk('contentReviews'),       // 内容安全检测/人工复核记录
     merchantApplications: mk('merchantApplications'), // 商家入驻资质申请
     ruleConfirmations: mk('ruleConfirmations'), // 规则版本确认留档（V3.17 §5.2-1：用户确认过的规则版本 + 时间）
     uploadQuota: mk('uploadQuota'),         // 上传每日配额计数（P0-3：id = 日期|作用域）

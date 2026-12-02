@@ -8,9 +8,95 @@
  */
 const fs = require('node:fs');
 const path = require('node:path');
+const crypto = require('node:crypto');
+
+const DEMO_MERCHANT_IDS = new Set([
+  'm_demo',
+  'm_nb_tea', 'm_nb_fruit', 'm_nb_hair',
+  'm_nb_game', 'm_nb_mart', 'm_nb_foot',
+]);
+
+function rotateMerchantCredential(m, adminAuth, now) {
+  m.token = crypto.randomBytes(24).toString('hex');
+  m.passwordHash = adminAuth.hashPassword(crypto.randomBytes(18).toString('base64url'));
+  m.mustChangePassword = true;
+  m.credentialRotatedAt = now;
+}
+
+/**
+ * 一次性轮换仍在使用公开默认口令 demo123456 的商家（含非演示商家）。
+ * 历史版本曾给所有缺密码商家统一回填该口令；只停用演示商家并不能消除真实商家被接管的风险。
+ * 扫描结果写入 switches 标记，后续重启不重复做 scrypt 全量校验；新建/重置口令由 merchant 域强校验兜底。
+ */
+function rotatePublicDefaultPasswords(db, { adminAuth, audit, now }) {
+  const key = 'security.publicDefaultMerchantScanV1';
+  if (db.switches.get(key)) return 0;
+  const ids = [];
+  for (const m of db.merchants.all()) {
+    if (!m.passwordHash || !adminAuth.verifyPassword('demo123456', m.passwordHash)) continue;
+    rotateMerchantCredential(m, adminAuth, now);
+    ids.push(m.id);
+  }
+  db.switches.set(key, { doneAt: now, rotated: ids.length });
+  if (ids.length) {
+    audit(db, 'system', 'security.default_merchant_password_rotated', { merchantIds: ids, count: ids.length });
+  }
+  return ids.length;
+}
+
+/**
+ * 生产环境一次性安全收口（幂等）。
+ * - 不删除商家/商品/券，避免破坏历史订单、核销和资金流水；
+ * - 演示商家停用并轮换 token、随机化密码，前台商品下架、优惠券暂停；
+ * - 非演示商家若仍使用公开默认口令，也只轮换凭据，不误伤正常经营数据；
+ * - 写入标记，后续重启不重复处理，也不覆盖运营之后的主动调整。
+ */
+function disableDemoData(db, { adminAuth, audit, now = new Date().toISOString() } = {}) {
+  const targets = db.merchants.where((m) => (
+    !m.demoDataDisabledAt && (m.seedTag === 'nearby_demo' || DEMO_MERCHANT_IDS.has(String(m.id)))
+  ));
+  const ids = new Set(targets.map((m) => String(m.id)));
+  for (const m of targets) {
+    m.status = 'disabled';
+    rotateMerchantCredential(m, adminAuth, now);
+    m.demoDataDisabledAt = now;
+  }
+
+  let offlinedProducts = 0;
+  let pausedCoupons = 0;
+  if (targets.length) {
+    for (const p of db.products.all()) {
+      if (!ids.has(String(p.merchantId)) || p.status === 'off_sale') continue;
+      p.status = 'off_sale';
+      offlinedProducts += 1;
+    }
+    for (const c of db.coupons.all()) {
+      if (!ids.has(String(c.merchantId)) || c.status !== 'valid') continue;
+      c.status = 'paused';
+      c.statusUpdatedAt = now;
+      pausedCoupons += 1;
+    }
+    audit(db, 'system', 'security.demo_data_disabled', {
+      merchantIds: [...ids],
+      disabledMerchants: targets.length,
+      offlinedProducts,
+      pausedCoupons,
+    });
+  }
+
+  // 演示商家之外，仍可能有历史真实商家使用公开默认口令；只轮换凭据，不停用店铺。
+  const rotatedDefaultPasswords = rotatePublicDefaultPasswords(db, { adminAuth, audit, now });
+  return {
+    disabledMerchants: targets.length,
+    offlinedProducts,
+    pausedCoupons,
+    rotatedDefaultPasswords,
+  };
+}
 
 /** 幂等数据迁移；db 为已建好的存储句柄 */
-function runMigrations(db, { adminAuth, audit }) {
+function runMigrations(db, { adminAuth, audit, disableDemoData: shouldDisableDemo = false } = {}) {
+  const demoData = shouldDisableDemo ? disableDemoData(db, { adminAuth, audit }) : null;
   // 历史商品补默认配送方式（快递到家，下单需收货地址）
   for (const p of db.products.all()) { if (!p.deliveryType) p.deliveryType = 'express'; }
   // 历史商品补"税费+通道费率"与"运营成本"，避免漏配导致分佣基数虚高（V3.4）
@@ -33,13 +119,15 @@ function runMigrations(db, { adminAuth, audit }) {
     }
   }
   // 历史商家补登录账号与初始密码（scrypt 摘要），并标记需改密（V3.8）
+  // 安全修正：不得再回填公开已知的 demo123456；随机密码不落日志，账号须由管理员重置后交付。
   for (const m of db.merchants.all()) {
     if (!m.username) m.username = m.name;
     if (!m.passwordHash) {
-      m.passwordHash = adminAuth.hashPassword('demo123456');
+      m.passwordHash = adminAuth.hashPassword(crypto.randomBytes(18).toString('base64url'));
       m.mustChangePassword = true;
+      m.token = crypto.randomBytes(24).toString('hex');
       audit(db, 'system', 'merchant.password_backfill', {
-        merchantId: m.id, username: m.username, note: '初始密码 demo123456，请管理员尽快重置',
+        merchantId: m.id, username: m.username, note: '已设置随机初始密码且不可找回，请管理员重置后交付',
       });
     }
   }
@@ -59,6 +147,7 @@ function runMigrations(db, { adminAuth, audit }) {
       }
     }
   }
+  return { demoData };
 }
 
-module.exports = { runMigrations };
+module.exports = { runMigrations, disableDemoData, DEMO_MERCHANT_IDS };

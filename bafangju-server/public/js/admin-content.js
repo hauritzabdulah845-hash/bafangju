@@ -39,6 +39,7 @@ async function loadContent() {
   const hint = document.getElementById('opsHint');
   if (hint) hint.textContent = `共 ${list.length} 帧 · 启用 ${list.filter((s) => s.enabled).length} 帧`;
   await loadContentTexts();
+  await loadContentSecurity();
 }
 
 // ==================== 文案配置 ====================
@@ -300,3 +301,44 @@ function opsPreviewImgLoaded(img) {
   });
   renderOpsPreview();
 })();
+
+// ==================== 内容安全复核 ====================
+const CS_STATUS = { pass: '通过', approved: '已放行', review: '待复核', risky: '风险', rejected: '已驳回' };
+const CS_KIND = { text: '文本', image: '图片', video: '视频' };
+
+async function loadContentSecurity() {
+  const d = await authed('/api/admin/content-security/reviews?status=review&limit=100')
+    .then((r) => r.json()).catch(() => ({ reviews: [] }));
+  const list = d.reviews || [];
+  const hint = document.getElementById('csHint');
+  if (hint) hint.textContent = `待复核 ${list.length} 条`;
+  const body = document.querySelector('#csTable tbody');
+  if (!body) return;
+  body.innerHTML = list.map((r) => {
+    const target = [r.targetType, r.targetId].filter(Boolean).join(' / ') || '-';
+    const media = r.mediaUrl
+      ? `<a href="${escHtml(r.mediaUrl)}" target="_blank" rel="noopener">${escHtml(r.mediaUrl)}</a>`
+      : escHtml(r.content || '-');
+    const note = [r.provider, r.label, r.error, r.note].filter(Boolean).join(' · ') || '-';
+    return `<tr>
+      <td>${escHtml(String(r.createdAt || '').slice(0, 19).replace('T', ' '))}</td>
+      <td>${escHtml(CS_KIND[r.kind] || r.kind || '-')}</td>
+      <td><span class="tag ${r.status === 'review' ? 'red' : 'gray'}">${escHtml(CS_STATUS[r.status] || r.status)}</span></td>
+      <td>${escHtml(target)}</td>
+      <td style="max-width:360px;word-break:break-all">${media}</td>
+      <td style="max-width:260px;word-break:break-all">${escHtml(note)}</td>
+      <td><button class="sm" data-act="resolveContentSecurity" data-id="${escHtml(r.id)}" data-p1="true">放行</button>
+        <button class="sm plain" data-act="resolveContentSecurity" data-id="${escHtml(r.id)}" data-p1="false">驳回</button></td>
+    </tr>`;
+  }).join('') || '<tr><td colspan="7"><div class="empty"><div class="e-icon">✓</div>暂无待复核内容</div></td></tr>';
+}
+
+async function resolveContentSecurity(id, approved) {
+  const yes = approved === true || approved === 'true';
+  const note = yes ? '' : (prompt('请填写驳回原因（会联动下架关联内容）', '内容不符合发布规范') || '');
+  if (!yes && !note) return;
+  const r = await post('/api/admin/content-security/resolve', { id, approved: yes, note });
+  if (r && r.error) { toast('处理失败：' + r.error, 'err'); return; }
+  toast(yes ? '已放行' : '已驳回');
+  loadContentSecurity();
+}

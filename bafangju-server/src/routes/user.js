@@ -10,7 +10,7 @@
  * - 提现收款人 openid 只在服务端持有，登录时自动绑定，用户零操作。
  */
 module.exports = function register(app, ctx) {
-  const { db, svc, audit, auth, wxmp, risk, promotion, withdraw, userAccount, fulfillment, coupon, fenToYuan, requireUser, pub, bizdate, adReward, adCenter } = ctx;
+  const { db, svc, audit, auth, wxmp, risk, promotion, withdraw, userAccount, fulfillment, coupon, fenToYuan, requireUser, pub, bizdate, adReward, adCenter, contentSecurity } = ctx;
 
   // ---------- 登录（V3.9：微信 code2session + 本地幂等；未配置商户参数时降级为开发态） ----------
   app.post('/api/user/login', async (req, res) => {
@@ -19,6 +19,14 @@ module.exports = function register(app, ctx) {
       // 配置统一来源：后台「系统设置」优先，回退环境变量（配置一次，登录/小程序码同时生效）
       const wxCfg = wxmp.getConfig(db);
       const wxConfigured = !!(wxCfg.appid && wxCfg.secret);
+      const isProd = String(process.env.NODE_ENV || '').toLowerCase() === 'production';
+      // 生产环境绝不因缺配置而降级为 devMode：未配置完整微信参数时直接拒绝登录。
+      if (isProd && !wxConfigured) {
+        return res.status(503).json({
+          error: '微信登录暂不可用，请稍后重试',
+          code: 'WECHAT_LOGIN_NOT_CONFIGURED',
+        });
+      }
       const issue = (userId, extra) => ({
         ...extra,
         userId,
@@ -27,12 +35,28 @@ module.exports = function register(app, ctx) {
       const legacyUserId = req.user ? req.user.id : null; // 有效会话可用于认领老账号
 
       if (code) {
+        // 微信登录成功后的建档/占位昵称替换前先过内容安全；生产缺配置已在上方拒绝。
+        let nicknameReview = null;
+        if (nickname && String(nickname).trim()) {
+          nicknameReview = await contentSecurity.assertText(db, {
+            content: String(nickname).trim(), scene: 1, targetType: 'user_nickname',
+          });
+        }
         const r = await auth.loginWithCode(db, {
           code, nickname,
           appid: wxCfg.appid, secret: wxCfg.secret,
           devSeed: deviceId,
           legacyUserId,
         });
+        if (isProd && r.devMode) {
+          return res.status(503).json({
+            error: '微信登录暂不可用，请稍后重试',
+            code: 'WECHAT_LOGIN_NOT_CONFIGURED',
+          });
+        }
+        if (nicknameReview && nicknameReview.reviewId) {
+          db.contentReviews.update(nicknameReview.reviewId, { targetType: 'user', targetId: r.userId });
+        }
         if (risk.isBlacklisted(db, r.userId)) return res.status(403).json({ error: '账号已被限制使用，如有疑问请通过客服申诉' });
         // 登录即绑定收款微信（openid 服务端持有自动换绑，用户零操作；供未来提现通道使用）
         try {
@@ -47,6 +71,12 @@ module.exports = function register(app, ctx) {
 
       // 无 code：仅开发态允许（生产必须微信登录，避免绕过微信身份）
       if (wxConfigured) return res.status(400).json({ error: '请使用微信登录（未收到 code）' });
+      let nicknameReview = null;
+      if (nickname && String(nickname).trim()) {
+        nicknameReview = await contentSecurity.assertText(db, {
+          content: String(nickname).trim(), scene: 1, targetType: 'user_nickname',
+        });
+      }
       const devId = String(deviceId || '').trim();
       if (!devId && !nickname) return res.status(400).json({ error: 'code、deviceId 或 nickname 至少一项' });
       let userId; let created = false;
@@ -57,6 +87,9 @@ module.exports = function register(app, ctx) {
       } else {
         const u = db.users.insert({ nickname, createdAt: new Date().toISOString() });
         userId = u.id; created = true;
+      }
+      if (nicknameReview && nicknameReview.reviewId) {
+        db.contentReviews.update(nicknameReview.reviewId, { targetType: 'user', targetId: userId });
       }
       if (risk.isBlacklisted(db, userId)) return res.status(403).json({ error: '账号已被限制使用，如有疑问请通过客服申诉' });
       audit(db, 'user', 'login', { userId, devMode: true, created });
@@ -71,7 +104,7 @@ module.exports = function register(app, ctx) {
     res.json({ userId: req.user.id, nickname: u.nickname || '', avatarUrl: u.avatarUrl || '' });
   });
 
-  app.post('/api/user/profile', requireUser, (req, res) => {
+  app.post('/api/user/profile', requireUser, async (req, res) => {
     try {
       const body = req.body || {};
       const patch = {};
@@ -79,21 +112,27 @@ module.exports = function register(app, ctx) {
         const nickname = String(body.nickname).trim();
         if (!nickname) return res.status(400).json({ error: '昵称不能为空' });
         if (nickname.length > 20) return res.status(400).json({ error: '昵称不能超过 20 个字符' });
+        await contentSecurity.assertText(db, {
+          content: nickname, openid: req.user.openid || '', scene: 1,
+          targetType: 'user', targetId: req.user.id,
+        });
         patch.nickname = nickname;
       }
       if (body.avatarUrl != null) {
         const avatarUrl = String(body.avatarUrl).trim();
-        // 头像只接受本站上传目录或 https 资源，避免把任意 URL 写进资料页
-        if (avatarUrl && !(avatarUrl.startsWith('/uploads/') || /^https:\/\//i.test(avatarUrl))) {
-          return res.status(400).json({ error: '头像地址不合法' });
+        // 头像只接受本站上传目录或微信头像 CDN；其他外链无法做内容安全检测，直接拒绝。
+        const wxAvatar = /^https:\/\/(?:[a-z0-9-]+\.)*(?:qlogo\.cn|qpic\.cn)\//i.test(avatarUrl);
+        if (avatarUrl && !(avatarUrl.startsWith('/uploads/') || wxAvatar)) {
+          return res.status(400).json({ error: '头像地址不合法，请使用微信头像或重新上传' });
         }
+        if (avatarUrl) contentSecurity.assertMediaUrl(db, { url: avatarUrl, kind: 'image', targetType: 'user', targetId: req.user.id });
         patch.avatarUrl = avatarUrl;
       }
       if (!Object.keys(patch).length) return res.status(400).json({ error: '没有需要更新的字段' });
       const u = db.users.update(req.user.id, patch);
       audit(db, 'user', 'user.profile_update', { userId: req.user.id, fields: Object.keys(patch) });
       res.json({ ok: true, userId: u.id, nickname: u.nickname || '', avatarUrl: u.avatarUrl || '' });
-    } catch (e) { res.status(400).json({ error: e.message }); }
+    } catch (e) { res.status(e.status || 400).json({ error: e.message, code: e.code }); }
   });
 
   // ---------- 收货地址簿（登录态） ----------
@@ -117,6 +156,33 @@ module.exports = function register(app, ctx) {
   app.post('/api/user/logout', requireUser, (req, res) => {
     userAccount.revokeSession(db, req.userToken);
     res.json({ ok: true });
+  });
+
+  // ---------- 账号注销（自助）：先预检阻塞条件，再吊销会话并删除/匿名化个人信息 ----------
+  app.get('/api/user/account/cancellation-check', requireUser, (req, res) => {
+    const blockers = userAccount.cancellationBlockers(db, req.user.id);
+    res.json({
+      canCancel: blockers.length === 0,
+      blockers,
+      notice: '注销后无法恢复；订单、支付、退款等依法需留痕的记录将在匿名账号下按法规期限保留。',
+    });
+  });
+  app.post('/api/user/account/cancel', requireUser, (req, res) => {
+    try {
+      if (!req.body || req.body.confirm !== true) {
+        return res.status(400).json({ error: '请确认已知晓注销后果' });
+      }
+      const result = userAccount.cancelAccount(db, {
+        userId: req.user.id,
+        reasonCode: String(req.body.reasonCode || 'other'),
+      });
+      res.json(result);
+    } catch (e) {
+      if (e.code === 'CANCELLATION_BLOCKED') {
+        return res.status(409).json({ error: e.message, code: e.code, blockers: e.blockers || [] });
+      }
+      res.status(400).json({ error: e.message });
+    }
   });
 
   // ---------- 规则版本确认留档（V3.3 §5.2-1 / §15-11） ----------

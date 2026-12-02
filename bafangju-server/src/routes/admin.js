@@ -18,7 +18,7 @@ module.exports = function register(app, ctx) {
     db, audit, svc, adminAuth, loginLimiter, bizdate, wxmp, risk, coupon, ad, ladder, quarter, dividend,
     commission, transfer, merchant, fulfillment, orderIndex, withdraw, levelDomain, catalog, ops, content,
     fenToYuan, ensureWxRefund, PRIVATE_UPLOAD_DIR, UPLOAD_DIR, upload, adReward, adCenter, adminUsers,
-    refund, applyRefundResult, syncRefundOrder,
+    refund, applyRefundResult, syncRefundOrder, contentSecurity,
   } = ctx;
 
   // ---------- 管理后台鉴权（必须先于本文件所有 /api/admin/* 路由注册） ----------
@@ -303,6 +303,30 @@ module.exports = function register(app, ctx) {
     res.json(content.resetContent(db, { key: req.body.key, operator: req.admin.username }));
   }));
 
+  // ---------- 内容安全：文本/图片检测记录与视频/异常结果人工复核 ----------
+  app.get('/api/admin/content-security/reviews', (req, res) => {
+    const status = String(req.query.status || '');
+    const kind = String(req.query.kind || '');
+    const limit = Math.min(500, Math.max(1, Number(req.query.limit) || 200));
+    const list = db.contentReviews.all()
+      .filter((r) => (!status || r.status === status) && (!kind || r.kind === kind))
+      .sort((a, b) => String(b.createdAt || '').localeCompare(String(a.createdAt || '')))
+      .slice(0, limit);
+    res.json({ reviews: list });
+  });
+  app.post('/api/admin/content-security/resolve', (req, res) => {
+    try {
+      const row = contentSecurity.resolveReview(db, {
+        id: req.body.id,
+        approved: req.body.approved === true,
+        note: req.body.note,
+        operator: req.admin.username,
+        actorId: req.admin.uid,
+      });
+      res.json({ ok: true, review: row });
+    } catch (e) { res.status(400).json({ error: e.message }); }
+  });
+
   // ---------- 首页运营位：轮播运营帧（后台可配，改活动不用发版）----------
   app.get('/api/admin/ops-slides', (req, res) => {
     res.json({ slides: ops.adminListOpsSlides(db), actions: ops.ACTIONS, tones: ops.TONES });
@@ -322,7 +346,7 @@ module.exports = function register(app, ctx) {
   }));
 
   // ---------- 后台素材上传（运营帧图 / 类目图标；落公开目录，审计留痕）----------
-  app.post('/api/admin/upload', (req, res) => {
+  app.post('/api/admin/upload', async (req, res) => {
     try {
       const buf = upload.decodeImagePayload(req.body?.dataBase64);
       const type = upload.detectImageType(buf);
@@ -332,10 +356,24 @@ module.exports = function register(app, ctx) {
       upload.assertMinuteRate(`min:ip:${ip}`, 60);
       fs.mkdirSync(UPLOAD_DIR, { recursive: true });
       const name = upload.randomFileName(type.ext);
-      fs.writeFileSync(path.join(UPLOAD_DIR, name), buf);
       const url = `/uploads/${name}`;
-      audit(db, req.admin.username, 'upload.image', { tier: 'admin', purpose: 'material', url, bytes: buf.length, ext: type.ext });
-      res.json({ ok: true, url, ext: type.ext, bytes: buf.length });
+      // 后台素材同样先检测；后台运营位没有二次审核，因此只接受 pass，不接受待审。
+      const security = await contentSecurity.checkImage(db, {
+        buffer: buf, mime: type.mime, mediaUrl: url, targetType: 'admin_upload',
+      });
+      if (security.status !== 'pass') {
+        const risky = security.status === 'risky';
+        return res.status(422).json({
+          error: risky ? '图片未通过安全检测，请更换后重试' : '图片安全检测暂不可用，请稍后重试',
+          code: risky ? 'CONTENT_REJECTED' : 'CONTENT_REVIEW_PENDING',
+          reviewId: security.reviewId,
+        });
+      }
+      fs.writeFileSync(path.join(UPLOAD_DIR, name), buf);
+      audit(db, req.admin.username, 'upload.image', {
+        tier: 'admin', purpose: 'material', url, bytes: buf.length, ext: type.ext, securityStatus: security.status,
+      });
+      res.json({ ok: true, url, ext: type.ext, bytes: buf.length, securityStatus: security.status });
     } catch (e) {
       res.status((e && e.status) || 400).json({ error: (e && e.message) || '上传失败' });
     }
@@ -398,6 +436,10 @@ module.exports = function register(app, ctx) {
     } catch (e) { res.status(400).json({ error: e.message }); }
   });
   app.get('/api/admin/risk/blacklist', (req, res) => res.json(db.blacklist.all()));
+  // 账号注销完成记录：只含处理摘要，不含地址、openid 等已删除资料
+  app.get('/api/admin/user-cancellations', (req, res) => {
+    res.json([...db.userCancellations.all()].sort((a, b) => (a.completedAt < b.completedAt ? 1 : -1)));
+  });
   app.get('/api/admin/risk/appeals', (req, res) => {
     res.json([...db.appeals.all()].sort((a, b) => (a.createdAt < b.createdAt ? 1 : -1)));
   });
@@ -665,22 +707,37 @@ module.exports = function register(app, ctx) {
     } catch (e) { res.status(400).json({ error: e.message }); }
   });
 
-  app.post('/api/admin/adslots/review', (req, res) => {
+  app.post('/api/admin/adslots/review', async (req, res) => {
     try {
+      const approved = req.body.approved === true;
+      if (approved) {
+        const old = db.adBookings.get(String(req.body.bookingId || ''));
+        if (old && old.imageUrl) {
+          contentSecurity.approveMediaForPublish(db, {
+            urls: [old.imageUrl], operator: req.admin.username, actorId: req.admin.uid,
+          });
+        }
+      }
       const b = ad.reviewBooking(db, {
         bookingId: req.body.bookingId,
-        approved: req.body.approved === true,
+        approved,
         note: req.body.note,
         operator: req.admin.username,
       });
       res.json({ ok: true, booking: b });
-    } catch (e) { res.status(400).json({ error: e.message }); }
+    } catch (e) { res.status(e.status || 400).json({ error: e.message, code: e.code }); }
   });
 
   // 平台代投轮播广告位（V4.3 额度制）：商家线下打款 → 后台发额度 → 工作人员代上广告并扣额度。
   // 服务端算价（不收前端费用），创建即上线；权限沿用 /adslots 前缀 → adCenter。
-  app.post('/api/admin/adslots/book', (req, res) => {
+  app.post('/api/admin/adslots/book', async (req, res) => {
     try {
+      await contentSecurity.assertText(db, {
+        content: req.body.title, scene: 3, targetType: 'ad_booking',
+      });
+      if (req.body.imageUrl) {
+        contentSecurity.assertMediaUrl(db, { url: req.body.imageUrl, kind: 'image', targetType: 'ad_booking' });
+      }
       const r = adCenter.adminBookAdSlot(db, {
         slotId: req.body.slotId,
         merchantId: req.body.merchantId,
@@ -692,7 +749,7 @@ module.exports = function register(app, ctx) {
         operator: req.admin.username,
       });
       res.json({ ok: true, ...r });
-    } catch (e) { res.status(400).json({ error: e.message }); }
+    } catch (e) { res.status(e.status || 400).json({ error: e.message, code: e.code }); }
   });
 
   // ---------- 提现收款人 openid 绑定（后台补录） ----------
@@ -992,21 +1049,44 @@ module.exports = function register(app, ctx) {
       const name = upload.randomFileName(type.ext);
       fs.writeFileSync(path.join(UPLOAD_DIR, name), buf);
       const url = `/uploads/${name}`;
-      audit(db, req.admin.username, 'upload.video', { tier: 'admin', purpose: 'material', url, bytes: buf.length, ext: type.ext });
-      res.json({ ok: true, url, ext: type.ext, bytes: buf.length });
+      const security = contentSecurity.queueMediaReview(db, {
+        mediaUrl: url, kind: 'video', targetType: 'ad_video_upload', operator: req.admin.username,
+      });
+      audit(db, req.admin.username, 'upload.video', {
+        tier: 'admin', purpose: 'material', url, bytes: buf.length, ext: type.ext,
+        securityStatus: security.status, reviewId: security.reviewId,
+      });
+      res.json({
+        ok: true, url, ext: type.ext, bytes: buf.length, securityStatus: security.status,
+        ...(security.status === 'review' ? { warning: '视频已进入安全待审，审核广告计划时一并复核' } : {}),
+      });
     } catch (e) {
       res.status((e && e.status) || 400).json({ error: (e && e.message) || '上传失败' });
     }
   });
 
   /** 统一包装：域函数抛业务错 → 400，不把异常泡到全局 */
-  const ac = (fn) => (req, res) => {
-    try { res.json({ ok: true, ...fn(req) }); }
-    catch (e) { res.status(400).json({ error: e.message }); }
+  const ac = (fn) => async (req, res) => {
+    try { res.json({ ok: true, ...(await fn(req)) }); }
+    catch (e) { res.status(e.status || 400).json({ error: e.message, code: e.code }); }
   };
-  app.post('/api/admin/advideos/material', ac((req) => ({
-    video: adCenter.updateVideoMaterial(db, { ...req.body, operator: req.admin.username || 'admin' }),
-  })));
+  app.post('/api/admin/advideos/material', ac(async (req) => {
+    const b = req.body || {};
+    if (b.title !== undefined) {
+      await contentSecurity.assertText(db, { content: b.title, scene: 3, targetType: 'ad_video', targetId: b.videoId });
+    }
+    if (b.videoUrl !== undefined) {
+      contentSecurity.assertMediaUrl(db, {
+        url: b.videoUrl, kind: 'video', targetType: 'ad_video', targetId: b.videoId, allowReview: true,
+      });
+    }
+    if (b.coverUrl !== undefined) {
+      contentSecurity.assertMediaUrl(db, {
+        url: b.coverUrl, kind: 'image', targetType: 'ad_video', targetId: b.videoId, allowReview: true,
+      });
+    }
+    return { video: adCenter.updateVideoMaterial(db, { ...b, operator: req.admin.username || 'admin' }) };
+  }));
   app.post('/api/admin/advideos/append-budget', ac((req) => ({
     video: adCenter.appendBudgetWithQuota(db, { ...req.body, operator: req.admin.username || 'admin' }),
   })));
@@ -1030,19 +1110,33 @@ module.exports = function register(app, ctx) {
     quota: adCenter.grantQuota(db, { ...req.body, operator: req.admin.username || 'admin' }),
   })));
 
-  app.post('/api/admin/advideos/create', (req, res) => {
+  app.post('/api/admin/advideos/create', async (req, res) => {
     try {
+      const b = req.body || {};
+      await contentSecurity.assertText(db, { content: b.title, scene: 3, targetType: 'ad_video' });
+      contentSecurity.assertMediaUrl(db, { url: b.videoUrl, kind: 'video', targetType: 'ad_video', allowReview: true });
+      contentSecurity.assertMediaUrl(db, { url: b.coverUrl, kind: 'image', targetType: 'ad_video', allowReview: true });
       // 后台代建同样受商家广告额度约束（V4.3：与商家自助同一口径，堵掉"后台可无限冻结"缺口）
-      const v = adCenter.createVideoWithQuota(db, { ...req.body, operator: req.admin.username || 'admin' });
+      const v = adCenter.createVideoWithQuota(db, { ...b, operator: req.admin.username || 'admin' });
       res.json({ ok: true, video: v });
-    } catch (e) { res.status(400).json({ error: e.message }); }
+    } catch (e) { res.status(e.status || 400).json({ error: e.message, code: e.code }); }
   });
 
-  app.post('/api/admin/advideos/review', (req, res) => {
+  app.post('/api/admin/advideos/review', async (req, res) => {
     try {
-      const v = adCenter.reviewVideoWithQuota(db, { ...req.body, operator: req.admin.username || 'admin' });
+      const approved = req.body.approved === true;
+      if (approved) {
+        const old = db.adVideos.get(String(req.body.videoId || ''));
+        if (old) {
+          // 计划审核即素材人工复核：通过时放行待审视频/封面，驳回时不自动改素材状态。
+          contentSecurity.approveMediaForPublish(db, {
+            urls: [old.videoUrl, old.coverUrl], operator: req.admin.username || 'admin', actorId: req.admin.uid,
+          });
+        }
+      }
+      const v = adCenter.reviewVideoWithQuota(db, { ...req.body, approved, operator: req.admin.username || 'admin' });
       res.json({ ok: true, video: adReward.adminVideoView(db, v) });
-    } catch (e) { res.status(400).json({ error: e.message }); }
+    } catch (e) { res.status(e.status || 400).json({ error: e.message, code: e.code }); }
   });
 
   app.post('/api/admin/advideos/offline', (req, res) => {

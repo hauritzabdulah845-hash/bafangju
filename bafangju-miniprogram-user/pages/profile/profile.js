@@ -69,11 +69,20 @@ Page({
     this.loadFiling();
     content.ready().then(() => this.applyContent());
   },
-  // 备案信息：号未下来时接口返回 null，界面整块隐藏
+  // 备案信息：这里展示的是网站 ICP / 公安联网备案号，不是微信自动展示的小程序备案号。
+  // 后台留空时必须同步清空页面数据，避免后台撤号后本次页面会话仍残留旧号。
   loadFiling() {
     api.get('/api/filing').then((d) => {
-      if (d && (d.icp || d.police)) this.setData({ filing: { icp: d.icp || null, police: d.police || null } });
-    }).catch(() => {});
+      this.setData({
+        filing: {
+          icp: (d && d.icp) || null,
+          police: (d && d.police) || null,
+        },
+      });
+    }).catch(() => {
+      // 接口异常时也不继续展示可能已失效的旧备案号。
+      this.setData({ filing: { icp: null, police: null } });
+    });
   },
   // 点击备案号：复制到剪贴板（小程序无法直接打开外部 http 链接，合规展示以备案号文字为准）
   copyFiling(e) {
@@ -165,5 +174,69 @@ Page({
   copyId() {
     if (!this.data.userId) return;
     wx.setClipboardData({ data: String(this.data.userId) });
+  },
+  /** 只清本地用户会话；商家工作台是独立身份，不在这里退出 */
+  clearUserSession() {
+    try {
+      wx.removeStorageSync('userToken');
+      wx.removeStorageSync('userId');
+      wx.removeStorageSync('avatarUrl');
+    } catch (e) { /* ignore */ }
+    app.globalData.userId = '';
+    app.globalData.nickname = '';
+    app.globalData.avatarUrl = '';
+    app.globalData.token = '';
+    this.setData({ userId: '', nickname: '未登录', avatarUrl: '' });
+  },
+  logout() {
+    wx.showModal({
+      title: '退出登录',
+      content: '退出后将清除本机用户登录状态；商家工作台登录态不受影响。',
+      success: (r) => {
+        if (!r.confirm) return;
+        api.logout().then(() => {
+          this.clearUserSession();
+          wx.reLaunch({ url: '/pages/index/index' });
+        });
+      },
+    });
+  },
+  /** 账号注销：先预检进行中订单/资金/提现，再二次确认；成功后旧 token 立即失效 */
+  cancelAccount() {
+    api.get('/api/user/account/cancellation-check').then((check) => {
+      if (!check || !check.canCancel) {
+        const list = ((check && check.blockers) || []).map((b) => '· ' + b.message).join('\n');
+        wx.showModal({
+          title: '暂不能注销',
+          content: list || '账号状态暂不允许自助注销，请联系客服处理。',
+          showCancel: false,
+        });
+        return;
+      }
+      wx.showModal({
+        title: '确认注销账号',
+        content: '注销后账号无法恢复，地址、消息和登录会话将被删除，头像昵称等资料将匿名化。订单、支付、退款等依法需留痕的记录会在匿名账号下保留。',
+        confirmText: '确认注销',
+        confirmColor: '#B02A30',
+        success: (r) => {
+          if (!r.confirm) return;
+          api.post('/api/user/account/cancel', { confirm: true, reasonCode: 'privacy' })
+            .then(() => {
+              this.clearUserSession();
+              wx.showModal({
+                title: '账号已注销',
+                content: '本机登录状态已清除。若需再次使用，可重新注册新账号。',
+                showCancel: false,
+                success: () => wx.reLaunch({ url: '/pages/index/index' }),
+              });
+            })
+            .catch((err) => wx.showModal({
+              title: '注销未完成',
+              content: (err && err.message) || '请稍后重试或联系客服',
+              showCancel: false,
+            }));
+        },
+      });
+    }).catch(() => wx.showToast({ title: '暂时无法检查注销条件', icon: 'none' }));
   },
 });

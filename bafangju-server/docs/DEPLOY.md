@@ -107,11 +107,12 @@ server {
     ssl_certificate     /etc/nginx/ssl/bfjzs.com.pem;
     ssl_certificate_key /etc/nginx/ssl/bfjzs.com.key;
 
-    client_max_body_size 8m;   # 上传接口单文件上限 4MB，base64 报文约 5.4MB（<1m 会被 nginx 直接 413 拦掉）
+    client_max_body_size 40m;  # 视频上限 24MB，base64 后约 32MB；同时覆盖 4MB 图片的 base64 报文
 
     location / {
         proxy_pass http://127.0.0.1:3000;
         proxy_set_header Host $host;
+        proxy_set_header X-Forwarded-Proto $scheme;   # 让 Express 正确识别 HTTPS，生成 https 绝对地址
         proxy_set_header X-Real-IP $remote_addr;
         proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;   # 上传限流按真实客户端 IP 计量，需配合 TRUST_PROXY=1
         # 微信支付回调需要原始 body：不要在任何 location 上开启 body 改写/压缩
@@ -157,11 +158,13 @@ server {
 ## 七、上线 Checklist
 
 - [ ] `ADMIN_USER`/`ADMIN_PASSWORD` 已配置，且 `ADMIN_PASSWORD` 满足 **长度大于 10 位且含字母与数字**（否则服务拒绝启动）；审计中无 `devDefault` 告警、无 `admin.password_reset_from_env` 轮换记录
-- [ ] `WX_APPID`/`WX_SECRET` 已配置，小程序端真机登录验证通过
+- [ ] `WX_APPID`/`WX_SECRET` 已配置，小程序端真机登录验证通过（缺任一项生产服务拒绝启动）
+- [ ] 只上传 `bafangju-miniprogram-user` 一个代码包；AppID、备案主体、商户号一致；体验版开启域名校验后回归通过
+- [ ] 生产库无演示商家/商品/券；`security.demo_data_disabled` 审计已核对，所有保留商家均已重置初始密码
 - [ ] 商户号环境变量已配置，`/api/payment/prepay` 真实下单小额验证通过
 - [ ] `WX_PLATFORM_CERT` 已配置，回调验签通过（可观察 audit 中 `payment.notify_wx`）
 - [ ] nginx HTTPS + 合法域名 + 商户平台回调地址已配置
-- [ ] nginx `client_max_body_size` ≥ 8m 且透传 `X-Forwarded-For`，服务端 `TRUST_PROXY=1`（否则大图上传被 413 拦掉、上传限流失效）
+- [ ] nginx `client_max_body_size` ≥ 40m（24MB 视频 base64 后约 32MB）且透传 `X-Forwarded-Proto`、`X-Forwarded-For`，服务端 `TRUST_PROXY=1`（否则大文件上传被 413 拦掉、HTTPS 识别及上传限流失效）
 - [ ] `data/uploads-private`（入驻证照私有目录）权限最小化（非 web 进程用户可读即可），磁盘容量已纳入监控
 - [ ] SQLite 数据文件路径已纳入备份计划
 - [ ] 管理后台确认：合规开关全部为默认关闭态（间推/免单退款/提现/降级）

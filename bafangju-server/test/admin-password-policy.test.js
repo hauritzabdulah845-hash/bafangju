@@ -155,6 +155,7 @@ test('端到端：production 口令达标 → 服务正常启动并监听', asyn
     ADMIN_PASSWORD: STRONG_PWD,
     WX_MCHID: '1900000001',
     WX_APPID: 'wxapp',
+    WX_SECRET: 'test-secret',
     WX_MERCHANT_SERIAL: 'SERIAL01',
     WX_PRIVATE_KEY: privateKey.export({ type: 'pkcs1', format: 'pem' }).toString(),
   };

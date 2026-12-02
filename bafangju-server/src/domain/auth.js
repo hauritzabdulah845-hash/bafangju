@@ -53,7 +53,7 @@ function isPlaceholderNickname(nickname) {
 function loginOrRegister(db, { openid, nickname }) {
   if (!openid) throw new Error('openid 必填');
   const now = new Date().toISOString();
-  const exist = db.users.where((u) => u.openid === openid)[0];
+  const exist = db.users.where((u) => u.openid === openid && u.status !== 'deleted')[0];
   if (exist) {
     const patch = { lastLoginAt: now };
     if (nickname && nickname !== exist.nickname && isPlaceholderNickname(exist.nickname)) {
@@ -79,10 +79,10 @@ function loginOrRegister(db, { openid, nickname }) {
 async function loginWithCode(db, { code, nickname, appid, secret, devSeed, legacyUserId, fetchImpl }) {
   const session = await code2session({ code, appid, secret, devSeed, fetchImpl });
   // 已有该 openid 的账号：直接登录
-  const existing = db.users.where((u) => u.openid === session.openid)[0];
+  const existing = db.users.where((u) => u.openid === session.openid && u.status !== 'deleted')[0];
   if (!existing && legacyUserId) {
     const legacy = db.users.get(String(legacyUserId));
-    if (legacy && !legacy.openid) {
+    if (legacy && legacy.status !== 'deleted' && !legacy.openid) {
       db.users.update(legacy.id, {
         openid: session.openid,
         lastLoginAt: new Date().toISOString(),

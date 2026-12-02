@@ -14,7 +14,7 @@ const { audit } = require('../store');
 const CONTENT_DEFS = [
   // 备案信息（公安联网备案 / ICP 备案）—— 号下来后在后台填一次，官网/后台/H5/小程序自动生效
   // 留空即隐藏对应备案项；下面每个字段前端都有「有值才显示」的保护，未拿到号前不会露出占位文字。
-  { key: 'filing.icpNo', group: '备案信息', title: 'ICP 备案号', hint: '如：湘ICP备2026000123号；留空则官网页脚不显示 ICP 备案号', maxLen: 40 },
+  { key: 'filing.icpNo', group: '备案信息', title: '网站 ICP 备案号', hint: '如：湘ICP备2026000123号；这是网站备案号，不是小程序备案号；留空则不显示', maxLen: 40 },
   { key: 'filing.policeNo', group: '备案信息', title: '公安备案号', hint: '如：湘公网安备 43090002001234号；留空则各端不显示公安备案号', maxLen: 60 },
   { key: 'filing.policeLink', group: '备案信息', title: '公安备案查询链接', hint: '填公安机关下发的完整查询 URL（https:// 开头）；留空则用官网默认查询入口', maxLen: 300 },
   // 规则说明

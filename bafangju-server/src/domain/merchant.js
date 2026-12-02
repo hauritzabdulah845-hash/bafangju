@@ -27,7 +27,7 @@ function toCoord(v, min, max) {
  * 商家登录（V3.8）：账号 + 密码（scrypt 摘要，永不存明文）。
  * - 不再"输入名称即登录"，也不自动注册（必须经入驻审核 / 后台建档）；
  * - 密码错误统一提示"账号或密码错误"，不暴露账号是否存在；
- * - 停用商家直接拒绝；每次登录签发新 token（旧 token 仍有效，便于多端）。
+ * - 停用商家直接拒绝；每次登录签发新 token，旧 token 立即失效。
  */
 function merchantLogin(db, { username, password }) {
   const key = String(username || '').trim();
@@ -50,6 +50,15 @@ function merchantLogin(db, { username, password }) {
 function merchantByToken(db, token) {
   if (!token) return null;
   return db.merchants.where((m) => m.token === token)[0] || null;
+}
+
+/** 商家退出：轮换 token，当前及复用该 token 的会话立即失效（不依赖客户端清 storage） */
+function merchantLogout(db, token) {
+  const m = merchantByToken(db, token);
+  if (!m) return false;
+  m.token = crypto.randomBytes(24).toString('hex');
+  audit(db, m.id, 'merchant.logout', {});
+  return true;
 }
 
 /** 发放商家券（平台/商家操作）；券码唯一 */
@@ -176,9 +185,29 @@ function releaseExpiredAdSlots(db, { now = Date.now(), pendingHours = 72 } = {})
 // ---------- 管理后台商家管理（建档 / 启停 / 重置 token） ----------
 
 /**
+ * 解析管理员交付给商家的初始密码。
+ * - 未指定：生成随机密码，仅本次返回；
+ * - 显式指定：非生产至少 8 位，生产执行强口令策略，禁止 6 位弱口令绕过首次改密；
+ * - 无论是否自动生成，都标记 mustChangePassword，生产下改密前不得经营。
+ */
+function resolveInitialPassword(password) {
+  const supplied = password !== undefined && password !== null && String(password).length > 0;
+  if (!supplied) {
+    return { pwd: crypto.randomBytes(6).toString('base64url'), generated: true };
+  }
+  const pwd = String(password);
+  if (String(process.env.NODE_ENV || '').toLowerCase() === 'production') {
+    adminAuth.assertPasswordPolicy(pwd);
+  } else if (pwd.length < 8) {
+    throw new Error('初始密码至少 8 位');
+  }
+  return { pwd, generated: false };
+}
+
+/**
  * 管理员建档商家（V3.8）：同时创建登录账号（默认=商家名称）与密码（scrypt 摘要）。
  * 初始密码仅在本次返回，请管理员转交商家并提示登录后修改。
- * lat/lng：门店坐标（入驻地图选点），附近商家功能数据源，缺省不写。
+ * lat/lng：门店坐标（附近商家功能数据源），缺省不写。
  * @returns {{merchant:object, initialPassword:string}}
  */
 function adminCreateMerchant(db, { name, contact, username, password, category, address, lat, lng, operator = 'admin' }) {
@@ -187,7 +216,7 @@ function adminCreateMerchant(db, { name, contact, username, password, category, 
   const uname = String(username || name).trim();
   if (!uname) throw new Error('商家账号必填');
   if (db.merchants.where((m) => m.username === uname).length > 0) throw new Error('商家账号已存在');
-  const pwd = password && String(password).length >= 6 ? String(password) : crypto.randomBytes(4).toString('hex');
+  const initial = resolveInitialPassword(password);
   const token = crypto.randomBytes(24).toString('hex');
   const m = db.merchants.insert({
     name, contact: contact || '', status: 'active', token,
@@ -196,24 +225,24 @@ function adminCreateMerchant(db, { name, contact, username, password, category, 
     address: address || '',
     lat: toCoord(lat, -90, 90),
     lng: toCoord(lng, -180, 180),
-    passwordHash: adminAuth.hashPassword(pwd),
-    mustChangePassword: !password, // 自动生成的初始密码，首次登录后应修改
+    passwordHash: adminAuth.hashPassword(initial.pwd),
+    mustChangePassword: true,
     createdAt: new Date().toISOString(), createdBy: operator,
   });
-  audit(db, operator, 'merchant.create', { merchantId: m.id, name, username: uname, generatedPassword: !password });
-  return { merchant: m, initialPassword: pwd };
+  audit(db, operator, 'merchant.create', { merchantId: m.id, name, username: uname, generatedPassword: initial.generated });
+  return { merchant: m, initialPassword: initial.pwd };
 }
 
 /** 重置商家密码（V3.8）：旧 token 立即失效，需重新登录；返回新密码仅本次展示 */
 function adminResetMerchantPassword(db, { merchantId, password, operator = 'admin' }) {
   const m = db.merchants.get(String(merchantId));
   if (!m) throw new Error('商家不存在');
-  const pwd = password && String(password).length >= 6 ? String(password) : crypto.randomBytes(4).toString('hex');
-  m.passwordHash = adminAuth.hashPassword(pwd);
-  m.mustChangePassword = !password;
+  const initial = resolveInitialPassword(password);
+  m.passwordHash = adminAuth.hashPassword(initial.pwd);
+  m.mustChangePassword = true;
   m.token = crypto.randomBytes(24).toString('hex'); // 改密即踢下线
-  audit(db, operator, 'merchant.reset_password', { merchantId: m.id, name: m.name, generatedPassword: !password });
-  return { merchant: m, initialPassword: pwd };
+  audit(db, operator, 'merchant.reset_password', { merchantId: m.id, name: m.name, generatedPassword: initial.generated });
+  return { merchant: m, initialPassword: initial.pwd };
 }
 
 /**
@@ -420,4 +449,4 @@ function updateShopProfile(db, {
   return db.merchants.get(m.id);
 }
 
-module.exports = { merchantLogin, merchantByToken, merchantChangePassword, updateShopProfile, issueCoupon, verifyCoupon, bookAdSlot, releaseExpiredAdSlots, adminCreateMerchant, adminResetMerchantPassword, adminSetMerchantStatus, adminResetMerchantToken, adminListMerchants, submitEntryApplication, reviewEntryApplication, listEntryApplications };
+module.exports = { merchantLogin, merchantLogout, merchantByToken, merchantChangePassword, updateShopProfile, issueCoupon, verifyCoupon, bookAdSlot, releaseExpiredAdSlots, adminCreateMerchant, adminResetMerchantPassword, adminSetMerchantStatus, adminResetMerchantToken, adminListMerchants, submitEntryApplication, reviewEntryApplication, listEntryApplications };
