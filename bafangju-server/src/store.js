@@ -241,6 +241,8 @@ const TABLE_DEFS = [
   // 广告中心 V4.2：效果埋点 / 结算单 / 商家广告额度 / 额度流水
   ['adVideoEvents'], ['adVideoSettlements'], ['merchantAdQuota'], ['adQuotaFlows'],
   ['merchantFeeBills'], // 联盟服务费应收台账（核销即挂账，后台收款后才算平台实收）
+  // 商家运营治理（V4.7 Phase 2）：门店档案 / 异常工单 / 巡店整改
+  ['merchantStores'], ['merchantWorkOrders'], ['merchantInspections'],
 ];
 
 function createStore(options = {}) {
@@ -312,6 +314,9 @@ function createStore(options = {}) {
     merchantAdQuota: mk('merchantAdQuota'),     // 广告中心：商家广告额度（总后台审批发放）
     adQuotaFlows: mk('adQuotaFlows'),           // 广告中心：额度增减流水（不可篡改账本）
     merchantFeeBills: mk('merchantFeeBills'),   // 联盟服务费应收单（due -> paid；收款后才划储备专户）
+    merchantStores: mk('merchantStores'),      // 商家门店档案（默认一店，后续可扩多门店）
+    merchantWorkOrders: mk('merchantWorkOrders'), // 商家异常/整改工单（不改资金与审核状态机）
+    merchantInspections: mk('merchantInspections'), // 商家巡店与整改记录
     refundAnomalies: mk('refundAnomalies'),     // 退款异常队列（失败/关闭/长期处理中；后台可见并重试）
     switches: useSqlite ? new SwitchMap(sqlite) : new Map(Object.entries(require('./domain/config').DEFAULTS)),
     auditLogs: new AuditLog(useSqlite ? sqlite : null), // append-only

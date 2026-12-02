@@ -65,7 +65,7 @@
     <svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M2.8 4.6h10.4l-1 8.2a1 1 0 0 1-1 .9H4.8a1 1 0 0 1-1-.9l-1-8.2z"/><path d="M5.8 4.6 8 1.6l2.2 3"/></svg>
     商品管理<span class="nav-badge zero" id="badge-catalog">0</span>
   </div>
-  <div class="tab" data-pane="merchants" data-title="商家管理" data-sub="入驻审核 / 创建商家账号 / 联盟核销单与结算">
+  <div class="tab" data-pane="merchants" data-title="商家管理" data-sub="入驻审核 / 分级运营 / 数据权限 / 联盟核销与结算">
     <svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M2.2 5.4 4 2.4h8l1.8 3"/><path d="M2.6 5.4v8.2a1 1 0 0 0 1 1h8.8a1 1 0 0 0 1-1V5.4"/><path d="M6.2 5.4v-3h3.6v3"/><path d="M6.2 9.4h3.6"/></svg>
     商家管理<span class="nav-badge zero" id="badge-merchants">0</span>
   </div>
@@ -234,25 +234,107 @@
 <!-- ============ 商家管理 ============ -->
 <div class="pane" id="pane-merchants">
   <div class="card">
+    <h3>商家运营总览 <span class="h3-extra">数据按当前管理员的商家范围统计；区域/负责人只做运营分工，不进入资金链路</span></h3>
+    <div id="merchantSummary" class="kpis"></div>
+  </div>
+  <div class="card">
     <h3>入驻资质审核 <span class="h3-extra">商家在小程序提交 → 人工审核 → 通过后自动创建账号与初始密码（登录入口：「八方聚」小程序 我的 → 商家服务）</span></h3>
     <button class="sm" onclick="loadEntryApps()">刷新申请列表</button>
     <table id="entryApps" style="margin-top:10px;"><thead><tr><th>时间</th><th>名称/联系人</th><th>类目</th><th>地址</th><th>证照</th><th>状态</th><th style="width:170px">操作</th></tr></thead><tbody></tbody></table>
   </div>
   <div class="card">
-    <h3>创建商家账号 <span class="h3-extra">同时创建登录账号与初始密码，均仅展示一次</span></h3>
+    <h3>创建商家账号 <span class="h3-extra">同时创建登录账号与初始密码，均仅展示一次；区域/负责人仅用于运营分工</span></h3>
     <div class="frow">
       <div class="field"><div class="f-label">商家名称</div><input id="mchName" placeholder="营业执照全称" style="width:170px"></div>
       <div class="field"><div class="f-label">联系人 / 电话</div><input id="mchContact" placeholder="如 张三 138xxxx" style="width:150px"></div>
-      <div class="field"><div class="f-label">登录账号</div><input id="mchUsername" placeholder="默认同名称" style="width:190px"></div>
-      <div class="field"><div class="f-label">初始密码</div><input id="mchPassword" placeholder="留空自动生成" style="width:200px"></div>
+      <div class="field"><div class="f-label">登录账号</div><input id="mchUsername" placeholder="默认同名称" style="width:170px"></div>
+      <div class="field"><div class="f-label">初始密码</div><input id="mchPassword" placeholder="留空自动生成" style="width:150px"></div>
+      <div class="field"><div class="f-label">类目</div><input id="mchCategory" list="mchCategoryList" placeholder="如 餐饮美食" style="width:130px"></div>
+      <div class="field"><div class="f-label">区域</div><input id="mchRegion" list="mchRegionList" placeholder="如 Kent" style="width:120px"></div>
+      <div class="field"><div class="f-label">标签</div><input id="mchTags" placeholder="逗号分隔，最多 8 个" style="width:150px"></div>
+      <div class="field"><div class="f-label">资质到期日</div><input id="mchLicense" type="date" style="width:145px"></div>
+      <div class="field"><div class="f-label">运营负责人</div><select id="mchOwner" style="width:140px"><option value="">暂不分配</option></select></div>
+      <div class="field"><div class="f-label">门店地址</div><input id="mchAddress" placeholder="用于运营档案" style="width:190px"></div>
       <button class="sm" onclick="createMerchant()">创建</button>
       <span id="mchCreateResult" class="muted"></span>
     </div>
+    <datalist id="mchCategoryList"></datalist>
+    <datalist id="mchRegionList"></datalist>
   </div>
   <div class="card">
-    <h3>商家列表 <span class="h3-extra">停用后登录与既有 token 立即失效；收款 / 券数 / 坐标等完整资料点「详情」查看</span></h3>
-    <button class="sm" onclick="loadMerchants()">刷新</button>
-    <table id="merchants" style="margin-top:10px;"><thead><tr><th>名称</th><th>登录账号</th><th>联系人</th><th>状态</th><th>余额</th><th>挂账（欠款）</th><th style="width:230px">操作</th></tr></thead><tbody></tbody></table>
+    <h3>商家列表 <span class="h3-extra">服务端分页检索；停用后登录与既有 token 立即失效；完整资料点「详情」</span></h3>
+    <div class="frow">
+      <div class="field"><div class="f-label">关键词</div><input id="mfKeyword" placeholder="名称 / ID / 账号 / 电话 / 地址" style="width:190px" onkeydown="if(event.key==='Enter')loadMerchants(1)"></div>
+      <div class="field"><div class="f-label">状态</div><select id="mfStatus"><option value="">全部</option><option value="active">正常</option><option value="disabled">已停用</option></select></div>
+      <div class="field"><div class="f-label">区域</div><select id="mfRegion"><option value="">全部区域</option></select></div>
+      <div class="field"><div class="f-label">类目</div><select id="mfCategory"><option value="">全部类目</option></select></div>
+      <div class="field"><div class="f-label">负责人</div><select id="mfOwner"><option value="">全部负责人</option></select></div>
+      <div class="field"><div class="f-label">标签</div><select id="mfTag"><option value="">全部标签</option></select></div>
+      <div class="field"><div class="f-label">风险</div><select id="mfRisk"><option value="">全部</option><option value="normal">正常</option><option value="watch">关注</option><option value="rectification">限期整改</option></select></div>
+      <div class="field"><div class="f-label">资质</div><select id="mfLicense"><option value="">全部</option><option value="valid">正常</option><option value="expiring">30 天内到期</option><option value="expired">已过期</option><option value="missing">未登记</option></select></div>
+      <div class="field"><div class="f-label">分组</div><select id="mfGroup"><option value="">全部分组</option><option value="normal">普通</option><option value="key">重点</option><option value="risk">风险</option></select></div>
+      <div class="field"><div class="f-label">健康度</div><select id="mfHealth"><option value="">全部</option><option value="A">A 健康</option><option value="B">B 良好</option><option value="C">C 关注</option><option value="D">D 风险</option></select></div>
+      <div class="field"><div class="f-label">排序</div><select id="mfSort"><option value="createdAt_desc">最新创建</option><option value="name_asc">名称</option><option value="lastLogin_desc">最近登录</option><option value="license_asc">资质到期日</option></select></div>
+      <div class="field"><div class="f-label">每页</div><select id="mfPageSize"><option value="20">20</option><option value="50">50</option><option value="100">100</option></select></div>
+      <button class="sm" onclick="loadMerchants(1)">查询</button>
+      <button class="sm plain" onclick="resetMerchantFilters()">重置</button>
+      <button class="sm plain" onclick="exportMerchants()">导出当前筛选</button>
+    </div>
+    <div class="frow" id="merchantBatchBar" style="margin-top:12px;padding-top:12px;border-top:1px dashed var(--line)">
+      <span class="muted" style="padding-bottom:7px">批量操作（仅总账号可分配负责人/区域）：</span>
+      <div class="field"><div class="f-label">负责人</div><select id="batchOwner" style="width:140px"><option value="">不调整</option></select></div>
+      <div class="field"><div class="f-label">区域</div><input id="batchRegion" placeholder="留空不调整" style="width:120px"></div>
+      <div class="field"><div class="f-label">标签</div><input id="batchTags" placeholder="逗号分隔" style="width:140px"></div>
+      <div class="field"><div class="f-label">标签动作</div><select id="batchTagMode"><option value="add">追加</option><option value="remove">移除</option><option value="replace">覆盖</option></select></div>
+      <button class="sm" onclick="batchAssignMerchants()">批量更新</button>
+      <button class="sm plain" onclick="toggleMerchantImport()">批量导入</button>
+      <label class="sm plain" style="cursor:pointer;padding:6px 10px;border:1px solid var(--line);border-radius:6px">选择 CSV 文件<input type="file" accept=".csv,text/csv" style="display:none" onchange="readMerchantImportFile(this)"></label>
+    </div>
+    <table id="merchants" style="margin-top:10px;"><thead><tr><th><input type="checkbox" onclick="toggleAllMerchants(this)" title="全选"> 名称</th><th>登录账号</th><th>联系人 / 负责人</th><th>状态 / 风险 / 资质</th><th>余额</th><th>挂账（欠款）</th><th style="width:250px">操作</th></tr></thead><tbody></tbody></table>
+    <div id="merchantPager" class="frow" style="margin-top:10px;align-items:center"></div>
+  </div>
+  <div class="card" id="merchantImportCard" style="display:none">
+    <h3>批量导入商家 <span class="h3-extra">仅总账号；单次 ≤200 行；每行独立随机密码，不使用统一默认口令</span></h3>
+    <p class="muted">CSV 首行表头支持：名称、联系人、登录账号、类目、区域、标签、地址、资质到期日、纬度、经度、负责人ID。重名或账号重复的行会跳过并列出原因。</p>
+    <textarea id="merchantImportText" rows="7" style="width:100%;font-family:monospace" placeholder="名称,联系人,登录账号,类目,区域,标签,地址,资质到期日&#10;示例粮油店,张三 13800000000,,粮油食品,Kent,重点|粮油,Kent Main St,2027-12-31"></textarea>
+    <div style="margin-top:8px"><button class="sm" onclick="submitMerchantImport()">开始导入</button> <button class="sm plain" onclick="toggleMerchantImport()">收起</button></div>
+    <div id="merchantImportResult"></div>
+  </div>
+  <div class="card">
+    <h3>经营异常队列 <span class="h3-extra">只提醒、不自动处罚、不改资金；按当前数据范围统计；可直接转成整改工单</span></h3>
+    <div id="merchantExceptionSummary" class="frow"></div>
+    <table id="merchantExceptions" style="margin-top:10px"><thead><tr><th style="width:120px">异常类型</th><th>商家</th><th>负责人</th><th>说明</th><th style="width:210px">操作</th></tr></thead><tbody></tbody></table>
+  </div>
+  <div class="card">
+    <h3>运营看板 <span class="h3-extra">区域 / 负责人负载与健康度分布；只看运营指标，不进入资金与分佣口径</span></h3>
+    <div id="merchantDashboardKpis" class="kpis"></div>
+    <div class="frow" style="margin-top:12px;gap:16px;align-items:flex-start">
+      <div style="flex:1;min-width:320px">
+        <h4 style="margin:0 0 6px">区域分布</h4>
+        <table id="merchantRegionStats"><thead><tr><th>区域</th><th>商家数</th><th>正常</th><th>风险</th><th>资质过期</th><th>平均健康度</th></tr></thead><tbody></tbody></table>
+      </div>
+      <div style="flex:1;min-width:320px">
+        <h4 style="margin:0 0 6px">负责人负载</h4>
+        <table id="merchantOwnerStats"><thead><tr><th>负责人</th><th>商家数</th><th>平均健康度</th><th>在办工单</th><th>逾期</th></tr></thead><tbody></tbody></table>
+      </div>
+    </div>
+  </div>
+  <div class="card">
+    <h3>异常工单 <span class="h3-extra">系统提醒 → 商家整改 → 运营复核 → 关闭；工单只做协同留痕，不改商家状态、不动资金</span></h3>
+    <div class="frow">
+      <div class="field"><div class="f-label">状态</div><select id="woStatus" onchange="loadWorkOrders(1)"><option value="">全部</option><option value="open">待处理</option><option value="in_progress">处理中</option><option value="resolved">已解决</option><option value="closed">已关闭</option></select></div>
+      <button class="sm plain" onclick="loadWorkOrders()">刷新</button>
+      <span id="workOrderSummary" style="padding-bottom:7px"></span>
+    </div>
+    <table id="merchantWorkOrders" style="margin-top:10px"><thead><tr><th style="width:110px">状态</th><th>商家</th><th>工单</th><th>负责人</th><th style="width:105px">截止</th><th style="width:230px">操作</th></tr></thead><tbody></tbody></table>
+    <div id="workOrderPager" class="frow" style="margin-top:10px;align-items:center"></div>
+    <div class="frow" style="margin-top:8px;padding-top:10px;border-top:1px dashed var(--line)">
+      <div class="field"><div class="f-label">商家 ID</div><input id="woMerchantId" placeholder="如 m_xxx" style="width:150px"></div>
+      <div class="field" style="flex:1;min-width:200px"><div class="f-label">工单标题</div><input id="woTitle" placeholder="如：证照过期需更新" style="width:100%"></div>
+      <div class="field" style="flex:1;min-width:200px"><div class="f-label">说明</div><input id="woDetail" placeholder="补充说明（可选）" style="width:100%"></div>
+      <div class="field"><div class="f-label">截止日</div><input id="woDueAt" type="date"></div>
+      <button class="sm" onclick="createManualWorkOrder()">新建工单</button>
+    </div>
   </div>
   <div class="card">
     <h3>商家结算 <span class="h3-extra">按商家查看当月已赚 / 冻结 / 广告花费 / 提现（口径见接口说明）</span></h3>
@@ -729,6 +811,8 @@
       <div class="field"><div class="f-label">登录账号</div><input id="auName" placeholder="字母开头，3~20 位，如 yunying01" style="width:220px"></div>
       <div class="field"><div class="f-label">初始密码</div><input id="auPass" type="password" placeholder="&gt;10 位，含字母与数字" style="width:240px"></div>
       <div class="field"><div class="f-label">备注（谁在用）</div><input id="auNote" placeholder="如：平台方运营 张三" style="width:200px"></div>
+      <div class="field"><div class="f-label">商家数据范围</div><select id="auMerchantScope" style="width:150px"><option value="assigned">仅负责的商家</option><option value="region">指定区域商家</option><option value="all">全部商家</option></select></div>
+      <div class="field"><div class="f-label">负责区域（区域模式）</div><input id="auMerchantRegions" placeholder="Kent,Seattle" style="width:170px"></div>
       <button class="sm" onclick="createAdminUser()">创建账号</button>
       <span id="auCreateResult" class="muted"></span>
     </div>
@@ -740,7 +824,7 @@
   <div class="card">
     <h3>管理员列表 <span class="h3-extra">点权限标签可即时增减授权；停用后该账号下一次请求立即失效</span></h3>
     <button class="sm" onclick="loadAdminUsers()">刷新</button>
-    <table id="adminUsers" style="margin-top:10px;"><thead><tr><th>账号</th><th>权限</th><th>状态</th><th>最近登录</th><th>创建</th><th style="width:240px">操作</th></tr></thead><tbody></tbody></table>
+    <table id="adminUsers" style="margin-top:10px;"><thead><tr><th>账号</th><th>权限</th><th>商家数据范围</th><th>状态</th><th>最近登录</th><th>创建</th><th style="width:240px">操作</th></tr></thead><tbody></tbody></table>
   </div>
 </div>
 

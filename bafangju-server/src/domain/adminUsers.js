@@ -36,6 +36,69 @@ const PERMS = [
 ];
 const PERM_KEYS = PERMS.map((p) => p.key);
 
+/**
+ * 商家数据范围（仅在具备 merchants 模块权限时有意义）。
+ * - all：全部商家（历史子管理员未配置范围时保持原行为，避免升级后突然看不到数据）；
+ * - assigned：仅 ownerAdminId = 当前管理员不可变 uid 的商家；
+ * - region：仅 merchant.region 命中 merchantRegions 的商家。
+ * 新建子管理员默认 assigned，落实最小权限；总账号始终为 all。
+ */
+const MERCHANT_SCOPES = [
+  { key: 'all', label: '全部商家' },
+  { key: 'assigned', label: '仅负责的商家' },
+  { key: 'region', label: '指定区域商家' },
+];
+const MERCHANT_SCOPE_KEYS = MERCHANT_SCOPES.map((s) => s.key);
+
+function normalizeMerchantRegions(input) {
+  const arr = Array.isArray(input) ? input : String(input || '').split(/[,，、\n]/);
+  const out = [];
+  for (const raw of arr) {
+    const s = String(raw || '').trim().slice(0, 40);
+    if (s && !out.includes(s)) out.push(s);
+    if (out.length >= 20) break;
+  }
+  return out;
+}
+
+/**
+ * 归一化商家数据范围。新建默认 assigned；更新时调用方传入当前值作兜底。
+ * region 模式允许空区域（= 暂不授予任何商家），避免误把空值解释成 all。
+ */
+function normalizeMerchantScope(scope, regions, fallback = 'assigned') {
+  const mode = MERCHANT_SCOPE_KEYS.includes(scope) ? scope : fallback;
+  return {
+    merchantScope: mode,
+    merchantRegions: mode === 'region' ? normalizeMerchantRegions(regions) : [],
+  };
+}
+
+/** 历史账号无字段时回落 all；新建账号 create() 会显式写 assigned/region/all */
+function scopeOf(u) {
+  if (!u) return { merchantScope: 'all', merchantRegions: [] };
+  const mode = MERCHANT_SCOPE_KEYS.includes(u.merchantScope) ? u.merchantScope : 'all';
+  return {
+    merchantScope: mode,
+    merchantRegions: mode === 'region' ? normalizeMerchantRegions(u.merchantRegions) : [],
+  };
+}
+
+/** 行级数据权限判定：商家列表 / 详情 / 结算 / 联盟单等共用，禁止各路由各写一套 */
+function canAccessMerchant(scope, m) {
+  if (!m) return false;
+  if (!scope || scope.role === 'super') return true;
+  const mode = MERCHANT_SCOPE_KEYS.includes(scope.merchantScope) ? scope.merchantScope : 'all';
+  if (mode === 'all') return true;
+  if (mode === 'assigned') {
+    return !!scope.uid && String(m.ownerAdminId || '') === String(scope.uid);
+  }
+  if (mode === 'region') {
+    const regions = normalizeMerchantRegions(scope.merchantRegions);
+    return !!m.region && regions.includes(String(m.region));
+  }
+  return false;
+}
+
 /** 总账号专属（子管理员一律拒绝） */
 const SUPER_ONLY = ['/users'];
 
@@ -73,6 +136,8 @@ function permsRequired(method, rawPath) {
   if (p.startsWith('/orders')) return 'orders';
   if (p.startsWith('/refund-anomalies')) return 'orders'; // 退款异常队列与订单同权限
   if (p.startsWith('/catalog')) return 'catalog';
+  // 批量导入、跨商家分配负责人/区域属于高影响操作：仅总账号，避免子管理员越权改派或批量建号
+  if (p === '/merchants/import' || p === '/merchants/assign') return 'super';
   if (p.startsWith('/merchants') || p.startsWith('/merchant-applications')
     || p.startsWith('/alliance-orders') || p.startsWith('/uploads/private')) return 'merchants';
   // 广告中心可读取额度用于代投预览；发放/修改额度仍仅总账号
@@ -122,12 +187,15 @@ function normalizePerms(list) {
 /** 对外视图：绝不返回摘要 */
 function pub(u) {
   if (!u) return null;
+  const scope = scopeOf(u);
   return {
     uid: u.uid || '',
     username: u.id,
     permissions: Array.isArray(u.permissions) ? u.permissions.slice() : [],
     enabled: u.enabled !== false,
     note: u.note || '',
+    merchantScope: scope.merchantScope,
+    merchantRegions: scope.merchantRegions,
     createdBy: u.createdBy || '',
     createdAt: u.createdAt || '',
     lastLoginAt: u.lastLoginAt || '',
@@ -155,12 +223,17 @@ function revokeSessions(db, username) {
 /**
  * 创建子管理员（仅总账号调用；路由层已校验 super，本函数再做一次防御）。
  */
-function create(db, { username, password, permissions, note, actor, actorId }) {
+function create(db, {
+  username, password, permissions, note, actor, actorId,
+  merchantScope, merchantRegions,
+}) {
   const u = assertUsername(username);
   const pw = assertPassword(password);
   if (db.adminAccounts.get(u)) throw new Error('该账号为系统总账号，不可作为子管理员创建');
   if (db.adminUsers.get(u)) throw new Error('账号已存在');
   const now = new Date().toISOString();
+  // 新建账号默认只看自己负责的商家；如需全量须由总账号显式授权
+  const scope = normalizeMerchantScope(merchantScope, merchantRegions, 'assigned');
   const row = {
     id: u,
     uid: crypto.randomUUID(),
@@ -169,6 +242,8 @@ function create(db, { username, password, permissions, note, actor, actorId }) {
     permissions: normalizePerms(permissions),
     enabled: true,
     note: String(note || '').slice(0, 100),
+    merchantScope: scope.merchantScope,
+    merchantRegions: scope.merchantRegions,
     createdBy: String(actor || ''),
     createdById: actorId != null ? String(actorId) : '',
     createdAt: now,
@@ -177,7 +252,9 @@ function create(db, { username, password, permissions, note, actor, actorId }) {
   };
   db.adminUsers.insert(row);
   audit(db, actorRef(actorId, actor), 'adminuser.create', {
-    username: u, uid: row.uid, permissions: row.permissions, createdBy: row.createdBy,
+    username: u, uid: row.uid, permissions: row.permissions,
+    merchantScope: row.merchantScope, merchantRegions: row.merchantRegions,
+    createdBy: row.createdBy,
   });
   return pub(row);
 }
@@ -189,7 +266,10 @@ function list(db) {
 }
 
 /** 更新权限 / 备注 / 启用状态（仅总账号） */
-function update(db, { username, permissions, enabled, note, actor, actorId }) {
+function update(db, {
+  username, permissions, enabled, note, actor, actorId,
+  merchantScope, merchantRegions,
+}) {
   const u = db.adminUsers.get(String(username || ''));
   if (!u) throw new Error('账号不存在');
   ensureUid(db, u);
@@ -197,19 +277,36 @@ function update(db, { username, permissions, enabled, note, actor, actorId }) {
   if (permissions !== undefined) patch.permissions = normalizePerms(permissions);
   if (enabled !== undefined) patch.enabled = !!enabled;
   if (note !== undefined) patch.note = String(note || '').slice(0, 100);
+  let scopeChanged = false;
+  if (merchantScope !== undefined || merchantRegions !== undefined) {
+    const current = scopeOf(u);
+    const scope = normalizeMerchantScope(
+      merchantScope !== undefined ? merchantScope : current.merchantScope,
+      merchantRegions !== undefined ? merchantRegions : current.merchantRegions,
+      current.merchantScope,
+    );
+    patch.merchantScope = scope.merchantScope;
+    patch.merchantRegions = scope.merchantRegions;
+    scopeChanged = scope.merchantScope !== current.merchantScope
+      || JSON.stringify(scope.merchantRegions) !== JSON.stringify(current.merchantRegions);
+  }
   if (!Object.keys(patch).length) throw new Error('没有需要更新的字段');
   db.adminUsers.update(u.id, patch);
   if (patch.enabled === false) revokeSessions(db, u.id);
+  const latest = db.adminUsers.get(u.id);
   const detail = {
     username: u.id,
     uid: u.uid,
-    permissions: patch.permissions !== undefined ? patch.permissions : u.permissions,
-    enabled: u.enabled !== false,
+    permissions: patch.permissions !== undefined ? patch.permissions : latest.permissions,
+    enabled: latest.enabled !== false,
+    merchantScope: scopeOf(latest).merchantScope,
+    merchantRegions: scopeOf(latest).merchantRegions,
   };
   if (patch.enabled === false) audit(db, actorRef(actorId, actor), 'adminuser.disable', detail);
   else if (patch.enabled === true) audit(db, actorRef(actorId, actor), 'adminuser.enable', detail);
+  else if (scopeChanged) audit(db, actorRef(actorId, actor), 'adminuser.scope_update', detail);
   else audit(db, actorRef(actorId, actor), 'adminuser.update', detail);
-  return pub(db.adminUsers.get(u.id));
+  return pub(latest);
 }
 
 /** 重置子管理员密码：立即吊销其全部会话；记录重置人与时间（供复核独立性校验） */
@@ -240,7 +337,26 @@ function remove(db, { username, actor, actorId }) {
   ensureUid(db, u);
   revokeSessions(db, u.id);
   db.adminUsers.delete(u.id);
-  audit(db, actorRef(actorId, actor), 'adminuser.delete', { username: u.id, uid: u.uid });
+  // 删除负责人后释放其名下商家，避免 assigned 范围下出现「看得到负责人、没人能处理」的孤儿商家。
+  // 不删除商家、不动资金；仅清空归属并留痕，由总账号重新分配。
+  const owned = db.merchants
+    ? db.merchants.where((m) => String(m.ownerAdminId || '') === String(u.uid))
+    : [];
+  const now = new Date().toISOString();
+  for (const m of owned) {
+    db.merchants.update(m.id, {
+      ownerAdminId: '', ownerName: '', opsUpdatedAt: now, opsUpdatedBy: String(actor || ''),
+    });
+  }
+  if (db.merchantWorkOrders) {
+    for (const w of db.merchantWorkOrders.where((x) => String(x.ownerAdminId || '') === String(u.uid)
+      && ['open', 'in_progress'].includes(x.status))) {
+      db.merchantWorkOrders.update(w.id, { ownerAdminId: '', ownerName: '', updatedAt: now });
+    }
+  }
+  audit(db, actorRef(actorId, actor), 'adminuser.delete', {
+    username: u.id, uid: u.uid, unassignedMerchants: owned.length,
+  });
   return { ok: true };
 }
 
@@ -291,6 +407,8 @@ function logout(db, token) {
 
 module.exports = {
   PERMS, PERM_KEYS, permsRequired,
+  MERCHANT_SCOPES, MERCHANT_SCOPE_KEYS,
+  normalizeMerchantRegions, normalizeMerchantScope, scopeOf, canAccessMerchant,
   create, list, update, resetPassword, remove,
-  login, logout, userByToken, pub,
+  login, logout, userByToken, pub, ensureUid,
 };

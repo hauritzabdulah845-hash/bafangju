@@ -26,6 +26,8 @@ function applyIdentity(me) {
     username: me.username || '',
     role: me.role === 'super' ? 'super' : 'admin',
     permissions: me.role === 'super' ? 'all' : (me.permissions || []),
+    merchantScope: me.merchantScope || 'all',
+    merchantRegions: me.merchantRegions || [],
   };
   sessionStorage.setItem('bfj_admin_user', MY.username);
   document.getElementById('whoami').textContent = MY.username + (MY.role === 'super' ? ' · 总账号' : ' · 管理员');
@@ -249,7 +251,7 @@ document.querySelectorAll('.sidebar .tab').forEach((t) => t.onclick = () => {
     overview: loadOverview, orders: loadOrders, catalog: loadCatalog, queue: loadSlots,
     withdraw: () => { loadWithdraws(); loadTransfers(); loadRewardWithdrawals(); },
     adCenter: () => { loadAdRewardPane(); loadAds(); },
-    merchants: () => { loadMerchants(); loadEntryApps(); loadAlliance(); loadFeeBills(); },
+    merchants: () => { loadMerchants(); loadEntryApps(); loadAlliance(); loadFeeBills(); loadWorkOrders(); },
     users: loadAdminUsers, content: loadContent, risk: loadRisk, jobs: loadJobs,
     messages: loadMessages, settings: loadSettings, audit: loadAudit,
     // 兜底式加载：这两个面板之前没有加载入口，切过去只见空白卡片

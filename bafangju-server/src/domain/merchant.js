@@ -9,6 +9,8 @@ const crypto = require('crypto');
 const quarter = require('./quarter');
 const ad = require('./ad');
 const adminAuth = require('./adminAuth');
+const adminUsers = require('./adminUsers');
+const merchantStores = require('./merchantStores');
 const { audit } = require('../store');
 const bizdate = require('./bizdate');
 
@@ -21,6 +23,147 @@ function toCoord(v, min, max) {
   if (v === null || v === undefined || v === '') return null;
   const n = Number(v);
   return Number.isFinite(n) && n >= min && n <= max ? n : null;
+}
+
+// ---------- 商家运营档案字段（区域 / 标签 / 负责人 / 资质 / 风险） ----------
+const MERCHANT_RISK_LEVELS = ['normal', 'watch', 'rectification'];
+const LICENSE_WARN_DAYS = 30;
+const DAY_MS = 24 * 3600 * 1000;
+
+function cleanText(v, max = 40) {
+  return String(v == null ? '' : v).trim().slice(0, max);
+}
+
+/** 标签兼容数组或 CSV；去重、限长、限量，禁止把对象/超长文本塞进档案 */
+function normalizeTags(input) {
+  const arr = Array.isArray(input) ? input : String(input || '').split(/[,，、\n]/);
+  const out = [];
+  for (const raw of arr) {
+    const s = cleanText(raw, 16);
+    if (s && !out.includes(s)) out.push(s);
+    if (out.length >= 8) break;
+  }
+  return out;
+}
+
+/** 只接受 YYYY-MM-DD，且必须是真实日期；空串表示未登记 */
+function normalizeDateOnly(v, fieldName = '日期') {
+  const s = String(v == null ? '' : v).trim();
+  if (!s) return '';
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(s)) throw new Error(`${fieldName}格式应为 YYYY-MM-DD`);
+  const t = Date.parse(s + 'T00:00:00Z');
+  if (!Number.isFinite(t) || new Date(t).toISOString().slice(0, 10) !== s) {
+    throw new Error(`${fieldName}不是有效日期`);
+  }
+  return s;
+}
+
+function normalizeRiskLevel(v) {
+  const s = String(v || 'normal');
+  if (!MERCHANT_RISK_LEVELS.includes(s)) throw new Error('riskLevel 只能为 normal/watch/rectification');
+  return s;
+}
+
+function todayUtcDate() {
+  return new Date().toISOString().slice(0, 10);
+}
+
+function licenseStateOf(m, now = Date.now()) {
+  const d = m.licenseExpireAt || '';
+  if (!d) return 'missing';
+  const end = Date.parse(d + 'T23:59:59Z');
+  if (!Number.isFinite(end)) return 'missing';
+  if (end < now) return 'expired';
+  if (end - now <= LICENSE_WARN_DAYS * DAY_MS) return 'expiring';
+  return 'valid';
+}
+
+/** 运营分组：风险商家优先；其次为重点商家（标签「重点」）；其余为普通商家 */
+function merchantGroupOf(m) {
+  if ((m.riskLevel || 'normal') !== 'normal') return 'risk';
+  const tags = Array.isArray(m.tags) ? m.tags : [];
+  return tags.includes('重点') ? 'key' : 'normal';
+}
+
+/**
+ * 商家健康度（Phase 2）：只用于运营排序与提醒，不进入资金/分佣/审核规则。
+ * 满分 100：资质 25 + 门店资料 20 + 活跃 20 + 风险 20 + 合作状态 10 + 账号安全 5。
+ */
+function merchantHealth(m, now = Date.now()) {
+  const factors = [];
+  const add = (key, label, score, max, note) => {
+    factors.push({ key, label, score, max, note });
+    return score;
+  };
+  let score = 0;
+  const ls = licenseStateOf(m, now);
+  const licenseScore = ls === 'valid' ? 25 : ls === 'expiring' ? 15 : ls === 'missing' ? 8 : 0;
+  const licenseNote = ls === 'valid' ? `资质有效，到期日 ${m.licenseExpireAt}`
+    : ls === 'expiring' ? `资质将于 ${m.licenseExpireAt} 到期`
+      : ls === 'expired' ? `资质已于 ${m.licenseExpireAt} 到期` : '尚未登记资质到期日';
+  score += add('license', '资质', licenseScore, 25, licenseNote);
+
+  const hasLocation = m.lat != null && m.lng != null;
+  score += add('location', '门店坐标', hasLocation ? 8 : 0, 8, hasLocation ? '已选点，可进入附近商家' : '缺少坐标，不进附近商家');
+  score += add('address', '门店地址', m.address ? 4 : 0, 4, m.address ? '已填写地址' : '缺少门店地址');
+  score += add('contact', '联系人', m.contact ? 4 : 0, 4, m.contact ? '已填写联系人' : '缺少联系人');
+  score += add('category', '经营类目', m.category ? 4 : 0, 4, m.category ? '已填写类目' : '缺少经营类目');
+
+  const last = m.lastLoginAt ? Date.parse(m.lastLoginAt) : 0;
+  const created = m.createdAt ? Date.parse(m.createdAt) : 0;
+  let activeScore = 0;
+  let activeNote = '尚未登录';
+  if (last && Number.isFinite(last)) {
+    const days = Math.floor((now - last) / DAY_MS);
+    activeScore = days <= 30 ? 20 : days <= 90 ? 12 : 0;
+    activeNote = `最近登录 ${m.lastLoginAt}`;
+  } else if (created && Number.isFinite(created)) {
+    const days = Math.floor((now - created) / DAY_MS);
+    activeScore = days <= 30 ? 12 : 0;
+    activeNote = '尚未登录商家端';
+  }
+  score += add('activity', '活跃', activeScore, 20, activeNote);
+
+  const risk = m.riskLevel || 'normal';
+  score += add('risk', '风险', risk === 'normal' ? 20 : risk === 'watch' ? 10 : 0, 20,
+    risk === 'normal' ? '正常' : risk === 'watch' ? '关注' : '限期整改');
+  score += add('status', '合作状态', m.status === 'active' ? 10 : 0, 10,
+    m.status === 'active' ? '正常合作' : '已停用');
+  score += add('password', '账号安全', m.mustChangePassword ? 0 : 5, 5,
+    m.mustChangePassword ? '尚未完成首次改密' : '已完成改密');
+
+  const grade = score >= 85 ? 'A' : score >= 70 ? 'B' : score >= 55 ? 'C' : 'D';
+  return { score, grade, factors };
+}
+
+function ownerSnapshot(db, ownerAdminId) {
+  const id = cleanText(ownerAdminId, 64);
+  if (!id || id === '__none') return { ownerAdminId: '', ownerName: '' };
+  // ownerAdminId 统一存不可变 uid；兼容按登录账号传入，避免同名账号删除重建后串权
+  let u = db.adminUsers.where((x) => x.uid === id)[0];
+  if (!u) u = db.adminUsers.get(id);
+  if (!u) throw new Error('负责人不存在，请先在「账号与权限」中创建子管理员');
+  if (u.enabled === false) throw new Error('负责人账号已停用，不能分配商家');
+  if (!(u.permissions || []).includes('merchants')) throw new Error('负责人缺少「商家管理」权限');
+  adminUsers.ensureUid(db, u);
+  return { ownerAdminId: u.uid, ownerName: u.note || u.username || u.uid };
+}
+
+/** 运营字段白名单：名称/账号/余额/token/passwordHash 永不通过通用更新入口修改 */
+function merchantOpsPatch(input, { partial = true } = {}) {
+  const src = input || {};
+  const has = (k) => Object.prototype.hasOwnProperty.call(src, k);
+  const out = {};
+  if (!partial || has('contact')) out.contact = cleanText(src.contact, 60);
+  if (!partial || has('category')) out.category = cleanText(src.category, 40);
+  if (!partial || has('address')) out.address = cleanText(src.address, 200);
+  if (!partial || has('region')) out.region = cleanText(src.region, 40);
+  if (!partial || has('tags')) out.tags = normalizeTags(src.tags);
+  if (!partial || has('riskLevel')) out.riskLevel = normalizeRiskLevel(src.riskLevel);
+  if (!partial || has('licenseExpireAt')) out.licenseExpireAt = normalizeDateOnly(src.licenseExpireAt, '资质到期日');
+  if (!partial || has('lat')) out.lat = toCoord(src.lat, -90, 90);
+  if (!partial || has('lng')) out.lng = toCoord(src.lng, -180, 180);
+  return out;
 }
 
 /**
@@ -210,26 +353,48 @@ function resolveInitialPassword(password) {
  * lat/lng：门店坐标（附近商家功能数据源），缺省不写。
  * @returns {{merchant:object, initialPassword:string}}
  */
-function adminCreateMerchant(db, { name, contact, username, password, category, address, lat, lng, operator = 'admin' }) {
+function adminCreateMerchant(db, {
+  name, contact, username, password, category, address, lat, lng, operator = 'admin',
+  region, tags, riskLevel, licenseExpireAt, ownerAdminId, source,
+}) {
   if (!name) throw new Error('商家名称必填');
-  if (db.merchants.where((m) => m.name === name).length > 0) throw new Error('商家名称已存在');
-  const uname = String(username || name).trim();
+  const cleanName = cleanText(name, 80);
+  if (!cleanName) throw new Error('商家名称必填');
+  if (db.merchants.where((m) => m.name === cleanName).length > 0) throw new Error('商家名称已存在');
+  const uname = cleanText(username || cleanName, 80);
   if (!uname) throw new Error('商家账号必填');
   if (db.merchants.where((m) => m.username === uname).length > 0) throw new Error('商家账号已存在');
+  const ops = merchantOpsPatch({
+    contact, category, address, region, tags, riskLevel,
+    licenseExpireAt, lat, lng,
+  }, { partial: false });
+  const owner = ownerSnapshot(db, ownerAdminId);
   const initial = resolveInitialPassword(password);
   const token = crypto.randomBytes(24).toString('hex');
+  const now = new Date().toISOString();
   const m = db.merchants.insert({
-    name, contact: contact || '', status: 'active', token,
+    name: cleanName, contact: ops.contact, status: 'active', token,
     username: uname,
-    category: category || '',
-    address: address || '',
-    lat: toCoord(lat, -90, 90),
-    lng: toCoord(lng, -180, 180),
+    category: ops.category,
+    address: ops.address,
+    region: ops.region,
+    tags: ops.tags,
+    riskLevel: ops.riskLevel || 'normal',
+    licenseExpireAt: ops.licenseExpireAt,
+    lat: ops.lat,
+    lng: ops.lng,
+    ownerAdminId: owner.ownerAdminId,
+    ownerName: owner.ownerName,
+    source: cleanText(source, 20),
     passwordHash: adminAuth.hashPassword(initial.pwd),
     mustChangePassword: true,
-    createdAt: new Date().toISOString(), createdBy: operator,
+    createdAt: now, createdBy: operator,
   });
-  audit(db, operator, 'merchant.create', { merchantId: m.id, name, username: uname, generatedPassword: initial.generated });
+  merchantStores.ensureDefaultStore(db, m);
+  audit(db, operator, 'merchant.create', {
+    merchantId: m.id, name: cleanName, username: uname, generatedPassword: initial.generated,
+    region: m.region, ownerAdminId: m.ownerAdminId || null, source: m.source || null,
+  });
   return { merchant: m, initialPassword: initial.pwd };
 }
 
@@ -337,12 +502,20 @@ function listEntryApplications(db, status) {
   return status ? list.filter((a) => a.status === status) : list;
 }
 
-/** 启用/停用商家：停用后登录与既有 token 全部失效（接口层拦截） */function adminSetMerchantStatus(db, { merchantId, status, operator = 'admin' }) {
+/** 启用/停用商家：停用后登录与既有 token 全部失效（接口层拦截） */function adminSetMerchantStatus(db, { merchantId, status, reason = '', operator = 'admin' }) {
   const m = db.merchants.get(merchantId);
   if (!m) throw new Error('商家不存在');
   if (!['active', 'disabled'].includes(status)) throw new Error('status 只能为 active/disabled');
+  const note = cleanText(reason, 200);
+  const now = new Date().toISOString();
   m.status = status;
-  audit(db, operator, 'merchant.status', { merchantId, name: m.name, to: status });
+  m.statusReason = status === 'disabled' ? note : '';
+  m.statusUpdatedAt = now;
+  m.statusUpdatedBy = operator;
+  merchantStores.syncDefaultStoreFromMerchant(db, m);
+  audit(db, operator, 'merchant.status', {
+    merchantId, name: m.name, to: status, reason: m.statusReason || null,
+  });
   return m;
 }
 
@@ -355,26 +528,357 @@ function adminResetMerchantToken(db, { merchantId, operator = 'admin' }) {
   return m;
 }
 
-/** 商家管理列表（含收益余额与收款绑定状态） */
-function adminListMerchants(db) {
-  return db.merchants.all().map((m) => {
-    const acc = db.earnings.get(m.id) || {};
-    return {
-      id: m.id, name: m.name, contact: m.contact, status: m.status,
-      username: m.username || m.name,
-      mustChangePassword: !!m.mustChangePassword,
-      category: m.category || '', address: m.address || '',
-      lat: m.lat == null ? null : m.lat, lng: m.lng == null ? null : m.lng,
-      createdAt: m.createdAt, lastLoginAt: m.lastLoginAt || null,
-      balanceFen: acc.balanceFen || 0,
-      withdrawFrozenFen: acc.withdrawFrozenFen || 0,
-      debtFen: acc.debtFen || 0,
-      receiverBound: !!acc.receiverOpenid,
-      receiverName: acc.receiverName || null,
-      couponCount: db.coupons.where((c) => c.merchantId === m.id).length,
-      adBookings: db.adBookings.where((b) => b.merchantId === m.id).length,
-    };
+/** 商家管理视图（含收益余额、收款绑定状态与运营档案；绝不返回 token/passwordHash） */
+function adminMerchantView(db, m) {
+  const acc = db.earnings.get(m.id) || {};
+  const owner = m.ownerAdminId
+    ? (db.adminUsers.where((u) => u.uid === m.ownerAdminId)[0] || db.adminUsers.get(m.ownerAdminId))
+    : null;
+  const health = merchantHealth(m);
+  const store = merchantStores.getDefaultStore(db, m.id);
+  return {
+    id: m.id, name: m.name, contact: m.contact, status: m.status,
+    username: m.username || m.name,
+    mustChangePassword: !!m.mustChangePassword,
+    category: m.category || '', address: m.address || '',
+    region: m.region || '',
+    tags: Array.isArray(m.tags) ? m.tags.slice() : [],
+    group: merchantGroupOf(m),
+    riskLevel: MERCHANT_RISK_LEVELS.includes(m.riskLevel) ? m.riskLevel : 'normal',
+    licenseExpireAt: m.licenseExpireAt || '',
+    licenseState: licenseStateOf(m),
+    health,
+    healthScore: health.score,
+    healthGrade: health.grade,
+    ownerAdminId: m.ownerAdminId || '',
+    ownerName: (owner && (owner.note || owner.username)) || m.ownerName || '',
+    ownerUsername: (owner && owner.username) || '',
+    statusReason: m.statusReason || '',
+    statusUpdatedAt: m.statusUpdatedAt || null,
+    statusUpdatedBy: m.statusUpdatedBy || '',
+    lat: m.lat == null ? null : m.lat, lng: m.lng == null ? null : m.lng,
+    storeId: store ? store.id : '',
+    storeCount: db.merchantStores
+      ? db.merchantStores.where((s) => String(s.merchantId) === String(m.id)).length : 0,
+    createdAt: m.createdAt, lastLoginAt: m.lastLoginAt || null,
+    balanceFen: acc.balanceFen || 0,
+    withdrawFrozenFen: acc.withdrawFrozenFen || 0,
+    debtFen: acc.debtFen || 0,
+    receiverBound: !!acc.receiverOpenid,
+    receiverName: acc.receiverName || null,
+    couponCount: db.coupons.where((c) => c.merchantId === m.id).length,
+    adBookings: db.adBookings.where((b) => b.merchantId === m.id).length,
+  };
+}
+
+/** 兼容旧调用：无参数返回全量数组；传 scope 时按行级数据权限过滤 */
+function adminListMerchants(db, options = {}) {
+  const scope = options && options.scope;
+  return db.merchants.all()
+    .filter((m) => !scope || adminUsers.canAccessMerchant(scope, m))
+    .map((m) => adminMerchantView(db, m));
+}
+
+function inScope(scope, m) {
+  return !scope || adminUsers.canAccessMerchant(scope, m);
+}
+
+function normalizePage(v, fallback, max) {
+  const n = Number.parseInt(v, 10);
+  if (!Number.isFinite(n) || n <= 0) return fallback;
+  return Math.min(n, max);
+}
+
+/**
+ * 分页检索：服务端过滤/排序/分页，避免商家增多后后台一次性拉全量。
+ * 返回 list/total/page/pageSize/summary；旧调用方仍可用 adminListMerchants()。
+ */
+function adminQueryMerchants(db, query = {}, scope = null, internal = {}) {
+  const q = String(query.q || '').trim().toLowerCase();
+  const status = String(query.status || '');
+  const region = String(query.region || '');
+  const category = String(query.category || '');
+  const owner = String(query.owner || '');
+  const tag = String(query.tag || '');
+  const risk = String(query.risk || '');
+  const license = String(query.license || '');
+  const group = String(query.group || '');
+  const health = String(query.health || '').toUpperCase();
+  const sort = String(query.sort || 'createdAt_desc');
+  const page = normalizePage(query.page, 1, 100000);
+  const pageSize = normalizePage(query.pageSize, 20, internal.exportAll ? 100000 : 100);
+  const now = Date.now();
+
+  let rows = db.merchants.all().filter((m) => inScope(scope, m));
+  const healthRows = rows.map((m) => merchantHealth(m, now));
+  const summary = {
+    total: rows.length,
+    active: rows.filter((m) => m.status === 'active').length,
+    disabled: rows.filter((m) => m.status === 'disabled').length,
+    unassigned: rows.filter((m) => !m.ownerAdminId).length,
+    key: rows.filter((m) => merchantGroupOf(m) === 'key').length,
+    licenseExpiring: rows.filter((m) => licenseStateOf(m, now) === 'expiring').length,
+    licenseExpired: rows.filter((m) => licenseStateOf(m, now) === 'expired').length,
+    licenseMissing: rows.filter((m) => licenseStateOf(m, now) === 'missing').length,
+    risk: rows.filter((m) => (m.riskLevel || 'normal') !== 'normal').length,
+    healthAvg: healthRows.length
+      ? Math.round(healthRows.reduce((s, h) => s + h.score, 0) / healthRows.length) : 0,
+    healthA: healthRows.filter((h) => h.grade === 'A').length,
+    healthB: healthRows.filter((h) => h.grade === 'B').length,
+    healthC: healthRows.filter((h) => h.grade === 'C').length,
+    healthD: healthRows.filter((h) => h.grade === 'D').length,
+  };
+
+  rows = rows.filter((m) => {
+    if (status && m.status !== status) return false;
+    if (region && (m.region || '') !== region) return false;
+    if (category && (m.category || '') !== category) return false;
+    if (owner === '__none' ? !!m.ownerAdminId : (owner && (m.ownerAdminId || '') !== owner)) return false;
+    if (risk && (m.riskLevel || 'normal') !== risk) return false;
+    if (license && licenseStateOf(m, now) !== license) return false;
+    if (group && merchantGroupOf(m) !== group) return false;
+    if (health && merchantHealth(m, now).grade !== health) return false;
+    if (tag && !(Array.isArray(m.tags) ? m.tags : []).includes(tag)) return false;
+    if (q) {
+      const hay = [m.id, m.name, m.username, m.contact, m.phone, m.address, m.region,
+        ...(Array.isArray(m.tags) ? m.tags : [])].join(' ').toLowerCase();
+      if (!hay.includes(q)) return false;
+    }
+    return true;
   });
+
+  const cmpText = (a, b) => String(a || '').localeCompare(String(b || ''), 'zh-CN');
+  rows = rows.slice().sort((a, b) => {
+    if (sort === 'name_asc') return cmpText(a.name, b.name);
+    if (sort === 'lastLogin_desc') return String(b.lastLoginAt || '').localeCompare(String(a.lastLoginAt || ''));
+    if (sort === 'license_asc') return String(a.licenseExpireAt || '9999-12-31').localeCompare(String(b.licenseExpireAt || '9999-12-31'));
+    if (sort === 'health_asc') return merchantHealth(a, now).score - merchantHealth(b, now).score;
+    if (sort === 'health_desc') return merchantHealth(b, now).score - merchantHealth(a, now).score;
+    return String(b.createdAt || '').localeCompare(String(a.createdAt || ''));
+  });
+  const total = rows.length;
+  const start = (page - 1) * pageSize;
+  return {
+    list: rows.slice(start, start + pageSize).map((m) => adminMerchantView(db, m)),
+    total, page, pageSize, summary,
+  };
+}
+
+/** 筛选项与负责人候选；负责人候选仅总账号返回完整列表，子管理员只见自己范围内出现的负责人 */
+function adminMerchantMeta(db, scope = null) {
+  const rows = db.merchants.all().filter((m) => inScope(scope, m));
+  const uniq = (arr) => [...new Set(arr.filter(Boolean))].sort((a, b) => String(a).localeCompare(String(b), 'zh-CN'));
+  const owners = [];
+  if (scope && scope.role === 'super') {
+    for (const u of db.adminUsers.all()) {
+      if (u.enabled === false || !(u.permissions || []).includes('merchants')) continue;
+      adminUsers.ensureUid(db, u);
+      owners.push({ id: u.uid, username: u.username, name: u.note || u.username });
+    }
+  } else {
+    const seen = new Set();
+    for (const m of rows) {
+      if (!m.ownerAdminId || seen.has(m.ownerAdminId)) continue;
+      seen.add(m.ownerAdminId);
+      const u = db.adminUsers.where((x) => x.uid === m.ownerAdminId)[0] || db.adminUsers.get(m.ownerAdminId);
+      owners.push({
+        id: m.ownerAdminId,
+        username: (u && u.username) || '',
+        name: (u && (u.note || u.username)) || m.ownerName || m.ownerAdminId,
+      });
+    }
+  }
+  return {
+    regions: uniq(rows.map((m) => m.region)),
+    categories: uniq(rows.map((m) => m.category)),
+    tags: uniq(rows.flatMap((m) => (Array.isArray(m.tags) ? m.tags : []))),
+    owners,
+    riskLevels: MERCHANT_RISK_LEVELS.slice(),
+  };
+}
+
+/** 运营异常队列：只做提醒与筛选，不自动改资金/不自动处罚商家 */
+function adminMerchantExceptions(db, { scope = null, type = '', now = Date.now(), limit = 200 } = {}) {
+  const rows = db.merchants.all().filter((m) => inScope(scope, m));
+  // 同商家同类型已有未结工单时，前端显示「已有工单」，避免重复派单
+  const openWorkOrders = new Map();
+  if (db.merchantWorkOrders) {
+    for (const w of db.merchantWorkOrders.all()) {
+      if (!['open', 'in_progress'].includes(w.status)) continue;
+      const key = `${w.merchantId}|${w.kind}`;
+      if (!openWorkOrders.has(key)) openWorkOrders.set(key, w);
+    }
+  }
+  const items = [];
+  const add = (m, kind, level, message) => {
+    const owner = m.ownerAdminId
+      ? (db.adminUsers.where((u) => u.uid === m.ownerAdminId)[0] || db.adminUsers.get(m.ownerAdminId))
+      : null;
+    const wo = openWorkOrders.get(`${m.id}|${kind}`);
+    items.push({
+      merchantId: m.id, name: m.name, region: m.region || '',
+      ownerAdminId: m.ownerAdminId || '',
+      ownerName: (owner && (owner.note || owner.username)) || m.ownerName || '',
+      status: m.status, kind, level, message,
+      workOrderId: wo ? wo.id : '',
+      workOrderStatus: wo ? wo.status : '',
+    });
+  };
+  for (const m of rows) {
+    const active = m.status === 'active';
+    const ls = licenseStateOf(m, now);
+    if (active && ls === 'expired') add(m, 'licenseExpired', 'danger', `资质已于 ${m.licenseExpireAt} 到期`);
+    else if (active && ls === 'expiring') add(m, 'licenseExpiring', 'warn', `资质将于 ${m.licenseExpireAt} 到期`);
+    else if (active && ls === 'missing') add(m, 'licenseMissing', 'warn', '尚未登记资质到期日');
+    if (active && (m.lat == null || m.lng == null)) add(m, 'noLocation', 'warn', '缺少门店坐标，不进附近商家');
+    if (active && !m.ownerAdminId) {
+      add(m, 'unassigned', 'warn', '尚未分配运营负责人');
+    } else if (active && m.ownerAdminId) {
+      const owner = db.adminUsers.where((u) => u.uid === m.ownerAdminId)[0] || db.adminUsers.get(m.ownerAdminId);
+      if (!owner) add(m, 'ownerInvalid', 'danger', '负责人账号已删除，请重新分配');
+      else if (owner.enabled === false) add(m, 'ownerInvalid', 'warn', '负责人账号已停用，请重新分配');
+      else if (!(owner.permissions || []).includes('merchants')) add(m, 'ownerInvalid', 'warn', '负责人已无商家管理权限，请重新分配');
+    }
+    if (active && m.mustChangePassword) add(m, 'initialPassword', 'warn', '商家尚未完成首次改密');
+    const last = m.lastLoginAt ? Date.parse(m.lastLoginAt) : (m.createdAt ? Date.parse(m.createdAt) : 0);
+    if (active && last && now - last > 30 * DAY_MS) add(m, 'inactive30d', 'info', '连续 30 天未登录');
+    if ((m.riskLevel || 'normal') === 'watch') add(m, 'riskWatch', 'warn', '风险等级：关注');
+    if ((m.riskLevel || 'normal') === 'rectification') add(m, 'riskRectification', 'danger', '风险等级：限期整改');
+    const health = merchantHealth(m, now);
+    if (active && health.grade === 'D') add(m, 'healthLow', 'warn', `健康度 ${health.score}（D），建议生成整改工单`);
+    if (m.status === 'disabled') add(m, 'disabled', 'info', m.statusReason ? `已停用：${m.statusReason}` : '已停用');
+  }
+  // 计数始终基于当前数据范围的全量异常；type 只过滤明细，避免点一个分类后其它分类按钮消失
+  const counts = {};
+  for (const it of items) counts[it.kind] = (counts[it.kind] || 0) + 1;
+  const filtered = type ? items.filter((x) => x.kind === type) : items;
+  const weight = { danger: 0, warn: 1, info: 2 };
+  filtered.sort((a, b) => (weight[a.level] - weight[b.level]) || a.name.localeCompare(b.name, 'zh-CN'));
+  return {
+    counts,
+    total: filtered.length,
+    list: filtered.slice(0, Math.max(1, Math.min(Number(limit) || 200, 500))),
+  };
+}
+
+/** 更新运营档案（白名单字段；名称/账号/余额/token/口令均不可改） */
+function adminUpdateMerchant(db, { merchantId, patch, operator = 'admin' }) {
+  const m = db.merchants.get(String(merchantId));
+  if (!m) throw new Error('商家不存在');
+  const clean = merchantOpsPatch(patch || {}, { partial: true });
+  if (!Object.keys(clean).length) throw new Error('没有需要更新的字段');
+  clean.opsUpdatedAt = new Date().toISOString();
+  clean.opsUpdatedBy = operator;
+  db.merchants.update(m.id, clean);
+  const updated = db.merchants.get(m.id);
+  merchantStores.syncDefaultStoreFromMerchant(db, updated);
+  audit(db, operator, 'merchant.update', {
+    merchantId: m.id, name: m.name, fields: Object.keys(clean).filter((k) => !k.startsWith('opsUpdated')),
+  });
+  return adminMerchantView(db, updated);
+}
+
+/** 批量分配负责人/区域/标签（仅总账号路由可调用） */
+function adminAssignMerchants(db, {
+  merchantIds, ownerAdminId, region, tags, tagMode = 'add', operator = 'admin',
+}) {
+  const ids = [...new Set((Array.isArray(merchantIds) ? merchantIds : []).map((x) => String(x)))];
+  if (!ids.length) throw new Error('请选择商家');
+  if (ids.length > 200) throw new Error('单次最多操作 200 家商家');
+  const patch = {};
+  if (ownerAdminId !== undefined) Object.assign(patch, ownerSnapshot(db, ownerAdminId));
+  if (region !== undefined) patch.region = cleanText(region, 40);
+  const cleanTags = tags !== undefined ? normalizeTags(tags) : null;
+  if (cleanTags && !['add', 'remove', 'replace'].includes(tagMode)) throw new Error('tagMode 非法');
+  // add/remove 空标签视为不调整；replace 空标签表示清空
+  const tagRequested = cleanTags !== null && (tagMode === 'replace' || cleanTags.length > 0);
+  if (!Object.keys(patch).length && !tagRequested) throw new Error('没有需要更新的内容');
+
+  let updated = 0;
+  for (const id of ids) {
+    const m = db.merchants.get(id);
+    if (!m) continue;
+    const one = { ...patch };
+    if (tagRequested) {
+      const cur = Array.isArray(m.tags) ? m.tags : [];
+      one.tags = tagMode === 'replace' ? cleanTags
+        : tagMode === 'remove' ? cur.filter((t) => !cleanTags.includes(t))
+          : [...new Set([...cur, ...cleanTags])].slice(0, 8);
+    }
+    one.opsUpdatedAt = new Date().toISOString();
+    one.opsUpdatedBy = operator;
+    db.merchants.update(id, one);
+    updated += 1;
+  }
+  audit(db, operator, 'merchant.assign', {
+    merchantIds: ids, count: updated,
+    ownerAdminId: patch.ownerAdminId !== undefined ? patch.ownerAdminId : undefined,
+    region: patch.region !== undefined ? patch.region : undefined,
+    tags: cleanTags || undefined, tagMode: cleanTags ? tagMode : undefined,
+  });
+  return { updated };
+}
+
+/**
+ * 批量导入（仅总账号）：每行独立校验，成功行生成独立随机初始密码，仅本次响应返回。
+ * 不使用统一默认口令；失败行不写入商家表，已成功行不因后续失败回滚。
+ */
+function adminImportMerchants(db, { rows, operator = 'admin' }) {
+  if (!Array.isArray(rows) || !rows.length) throw new Error('导入内容为空');
+  if (rows.length > 200) throw new Error('单次最多导入 200 家商家');
+  const results = [];
+  for (let i = 0; i < rows.length; i += 1) {
+    const r = rows[i] || {};
+    try {
+      const created = adminCreateMerchant(db, {
+        name: r.name,
+        contact: r.contact,
+        username: r.username,
+        category: r.category,
+        address: r.address,
+        region: r.region,
+        tags: r.tags,
+        licenseExpireAt: r.licenseExpireAt,
+        lat: r.lat,
+        lng: r.lng,
+        ownerAdminId: r.ownerAdminId,
+        source: 'import',
+        operator,
+      });
+      results.push({
+        row: i + 1, ok: true, merchantId: created.merchant.id,
+        name: created.merchant.name, username: created.merchant.username,
+        initialPassword: created.initialPassword,
+      });
+    } catch (e) {
+      results.push({ row: i + 1, ok: false, name: cleanText(r.name, 80), error: e.message });
+    }
+  }
+  const ok = results.filter((r) => r.ok).length;
+  audit(db, operator, 'merchant.import', {
+    total: rows.length, success: ok, failed: rows.length - ok,
+  });
+  return { total: rows.length, success: ok, failed: rows.length - ok, results };
+}
+
+/** 导出范围与列表一致；调用方负责 CSV 编码与公式注入防护 */
+function adminExportMerchants(db, query = {}, scope = null, operator = 'admin') {
+  const all = adminQueryMerchants(
+    db,
+    { ...query, page: 1, pageSize: 100000 },
+    scope,
+    { exportAll: true },
+  );
+  audit(db, operator, 'merchant.export', {
+    count: all.total,
+    filters: {
+      q: query.q || '', status: query.status || '', region: query.region || '',
+      category: query.category || '', owner: query.owner || '', tag: query.tag || '',
+      risk: query.risk || '', license: query.license || '', group: query.group || '',
+      health: query.health || '',
+    },
+  });
+  return all.list;
 }
 
 /**
@@ -443,10 +947,22 @@ function updateShopProfile(db, {
   if (!Object.keys(patch).length) throw new Error('没有需要更新的内容');
   patch.profileUpdatedAt = new Date().toISOString();
   db.merchants.update(m.id, patch);
+  const updated = db.merchants.get(m.id);
+  merchantStores.syncDefaultStoreFromMerchant(db, updated);
   audit(db, operator, 'merchant.shop_update', {
     merchantId: m.id, fields: Object.keys(patch).filter((k) => k !== 'profileUpdatedAt'),
   });
-  return db.merchants.get(m.id);
+  return updated;
 }
 
-module.exports = { merchantLogin, merchantLogout, merchantByToken, merchantChangePassword, updateShopProfile, issueCoupon, verifyCoupon, bookAdSlot, releaseExpiredAdSlots, adminCreateMerchant, adminResetMerchantPassword, adminSetMerchantStatus, adminResetMerchantToken, adminListMerchants, submitEntryApplication, reviewEntryApplication, listEntryApplications };
+module.exports = {
+  merchantLogin, merchantLogout, merchantByToken, merchantChangePassword, updateShopProfile,
+  issueCoupon, verifyCoupon, bookAdSlot, releaseExpiredAdSlots,
+  adminCreateMerchant, adminResetMerchantPassword, adminSetMerchantStatus, adminResetMerchantToken,
+  adminListMerchants, adminMerchantView, adminQueryMerchants, adminMerchantMeta,
+  adminMerchantExceptions, adminUpdateMerchant, adminAssignMerchants,
+  adminImportMerchants, adminExportMerchants,
+  submitEntryApplication, reviewEntryApplication, listEntryApplications,
+  MERCHANT_RISK_LEVELS, LICENSE_WARN_DAYS, normalizeTags, normalizeDateOnly, licenseStateOf,
+  merchantGroupOf, merchantHealth,
+};

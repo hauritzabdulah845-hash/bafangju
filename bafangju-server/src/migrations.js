@@ -9,6 +9,7 @@
 const fs = require('node:fs');
 const path = require('node:path');
 const crypto = require('node:crypto');
+const merchantStores = require('./domain/merchantStores');
 
 const DEMO_MERCHANT_IDS = new Set([
   'm_demo',
@@ -130,6 +131,19 @@ function runMigrations(db, { adminAuth, audit, disableDemoData: shouldDisableDem
         merchantId: m.id, username: m.username, note: '已设置随机初始密码且不可找回，请管理员重置后交付',
       });
     }
+  }
+  // 商家运营档案补默认值（V4.7）：只补缺失字段，不覆盖运营已维护内容
+  for (const m of db.merchants.all()) {
+    if (typeof m.region !== 'string') m.region = '';
+    if (!Array.isArray(m.tags)) m.tags = [];
+    if (!['normal', 'watch', 'rectification'].includes(m.riskLevel)) m.riskLevel = 'normal';
+    if (typeof m.licenseExpireAt !== 'string') m.licenseExpireAt = '';
+    if (typeof m.ownerAdminId !== 'string') m.ownerAdminId = '';
+    if (typeof m.statusReason !== 'string') m.statusReason = '';
+  }
+  // 商家主体 / 门店分离地基（V4.7 Phase 2）：历史商家幂等补一条默认门店，不覆盖已维护门店
+  for (const m of db.merchants.all()) {
+    merchantStores.ensureDefaultStore(db, m);
   }
   // 联盟服务单补"券前总额/优惠/应付/服务费收款状态"（V4.4）：历史单无优惠快照，按未减免处理
   for (const a of db.allianceOrders.all()) {

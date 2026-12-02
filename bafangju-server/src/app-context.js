@@ -28,6 +28,8 @@ const levelDomain = require('./domain/level');
 const nearby = require('./domain/nearby');
 const orderIndex = require('./domain/orderIndex');
 const merchant = require('./domain/merchant');
+const merchantStores = require('./domain/merchantStores');
+const merchantOps = require('./domain/merchantOps');
 const userAccount = require('./domain/userAccount');
 const upload = require('./domain/upload');
 const catalog = require('./domain/catalog');
@@ -226,7 +228,7 @@ function buildContext({ db, UPLOAD_DIR, PRIVATE_UPLOAD_DIR }) {
   return {
     db, UPLOAD_DIR, PRIVATE_UPLOAD_DIR,
     audit, svc, auth, pay, adminAuth, adminUsers, loginLimiter, bizdate, promotion, wxmp, risk, fulfillment, coupon, ad,
-    ladder, quarter, dividend, levelDomain, nearby, orderIndex, merchant, userAccount,
+    ladder, quarter, dividend, levelDomain, nearby, orderIndex, merchant, merchantStores, merchantOps, userAccount,
     upload, catalog, commission, transfer, withdraw, ops, content, contentSecurity, adReward, adCenter, refund,
     fenToYuan,
     attachUser, requireUser, pub, ensureWxRefund, applyRefundResult, syncRefundOrder, sweepProcessingRefunds,
