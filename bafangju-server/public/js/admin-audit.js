@@ -4,6 +4,12 @@
 const AUDIT_META = {
   // 支付资金
   'payment.prepay': ['info', '发起预下单', 'pay'],
+  'payment.cancelled_order_paid': ['alert', '已取消订单收到支付成功', 'pay'],
+  'payment.close_confirmed': ['info', '微信订单关单已确认', 'pay'],
+  'payment.close_requested': ['info', '发起微信订单关单', 'pay'],
+  'payment.query_paid': ['warn', '查单确认付款并入账', 'pay'],
+  'payment.reconcile_error': ['alert', '微信支付状态核对失败', 'pay'],
+  'payment.sweep_error': ['alert', '支付核对任务异常', 'pay'],
   'payment.notify_wx': ['info', '微信支付回调', 'pay'],
   'payment.notify_wx_unknown_order': ['alert', '未知订单支付回调', 'pay'],
   'payment.amount_mismatch': ['alert', '支付金额不匹配', 'pay'],

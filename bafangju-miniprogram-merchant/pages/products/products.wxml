@@ -19,7 +19,7 @@
   <picker mode="selector" range="{{deliveryTypes}}" range-key="label" bindchange="onDelivery">
     <view class="picker">配送方式：{{deliveryTypes[deliveryIndex].label}} ›</view>
   </picker>
-  <view class="field-tip">商品图片：建议上传清晰真实、能展示商品全貌和规格的主图。目前仅支持一张主图，暂不支持多张详情图；详情介绍请用纯文字分段填写。</view>
+  <view class="field-tip">商品图片：建议上传清晰真实、能展示商品全貌和规格的主图。商家端目前支持一张主图，详情介绍请用纯文字分段填写；详情图可由平台管理员在后台维护。</view>
   <view class="img-row" wx:if="{{imageFull}}">
     <image class="preview" src="{{imageFull}}" mode="aspectFill" />
     <view class="img-del" bindtap="clearImage">换一张</view>

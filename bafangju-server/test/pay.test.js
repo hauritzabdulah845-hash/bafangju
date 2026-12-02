@@ -35,12 +35,13 @@ test('v3 JSAPI 下单：请求体金额整数分、out_trade_no=订单号、签�
     captured = { url, opts };
     return { json: async () => ({ prepay_id: 'wxPrepay123' }) };
   });
-  const r = await provider.createPrepay({ orderId: 'o_9', openid: 'oX', amountFen: 800, description: '测试' });
+  const r = await provider.createPrepay({ orderId: 'order_9', openid: 'oX', amountFen: 800, description: '测试' });
   assert.strictEqual(r.provider, 'wxpay');
   assert.strictEqual(r.prepayId, 'wxPrepay123');
   const body = JSON.parse(captured.opts.body);
   assert.strictEqual(body.amount.total, 800);
-  assert.strictEqual(body.out_trade_no, 'o_9');
+  assert.strictEqual(body.out_trade_no, 'order_9');
+  await assert.rejects(provider.createPrepay({ orderId: '123', openid: 'oX', amountFen: 100 }), /商户订单号格式错误/);
   assert.strictEqual(body.payer.openid, 'oX');
   assert.ok(captured.url.startsWith('https://api.mch.weixin.qq.com/v3/pay/transactions/jsapi'));
   const auth = captured.opts.headers.Authorization;
@@ -73,7 +74,7 @@ test('v3 下单接口报错时透出微信错误码', async () => {
     { mchid: 'm', appid: 'a', serial: 's', privateKey: privateKey.export({ type: 'pkcs1', format: 'pem' }).toString() },
     async () => ({ json: async () => ({ code: 'INVALID_REQUEST', message: '参数错误' }) }),
   );
-  await assert.rejects(provider.createPrepay({ orderId: 'o', openid: 'x', amountFen: 100 }), /INVALID_REQUEST/);
+  await assert.rejects(provider.createPrepay({ orderId: 'order_1', openid: 'x', amountFen: 100 }), /INVALID_REQUEST/);
 });
 
 test('支付模式：PAY_MODE 显式优先，未设置按配置自动判定；live 缺配置直接报错', () => {
@@ -116,7 +117,7 @@ test('JSAPI 下单返回 wx.requestPayment 所需参数；真实通道缺 openid
   const { privateKey } = crypto.generateKeyPairSync('rsa', { modulusLength: 2048 });
   const cfg = { mchid: 'm', appid: 'a', serial: 's', privateKey: privateKey.export({ type: 'pkcs1', format: 'pem' }).toString() };
   const provider = pay.wxpayProvider(cfg, async () => ({ json: async () => ({ prepay_id: 'wxPrepay123' }) }));
-  const r = await provider.createPrepay({ orderId: 'o', openid: 'oX', amountFen: 100, description: '测试' });
+  const r = await provider.createPrepay({ orderId: 'order_1', openid: 'oX', amountFen: 100, description: '测试' });
   assert.strictEqual(r.provider, 'wxpay');
   assert.ok(r.payParams && r.payParams.paySign);
   assert.strictEqual(r.payParams.package, 'prepay_id=wxPrepay123');

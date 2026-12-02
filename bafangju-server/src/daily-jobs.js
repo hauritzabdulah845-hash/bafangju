@@ -28,6 +28,11 @@ module.exports = function createDailyJobs(ctx) {
     const today = bizdate.today();   // 北京时间自然日（不再用 UTC 的 toISOString）
     // 超时订单每分钟都扫描，不能放进下面的"同日只执行一次"分支里
     const ordersReleased = releaseExpiredOrders();
+    // 微信真实支付需异步验签查单及关单，绝不只凭本地超时取消。
+    if (typeof ctx.sweepExpiredWxOrders === 'function') {
+      Promise.resolve().then(() => ctx.sweepExpiredWxOrders())
+        .catch((e) => audit(db, 'system:cron', 'payment.sweep_error', { error: e.message }));
+    }
     // 退款主动查单（S4 闭环）：每分钟触发，域内按订单节流；异步执行不阻塞跑批
     if (typeof ctx.sweepProcessingRefunds === 'function') {
       Promise.resolve()

@@ -77,6 +77,7 @@ function renderOrders(list) {
     if (anomaly) btns.push(`<button class="sm" data-act="retryRefund" data-id="${escHtml(o.id)}">重试</button>`);
     if (o.afterSaleStatus === 'applying' && !refunding && !anomaly) btns.push(`<button class="sm" data-act="handleAfterSale" data-id="${escHtml(o.id)}" data-p1="true">受理</button>`, `<button class="sm ghost" data-act="handleAfterSale" data-id="${escHtml(o.id)}" data-p1="false">驳回</button>`);
     const statusCell = `<span class="tag ${sc}">${st}</span>${at ? `<div><span class="tag ${ac}" style="margin-top:3px">${at}</span></div>` : ''}`;
+    const waitingWx = o.status === 'pending_pay' && o.expireAt && Date.now() >= Number(o.expireAt) && (o.wxPaymentAttempted !== false || o.wxPrepayStartedAt || o.payProvider === 'wxpay');
     const anomalyLine = anomaly
       ? `<div class="muted" style="color:var(--danger)">异常：${escHtml(anomaly.reason || '')} · 已重试 ${anomaly.attempts || 0} 次</div>` : '';
     return `<tr>
@@ -85,7 +86,7 @@ function renderOrders(list) {
       <td><span class="tag ${pc}">${pt}</span></td>
       <td>${statusCell}</td>
       <td>${o.priceYuan}</td><td class="money">${o.paidYuan}</td><td>${o.step || '-'}</td>
-      <td class="muted">${escHtml(info)}${anomalyLine}</td><td>${btns.join(' ') || '<span class="muted">-</span>'}</td></tr>`;
+      <td class="muted">${escHtml(info)}${waitingWx ? '<div class="muted">微信支付状态核对中，勿重复收款；如长期未关闭请核对微信商户平台和操作日志</div>' : ''}${anomalyLine}</td><td>${btns.join(' ') || '<span class="muted">-</span>'}</td></tr>`;
     }).join('');
 }
 // ---------- 履约（V3.5） ----------

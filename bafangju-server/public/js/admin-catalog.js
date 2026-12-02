@@ -4,6 +4,10 @@ let prodTab = 'on_sale';
 let PRODUCT_CACHE = [];
 let CATALOG_META = { cats: [], merchants: [] };
 let PD_CURRENT_ID = '';
+let DETAIL_IMAGE_FORMS = { create: [], edit: [] };
+let DETAIL_UPLOAD_BUSY = { create: false, edit: false };
+let PRODUCT_IMAGE_BUSY = { create: false, edit: false };
+let EDIT_FORM_VERSION = 0;
 document.querySelectorAll('#pane-catalog .tr-item').forEach((el) => el.onclick = () => {
   document.querySelectorAll('#pane-catalog .tr-item').forEach((x) => x.classList.remove('on'));
   el.classList.add('on');
@@ -54,6 +58,7 @@ function renderProducts(list) {
       <td>${p.deliveryType === 'store' ? '<span class="tag blue">到店</span>' : '<span class="tag orange">快递</span>'}</td>
       <td><span class="tag ${p.status === 'on_sale' ? 'green' : 'accent'}">${p.status === 'on_sale' ? '在售' : '已下架'}</span></td>
       <td><button class="sm ghost" data-act="previewEcon" data-id="${escHtml(p.id)}">算账</button>
+          <button class="sm plain" data-act="previewStoredProduct" data-id="${escHtml(p.id)}">预览</button>
           <button class="sm plain" data-act="showProductDetail" data-id="${escHtml(p.id)}">详情</button>
           <button class="sm" data-act="editProduct" data-id="${escHtml(p.id)}">编辑</button>
           <button class="sm" data-act="toggleProduct" data-id="${escHtml(p.id)}" data-p1="${escHtml(p.status)}">${p.status === 'on_sale' ? '下架' : '上架'}</button></td></tr>`).join('');
@@ -81,10 +86,12 @@ function showProductDetail(id) {
     row('商品卖点', p.sellingPoint ? escHtml(p.sellingPoint) : '-') +
     row('商品详情', p.description ? `<div style="white-space:pre-wrap;line-height:1.7">${escHtml(p.description)}</div>` : '-') +
     row('状态', `<span class="tag ${p.status === 'on_sale' ? 'green' : 'accent'}">${p.status === 'on_sale' ? '在售' : '已下架'}</span>`) +
+    row('详情图', (p.detailImages || []).length ? p.detailImages.map((url) => thumbHtml(url, '详情图')).join(' ') : '-') +
     row('图片路径', p.imageUrl ? `<a href="${escHtml(p.imageUrl)}" target="_blank">查看</a>` : '-') +
     `<div class="hint-live" style="margin:10px 0 0"><b>上架前算账</b> — 点下方按钮预览一整轮的收益/留存，留存为负必须调价。</div>
      <div class="drawer-acts">
       <button class="sm" data-act="previewEcon" data-id="${escHtml(p.id)}">算账</button>
+      <button class="sm plain" data-act="previewStoredProduct" data-id="${escHtml(p.id)}">预览商品</button>
       <button class="sm" data-act="editProduct" data-id="${escHtml(p.id)}">编辑商品</button>
       <button class="sm ghost" data-act="editPrice" data-id="${escHtml(p.id)}" data-p1="${escHtml(p.priceFen)}" data-p2="${escHtml(p.costFen)}">改价/成本</button>
       <button class="sm ghost" data-act="assignMerchant" data-id="${escHtml(p.id)}">改归属商家</button>
@@ -145,27 +152,97 @@ function pickProductImage(inputId, previewId) {
 async function uploadProductImage(input, inputId, previewId) {
   const file = input.files && input.files[0];
   if (!file) return;
+  const form = inputId === 'prodImg' ? 'create' : 'edit';
+  if (PRODUCT_IMAGE_BUSY[form]) { input.value = ''; return; }
   if (file.size > 4 * 1024 * 1024) { toast('图片不能超过 4MB', 'err'); input.value = ''; return; }
-  const dataBase64 = await new Promise((res, rej) => {
-    const fr = new FileReader();
-    fr.onload = () => res(fr.result);
-    fr.onerror = () => rej(new Error('读取失败'));
-    fr.readAsDataURL(file);
-  }).catch(() => null);
-  input.value = '';
-  if (!dataBase64) { toast('图片读取失败', 'err'); return; }
-  toast('图片上传中…');
-  let up;
-  try { up = await post('/api/admin/upload', { dataBase64 }); }
-  catch (e) { toast('上传失败：' + (e.message || '网络异常'), 'err'); return; }
-  if (!up || up.error || !up.url) { toast('上传失败：' + ((up && up.error) || '未知错误'), 'err'); return; }
-  const target = document.getElementById(inputId);
-  if (target) target.value = up.url;
-  const pv = document.getElementById(previewId);
-  if (pv) { pv.src = up.url; pv.style.display = ''; }
-  toast('图片已上传');
+  const version = EDIT_FORM_VERSION;
+  PRODUCT_IMAGE_BUSY[form] = true;
+  try {
+    const dataBase64 = await new Promise((resolve, reject) => {
+      const fr = new FileReader(); fr.onload = () => resolve(fr.result);
+      fr.onerror = () => reject(new Error('图片读取失败')); fr.readAsDataURL(file);
+    });
+    const up = await post('/api/admin/upload', { dataBase64 });
+    if (!up || up.error || !up.url) throw new Error((up && up.error) || '上传失败');
+    if (form === 'edit' && version !== EDIT_FORM_VERSION) return;
+    const target = document.getElementById(inputId);
+    if (target) target.value = up.url;
+    const pv = document.getElementById(previewId);
+    if (pv) { pv.src = up.url; pv.style.display = ''; }
+    toast('图片已上传');
+  } catch (e) { toast('图片上传失败：' + (e.message || '网络异常'), 'err'); }
+  finally { input.value = ''; PRODUCT_IMAGE_BUSY[form] = false; }
 }
+
+// 详情图独立于主图；每张走既有后台上传及内容安全检测。
+function renderDetailImages(form) {
+  const list = document.getElementById(form + 'DetailList');
+  if (!list) return;
+  list.innerHTML = DETAIL_IMAGE_FORMS[form].map((url, i, all) => `
+    <div class="detail-image-item"><img src="${escHtml(url)}" alt="详情图 ${i + 1}">
+      <span>第 ${i + 1} 张</span>
+      <button class="sm plain" onclick="moveDetailImage('${form}',${i},-1)" ${i === 0 ? 'disabled' : ''}>上移</button>
+      <button class="sm plain" onclick="moveDetailImage('${form}',${i},1)" ${i === all.length - 1 ? 'disabled' : ''}>下移</button>
+      <button class="sm plain" onclick="removeDetailImage('${form}',${i})">移除</button></div>`).join('');
+}
+function moveDetailImage(form, index, direction) {
+  const a = DETAIL_IMAGE_FORMS[form];
+  const to = index + direction;
+  if (!a || DETAIL_UPLOAD_BUSY[form] || index < 0 || to < 0 || to >= a.length) return;
+  [a[index], a[to]] = [a[to], a[index]];
+  renderDetailImages(form);
+}
+function removeDetailImage(form, index) {
+  const a = DETAIL_IMAGE_FORMS[form];
+  if (!a || DETAIL_UPLOAD_BUSY[form] || index < 0 || index >= a.length) return;
+  a.splice(index, 1); renderDetailImages(form);
+}
+async function uploadDetailImages(input, form) {
+  const files = Array.from(input.files || []); input.value = '';
+  if (!DETAIL_IMAGE_FORMS[form] || !files.length || DETAIL_UPLOAD_BUSY[form]) return;
+  if (files.length + DETAIL_IMAGE_FORMS[form].length > 10) return toast('详情图最多 10 张', 'err');
+  if (files.some((f) => f.size > 4 * 1024 * 1024)) return toast('每张图片不能超过 4MB', 'err');
+  const version = EDIT_FORM_VERSION;
+  DETAIL_UPLOAD_BUSY[form] = true;
+  try {
+    for (const file of files) {
+      const dataBase64 = await new Promise((resolve, reject) => {
+        const reader = new FileReader(); reader.onload = () => resolve(reader.result);
+        reader.onerror = () => reject(new Error('图片读取失败')); reader.readAsDataURL(file);
+      });
+      const up = await post('/api/admin/upload', { dataBase64 });
+      if (!up || up.error || !up.url) throw new Error((up && up.error) || '上传失败');
+      if (form === 'edit' && version !== EDIT_FORM_VERSION) return;
+      DETAIL_IMAGE_FORMS[form].push(up.url);
+      renderDetailImages(form);
+    }
+    toast('详情图上传完成');
+  } catch (e) { toast('详情图上传失败：' + (e.message || '网络异常') + '；已成功上传的图片已保留', 'err'); }
+  finally { DETAIL_UPLOAD_BUSY[form] = false; }
+}
+function renderProductPreview(p) {
+  const safeImage = (url) => typeof url === 'string' && /^\/(img|uploads)\/[\w\-./]+$/i.test(url) && !url.includes('..');
+  const image = (url) => safeImage(url) ? `<img class="product-preview-image" src="${escHtml(url)}" alt="商品图片">` : '';
+  const price = Number(p.priceFen);
+  document.getElementById('productPreviewBody').innerHTML = image(p.imageUrl)
+    + `<h3>${escHtml(p.name || '未填写商品名称')}</h3><p>标价 ${Number.isInteger(price) && price > 0 ? yuan(price) : '未填写'}</p>`
+    + `<p>${escHtml(p.sellingPoint || '')}</p><h3>商品详情</h3><div class="product-preview-description">${escHtml(p.description || '')}</div>`
+    + (Array.isArray(p.detailImages) ? p.detailImages : []).map(image).join('');
+  document.getElementById('productPreviewDrawer').classList.add('on');
+}
+function previewProductForm(form) {
+  const prefix = form === 'create' ? 'prod' : 'ep';
+  const get = (id) => (document.getElementById(prefix + id).value || '').trim();
+  renderProductPreview({ name: get('Name'), priceFen: get('Price'), imageUrl: get('Img'), sellingPoint: get('SellingPoint'), description: get('Desc'), detailImages: DETAIL_IMAGE_FORMS[form] });
+}
+function previewStoredProduct(id) {
+  const p = PRODUCT_CACHE.find((x) => String(x.id) === String(id));
+  if (!p) return toast('商品信息已过期，请刷新列表', 'err');
+  renderProductPreview(p);
+}
+
 function resetProductForm() {
+  DETAIL_IMAGE_FORMS.create = []; renderDetailImages('create');
   ['prodName', 'prodPrice', 'prodCost', 'prodTaxRate', 'prodOpCost', 'prodImg', 'prodSellingPoint', 'prodDesc'].forEach((id) => {
     const el = document.getElementById(id); if (el) el.value = '';
   });
@@ -181,6 +258,7 @@ function closeCreateProduct(event) {
 async function createProduct() {
   const submit = document.getElementById('createProductSubmit');
   if (submit.disabled) return;
+  if (DETAIL_UPLOAD_BUSY.create || PRODUCT_IMAGE_BUSY.create) return toast('图片上传中，请稍后提交', 'err');
   const taxRaw = document.getElementById('prodTaxRate').value;
   const opRaw = document.getElementById('prodOpCost').value;
   const body = {
@@ -191,6 +269,7 @@ async function createProduct() {
     deliveryType: document.getElementById('prodDelivery').value,
     merchantId: document.getElementById('prodMerchant').value || undefined,
     imageUrl: document.getElementById('prodImg').value.trim(),
+    detailImages: [...DETAIL_IMAGE_FORMS.create],
     sellingPoint: document.getElementById('prodSellingPoint').value.trim(),
     description: document.getElementById('prodDesc').value.trim(),
     taxFeeRate: taxRaw === '' ? undefined : Number(taxRaw),
@@ -215,6 +294,9 @@ function editProduct(id) {
   const p = PRODUCT_CACHE.find((x) => String(x.id) === String(id));
   if (!p) return toast('商品信息已过期，请刷新列表', 'err');
   EDIT_PRODUCT_ID = String(id);
+  PD_CURRENT_ID = '';
+  EDIT_FORM_VERSION++;
+  DETAIL_IMAGE_FORMS.edit = Array.isArray(p.detailImages) ? [...p.detailImages] : [];
   const cats = CATALOG_META.cats || [];
   const catOpts = cats.map((c) => `<option value="${escHtml(c.id)}" ${String(c.id) === String(p.categoryId) ? 'selected' : ''}>${escHtml(c.name)}（n=${c.n ?? '-'}）</option>`).join('');
   const merchants = CATALOG_META.merchants || [];
@@ -226,8 +308,8 @@ function editProduct(id) {
       <summary>新手填写指引（价格、成本、图片和商品介绍）</summary>
       <p><b>标价：</b>按分填写正整数，99 元填 9900，9.9 元填 990。</p>
       <p><b>成本：</b>每件的进货、包装及商家承担的物流等实际成本，按分填写且低于标价；例如 45 元填 4500。税费和每单运营成本在独立字段填写，不要重复计入。</p>
-      <p><b>商品图片：</b>上传清晰真实的主图，支持 PNG、JPEG、WEBP，最大 4MB，需通过安全检测。目前仅支持一张主图，不支持多张详情图。</p>
-      <p><b>商品介绍：</b>卖点不超过 60 字；详情用纯文字分段介绍产地、规格、成分或材质、使用方法和配送说明，不超过 2000 字，暂不支持插图。</p>
+      <p><b>商品图片：</b>上传清晰真实的主图，支持 PNG、JPEG、WEBP，最大 4MB，需通过安全检测。主图为一张，另可上传最多 10 张详情图并调整顺序。</p>
+      <p><b>商品介绍：</b>卖点不超过 60 字；详情用纯文字分段介绍产地、规格、成分或材质、使用方法和配送说明，不超过 2000 字；详情图在下方单独上传。</p>
       <p><b>其他：</b>税费+通道费率 0.06 表示 6%，运营成本以分/单填写；编辑时留空表示保留原值。保存后可点击“算账”检查平台留存。</p>
     </details>
     <div class="frow">
@@ -254,20 +336,28 @@ function editProduct(id) {
         <img id="epImgPreview" class="thumb" src="${escHtml(p.imageUrl || '')}" alt="" style="${p.imageUrl ? '' : 'display:none;'}margin-left:6px">
       </div>
     </div>
+    <div class="field product-detail-field"><div class="f-label">商品详情图（最多 10 张）</div>
+      <div class="muted">按展示顺序上传，每张不超过 4MB，可调整顺序或移除。</div>
+      <input type="file" id="editDetailFiles" accept="image/png,image/jpeg,image/webp" multiple onchange="uploadDetailImages(this,'edit')">
+      <div id="editDetailList" class="detail-image-list"></div>
+    </div>
     <div class="drawer-acts">
+      <button class="sm plain" onclick="previewProductForm('edit')">预览商品</button>
       <button class="sm" onclick="saveProductEdit()">保存修改</button>
       <button class="sm plain" onclick="closeEditProduct()">取消</button>
     </div>
     <div class="muted" style="margin-top:8px">改价/改类目只影响后续订单，已成交订单按下单快照结算；改类目会同步改变该商品的阶梯参数 r/n。</div>`;
   document.getElementById('pdTitle').textContent = '编辑商品 · ' + (p.name || '');
   document.getElementById('pdBody').innerHTML = body;
+  renderDetailImages('edit');
   document.getElementById('productDrawer').classList.add('on');
   const msel = document.getElementById('epMerchant');
   if (msel) msel.value = p.merchantId || '';
 }
-function closeEditProduct() { EDIT_PRODUCT_ID = ''; closeDrawer('productDrawer'); PD_CURRENT_ID = ''; }
+function closeEditProduct() { EDIT_FORM_VERSION++; EDIT_PRODUCT_ID = ''; closeDrawer('productDrawer'); PD_CURRENT_ID = ''; }
 async function saveProductEdit() {
   if (!EDIT_PRODUCT_ID) return;
+  if (DETAIL_UPLOAD_BUSY.edit || PRODUCT_IMAGE_BUSY.edit) return toast('图片上传中，请稍后保存', 'err');
   const taxRaw = document.getElementById('epTaxRate').value;
   const opRaw = document.getElementById('epOpCost').value;
   const body = {
@@ -283,6 +373,7 @@ async function saveProductEdit() {
     sellingPoint: document.getElementById('epSellingPoint').value,
     description: document.getElementById('epDesc').value,
     imageUrl: document.getElementById('epImg').value.trim(),
+    detailImages: [...DETAIL_IMAGE_FORMS.edit],
   };
   const res = await post('/api/admin/catalog/products/update', body);
   if (res.error) { toast('保存失败：' + res.error, 'err'); return; }

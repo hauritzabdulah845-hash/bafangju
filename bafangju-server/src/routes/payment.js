@@ -5,14 +5,14 @@
  *
  * 合规要点：
  * - openid 只从会话取（真实微信登录时写入），**不接受**前端传入；
- * - 回调金额必须与订单快照一致；已退款/已取消的订单不得被回调改回已支付；
+ * - 回调金额必须与订单快照一致；已退款不重复入账，已取消但微信确认付款的订单需恢复入账并留痕；
  * - 回调验签必须对"原始字节"验签，JSON 解析后重序列化会导致验签失败（原始字节由 express.json 的 verify 捕获）；
  * - 真实模式下模拟支付接口一律拒绝，杜绝"任何人可刷已支付白拿货"。
  */
 const express = require('express');
 
 module.exports = function register(app, ctx) {
-  const { db, svc, audit, pay, requireUser } = ctx;
+  const { db, svc, audit, pay, requireUser, wxTradeNo } = ctx;
 
   // ---------- 微信支付回调（v3 验签+解密） ----------
   app.post('/api/payment/notify-wx', express.raw({ type: '*/*', limit: '256kb' }), async (req, res) => {
@@ -27,8 +27,8 @@ module.exports = function register(app, ctx) {
         : (Buffer.isBuffer(req.body) ? req.body.toString('utf8') : JSON.stringify(req.body));
       const r = await provider.verifyNotify({ headers: req.headers, rawBody });
       if (r.ignored) return res.json({ code: 'SUCCESS', message: 'ignored' });
-      // 金额与状态校验（V3.12）：回调金额必须与订单快照一致；已退款/已取消的订单不得被回调改回已支付
-      const order = db.orders.get(r.orderId);
+      // 金额与状态校验：已取消但确已付款的订单不能丢弃成功回调。
+      const order = wxTradeNo.find(db, r.orderId);
       if (!order) {
         audit(db, 'system', 'payment.notify_wx_unknown_order', { orderId: r.orderId });
         return res.status(404).json({ code: 'FAIL', message: '订单不存在' });
@@ -37,12 +37,20 @@ module.exports = function register(app, ctx) {
         audit(db, 'system', 'payment.amount_mismatch', { orderId: r.orderId, notifyFen: r.paidFen, orderFen: order.paidFen });
         return res.status(400).json({ code: 'FAIL', message: '回调金额与订单金额不一致，已拒绝入账' });
       }
-      if (['refunded', 'cancelled'].includes(order.status)) {
-        audit(db, 'system', 'payment.notify_wx_late', { orderId: r.orderId, status: order.status });
-        return res.status(200).json({ code: 'SUCCESS', message: '订单已退款/取消，回调忽略' });
+      if (order.status === 'refunded') {
+        audit(db, 'system', 'payment.notify_wx_late', { orderId: order.id, status: order.status });
+        return res.status(200).json({ code: 'SUCCESS', message: '订单已退款' });
       }
-      const { replay } = svc.onPaid(db, { orderId: r.orderId, wxTransactionId: r.transactionId }); // 入账幂等
-      audit(db, 'system', 'payment.notify_wx', { orderId: r.orderId, verified: true, replay });
+      if (order.status === 'cancelled') {
+        // 已签名的付款成功不能忽略：历史版本可能先本地取消、后收到成功回调。
+        // 必须确认金额及交易号，恢复入账并留痕供运营核对。
+        if (!Number.isInteger(r.paidFen) || r.paidFen !== order.paidFen || !r.transactionId) {
+          throw new Error('迟到支付通知缺少有效金额或交易号');
+        }
+        audit(db, 'system', 'payment.cancelled_order_paid', { orderId: order.id, wxTradeNo: r.orderId, transactionId: r.transactionId });
+      }
+      const { replay } = svc.onPaid(db, { orderId: order.id, wxTransactionId: r.transactionId }); // 入账幂等
+      audit(db, 'system', 'payment.notify_wx', { orderId: order.id, wxTradeNo: r.orderId, verified: true, replay });
       res.json({ code: 'SUCCESS', message: 'OK' });
     } catch (e) {
       audit(db, 'system', 'payment.notify_wx_rejected', { error: e.message });
@@ -68,7 +76,7 @@ module.exports = function register(app, ctx) {
         return res.json({ code: 'SUCCESS', message: 'ignored' });
       }
 
-      const order = db.orders.get(r.orderId);
+      const order = wxTradeNo.find(db, r.orderId);
       if (!order) {
         audit(db, 'system', 'refund.notify_unknown_order', { orderId: r.orderId || '', refundNo: r.refundNo || '' });
         return res.status(404).json({ code: 'FAIL', message: '订单不存在' });
@@ -130,6 +138,9 @@ module.exports = function register(app, ctx) {
       if (order.payType !== 'WX_PAY' || order.status !== 'pending_pay') {
         return res.status(400).json({ error: '订单状态不可支付' });
       }
+      if (order.expireAt && Date.now() >= Number(order.expireAt)) {
+        return res.status(400).json({ error: '订单已超时，请重新下单' });
+      }
       // 真实通道未就绪（缺回调地址等）时不下单：否则用户会被扣款而订单永远不入账
       const ready = pay.checkLiveReadiness(process.env);
       if (pay.resolvePayMode(process.env) === 'live' && !ready.ok) {
@@ -147,9 +158,13 @@ module.exports = function register(app, ctx) {
       }
       // openid 只从会话取（真实微信登录时写入），不接受前端传入
       const openid = req.user.openid || null;
+      const tradeNo = provider.name === 'wxpay' ? wxTradeNo.ensure(db, order) : order.id;
+      // 必须在网络请求之前落盘：即使进程崩溃或请求超时，也不能直接取消。
+      if (provider.name === 'wxpay') db.orders.update(order.id, { wxPaymentAttempted: true, wxPrepayStartedAt: new Date().toISOString() });
       const prepay = await provider.createPrepay({
-        orderId, openid, amountFen: order.paidFen, description: '八方聚商品订单',
+        orderId: tradeNo, openid, amountFen: order.paidFen, description: '八方聚商品订单',
       });
+      if (order.status !== 'pending_pay') return res.status(409).json({ error: '订单状态已变化，请查看订单' });
       db.orders.update(orderId, {
         prepayId: prepay.prepayId,
         payProvider: prepay.provider,
@@ -157,6 +172,8 @@ module.exports = function register(app, ctx) {
         prepayAt: new Date().toISOString(),
       });
       audit(db, 'user', 'payment.prepay', { orderId, provider: prepay.provider, amountFen: order.paidFen });
+      // 网络请求期间若刚好超时，不再向客户端发放支付参数；交由关单/查单流程处理。
+      if (order.expireAt && Date.now() >= Number(order.expireAt)) return res.status(409).json({ error: '订单已超时，请重新下单' });
       res.json({ ok: true, ...prepay, amountFen: order.paidFen });
     } catch (e) { res.status(400).json({ error: e.message }); }
   });

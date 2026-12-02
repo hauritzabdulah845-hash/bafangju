@@ -239,3 +239,12 @@ textarea { resize: vertical; }
 .rule-list { font-size: 13px; line-height: 2; margin: 0; padding-left: 20px; }
 .rule-list b { color: var(--ink); }
 
+
+/* 商品详情图管理与内容预览 */
+.product-detail-field { flex-basis: 100%; min-width: 0; }
+.detail-image-list { display: flex; flex-direction: column; gap: 8px; margin-top: 8px; }
+.detail-image-item { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.detail-image-item img { width: 64px; height: 64px; object-fit: contain; background: #f5f5f5; }
+.product-preview-mask { z-index: 160; }
+.product-preview-image { display: block; width: 100%; height: auto; margin: 12px 0; }
+.product-preview-description { white-space: pre-wrap; overflow-wrap: anywhere; }

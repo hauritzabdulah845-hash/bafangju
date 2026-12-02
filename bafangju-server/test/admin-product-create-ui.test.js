@@ -48,3 +48,27 @@ test('新增抽屉保留草稿、阻止重复提交，失败可重试，成功�
   assert.equal(el('prodName').value, '');
   assert.equal(refreshes, 1); assert.equal(previews, 1);
 });
+
+test('详情图上传、排序、移除及预览使用当前表单内容', async () => {
+  const nodes = {};
+  const el = (id) => nodes[id] || (nodes[id] = { value: '', innerHTML: '', classList: { on: false, add() { this.on = true; } } });
+  for (const [id, value] of Object.entries({ prodName: '<新商品>', prodPrice: '9900', prodImg: '/uploads/main.png', prodSellingPoint: '当季', prodDesc: '两行\n介绍' })) el(id).value = value;
+  let counter = 0;
+  class FileReader { readAsDataURL() { this.result = 'data:image/png;base64,YWJj'; this.onload(); } }
+  const context = { document: { querySelectorAll: () => [], getElementById: el }, paneData: {}, FileReader, toast() {}, escHtml: (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c])), yuan: (n) => '¥' + (n / 100).toFixed(2), post: async () => ({ url: `/uploads/${++counter}.png` }) };
+  vm.createContext(context);
+  vm.runInContext(fs.readFileSync(path.join(root, 'js/admin-catalog.js'), 'utf8'), context);
+  await context.uploadDetailImages({ files: [{ size: 1000 }, { size: 2000 }], value: 'x' }, 'create');
+  assert.match(el('createDetailList').innerHTML, /1\.png/);
+  context.moveDetailImage('create', 1, -1);
+  context.previewProductForm('create');
+  const preview = el('productPreviewBody').innerHTML;
+  assert.ok(preview.indexOf('/uploads/2.png') < preview.indexOf('/uploads/1.png'));
+  assert.match(preview, /&lt;新商品&gt;/);
+  assert.match(preview, /¥99\.00/);
+  context.removeDetailImage('create', 0);
+  context.previewProductForm('create');
+  assert.doesNotMatch(el('productPreviewBody').innerHTML, /\/uploads\/2.png/);
+  assert.match(el('productPreviewBody').innerHTML, /\/uploads\/1.png/);
+  assert.equal(el('productPreviewDrawer').classList.on, true);
+});
