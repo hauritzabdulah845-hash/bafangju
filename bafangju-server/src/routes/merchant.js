@@ -12,9 +12,23 @@
 const fs = require('node:fs');
 const path = require('node:path');
 
+// 生产环境初始密码必须先更换：未改密前只允许改密与退出，避免默认/初始口令直接操作经营数据。
+const PASSWORD_CHANGE_ALLOW = new Set(['/change-password', '/logout']);
+
 module.exports = function register(app, ctx) {
   const { db, audit, auth, wxmp, coupon, ad, quarter, merchant, fulfillment, orderIndex, withdraw, catalog, fenToYuan,
-    adCenter, adReward, upload, UPLOAD_DIR } = ctx;
+    adCenter, adReward, upload, contentSecurity, UPLOAD_DIR } = ctx;
+
+  /** 商家公开文本（商品名/简介/广告标题）统一先过内容安全 */
+  async function assertPublicTexts(fields, common = {}) {
+    await contentSecurity.assertTexts(db, fields.filter((f) => f && f.content != null && String(f.content).trim()), common);
+  }
+
+  /** 商家公开素材：站内 /uploads 需有检测/复核记录；allowReview 用于广告计划（平台审计划时人工复核素材） */
+  function assertPublicMedia(url, options = {}) {
+    if (!url) return null;
+    return contentSecurity.assertMediaUrl(db, { url, ...options });
+  }
 
   // ---------- 商家端鉴权：除登录外全部接口需 Bearer token；越权访问他人数据 403 ----------
   app.use('/api/merchant', function merchantAuthGuard(req, res, next) {
@@ -24,6 +38,13 @@ module.exports = function register(app, ctx) {
     const m = merchant.merchantByToken(db, token);
     if (!m) return res.status(401).json({ error: '商家未登录或登录已失效' });
     if (m.status === 'disabled') return res.status(403).json({ error: '商家已被停用，请联系平台管理员' });
+    const isProd = String(process.env.NODE_ENV || '').toLowerCase() === 'production';
+    if (isProd && m.mustChangePassword && !PASSWORD_CHANGE_ALLOW.has(req.path)) {
+      return res.status(403).json({
+        error: '请先修改初始密码，再使用商家功能',
+        code: 'PASSWORD_CHANGE_REQUIRED',
+      });
+    }
     req.merchant = m;
     const params = req.method === 'GET' ? req.query : (req.body || {});
     if (params.merchantId && String(params.merchantId) !== m.id) return res.status(403).json({ error: '无权操作其他商家数据' });
@@ -40,6 +61,12 @@ module.exports = function register(app, ctx) {
         token: m.token, mustChangePassword: !!m.mustChangePassword, replay,
       });
     } catch (e) { res.status(400).json({ error: e.message }); }
+  });
+
+  // ---------- 退出登录：服务端轮换 token，旧 token 立即失效 ----------
+  app.post('/api/merchant/logout', (req, res) => {
+    merchant.merchantLogout(db, req.merchant.token);
+    res.json({ ok: true });
   });
 
   // ---------- 我的入驻资料（只读）：已入驻商家在「我的 → 入驻资料」查看 ----------
@@ -70,9 +97,15 @@ module.exports = function register(app, ctx) {
 
   // ---------- 商家自助维护「门店主页」（V4.5）：门头照 / 营业时间 / 电话 / 地址 / 简介 ----------
   // 平台做本地展示与到店导流，门店信息由商家自己维护；名称与资质仍走后台/入驻审核。
-  app.post('/api/merchant/shop', (req, res) => {
+  app.post('/api/merchant/shop', async (req, res) => {
     try {
       const b = req.body || {};
+      if (b.intro !== undefined) {
+        await assertPublicTexts([{ content: b.intro, scene: 2, targetType: 'merchant', targetId: req.merchant.id }]);
+      }
+      if (b.coverUrl !== undefined && String(b.coverUrl || '').trim() && b.coverUrl !== (req.merchant.coverUrl || '')) {
+        assertPublicMedia(String(b.coverUrl).trim(), { kind: 'image', targetType: 'merchant', targetId: req.merchant.id });
+      }
       const m = merchant.updateShopProfile(db, {
         merchantId: req.merchant.id,
         coverUrl: b.coverUrl,
@@ -93,7 +126,7 @@ module.exports = function register(app, ctx) {
           profileUpdatedAt: m.profileUpdatedAt || null,
         },
       });
-    } catch (e) { res.status(400).json({ error: e.message }); }
+    } catch (e) { res.status(e.status || 400).json({ error: e.message, code: e.code }); }
   });
 
   // ---------- 商家自助改密（V3.22）：改密成功后旧 token 立即失效，需重新登录 ----------
@@ -220,19 +253,32 @@ module.exports = function register(app, ctx) {
   });
 
   // 提交新商品（merchantId 以会话为准；提交后待平台审核，通过才上架）
-  app.post('/api/merchant/products/create', (req, res) => {
+  app.post('/api/merchant/products/create', async (req, res) => {
     try {
-      const p = catalog.submitProductByMerchant(db, { ...req.body, merchantId: req.merchant.id });
+      const b = req.body || {};
+      await assertPublicTexts([{ content: b.name, scene: 3, targetType: 'product' }]);
+      assertPublicMedia(b.imageUrl, { kind: 'image', targetType: 'product' });
+      const p = catalog.submitProductByMerchant(db, { ...b, merchantId: req.merchant.id });
       res.json({ ok: true, product: p });
-    } catch (e) { res.status(400).json({ error: e.message }); }
+    } catch (e) { res.status(e.status || 400).json({ error: e.message, code: e.code }); }
   });
 
   // 修改我的商品（保存后回到待审核，审核通过才恢复上架）
-  app.post('/api/merchant/products/update', (req, res) => {
+  app.post('/api/merchant/products/update', async (req, res) => {
     try {
-      const p = catalog.merchantUpdateProduct(db, { ...req.body, merchantId: req.merchant.id });
+      const b = req.body || {};
+      const old = db.products.get(String(b.productId || ''));
+      if (!old) throw new Error('商品不存在');
+      if (String(old.merchantId || '') !== req.merchant.id) throw new Error('无权修改其他商家的商品');
+      if (b.name !== undefined && String(b.name).trim()) {
+        await assertPublicTexts([{ content: b.name, scene: 3, targetType: 'product', targetId: old.id }]);
+      }
+      if (b.imageUrl !== undefined && b.imageUrl !== (old.imageUrl || '')) {
+        assertPublicMedia(b.imageUrl, { kind: 'image', targetType: 'product', targetId: old.id });
+      }
+      const p = catalog.merchantUpdateProduct(db, { ...b, merchantId: req.merchant.id });
       res.json({ ok: true, product: p });
-    } catch (e) { res.status(400).json({ error: e.message }); }
+    } catch (e) { res.status(e.status || 400).json({ error: e.message, code: e.code }); }
   });
 
   // ---------- 收益与工作台 ----------
@@ -338,17 +384,25 @@ module.exports = function register(app, ctx) {
   // ---------- 提现收款人 openid 绑定（商家工作台，单小程序双角色） ----------
   app.post('/api/merchant/withdraw/bind-receiver', async (req, res) => {
     try {
-      let openid = req.body.openid;
+      const isProd = String(process.env.NODE_ENV || '').toLowerCase() === 'production';
+      // 生产环境收款 openid 只能由 wx.login code 在服务端换取，不接受客户端直传。
+      if (isProd && !req.body.code) {
+        return res.status(400).json({ error: '请通过微信授权绑定收款账号' });
+      }
+      let openid = isProd ? null : req.body.openid;
       let devMode = false;
       if (req.body.code) {
         // 生产主通道：wx.login code → code2session（openid 仅服务端持有）。
         // V4.0 合并：商家工作台并入用户端小程序（同一 AppID），直接用用户端配置换取 openid；
         // 历史上两端 appid 分离的 WX_MERCHANT_* 通道已废弃。
         const wx = wxmp.getConfig(db);
-        if (!wx.appid && String(process.env.NODE_ENV || '').toLowerCase() === 'production') {
-          return res.status(400).json({ error: '小程序 AppID/AppSecret 未配置（管理后台「系统设置-小程序码配置」或 WX_APPID / WX_SECRET），无法换取 openid' });
+        if (isProd && (!wx.appid || !wx.secret)) {
+          return res.status(503).json({ error: '微信登录配置不完整，暂时无法绑定收款微信' });
         }
         const session = await auth.code2session({ code: req.body.code, appid: wx.appid, secret: wx.secret });
+        if (isProd && session.devMode) {
+          return res.status(503).json({ error: '微信登录配置不完整，暂时无法绑定收款微信' });
+        }
         openid = session.openid;
         devMode = session.devMode;
       }
@@ -375,8 +429,17 @@ module.exports = function register(app, ctx) {
       const name = upload.randomFileName(type.ext);
       fs.writeFileSync(path.join(UPLOAD_DIR, name), buf);
       const url = `/uploads/${name}`;
-      audit(db, `merchant:${req.merchant.id}`, 'merchant.upload_video', { tier: 'merchant', url, bytes: buf.length });
-      res.json({ ok: true, url, bytes: buf.length });
+      const security = contentSecurity.queueMediaReview(db, {
+        mediaUrl: url, kind: 'video', targetType: 'merchant_upload', targetId: req.merchant.id,
+        operator: `merchant:${req.merchant.id}`,
+      });
+      audit(db, `merchant:${req.merchant.id}`, 'merchant.upload_video', {
+        tier: 'merchant', url, bytes: buf.length, securityStatus: security.status, reviewId: security.reviewId,
+      });
+      res.json({
+        ok: true, url, bytes: buf.length, securityStatus: security.status,
+        ...(security.status === 'review' ? { warning: '视频已进入安全待审，平台审核广告计划时一并复核' } : {}),
+      });
     } catch (e) {
       res.status((e && e.status) || 400).json({ error: (e && e.message) || '上传失败' });
     }
@@ -394,9 +457,9 @@ module.exports = function register(app, ctx) {
     });
   });
 
-  const mac = (fn) => (req, res) => {
-    try { res.json({ ok: true, ...fn(req) }); }
-    catch (e) { res.status(400).json({ error: e.message }); }
+  const mac = (fn) => async (req, res) => {
+    try { res.json({ ok: true, ...(await fn(req)) }); }
+    catch (e) { res.status(e.status || 400).json({ error: e.message, code: e.code }); }
   };
   /** 越权护栏：任何计划操作都必须属于当前会话商家 */
   const ownVideo = (req) => {

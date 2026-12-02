@@ -27,10 +27,17 @@ function getConfig(db) {
 }
 
 /**
- * 【已废弃】商家端独立小程序配置通道。
- * V4.0 单小程序双角色合并后，商家工作台运行在用户端小程序内（同一 AppID），
- * code2session 统一走 getConfig()；本函数仅保留移除记录，防止旧部署残留 WX_MERCHANT_* 误用。
+ * 生产环境微信登录配置守卫：缺 AppID 或 AppSecret 时禁止启动/登录。
+ * 开发、测试环境允许降级为 devMode，便于本地闭环；生产绝不能靠“缺配置”进入开发态。
  */
+function assertProductionConfig(db, env = process.env) {
+  const cfg = getConfig(db);
+  const isProd = String(env.NODE_ENV || '').toLowerCase() === 'production';
+  if (isProd && (!cfg.appid || !cfg.secret)) {
+    throw new Error('生产环境必须同时配置小程序 AppID 与 AppSecret，禁止降级为开发态登录');
+  }
+  return cfg;
+}
 
 /** 给后台展示用：AppSecret 只回传掩码，不回明文 */
 function mask(cfg) {
@@ -51,6 +58,9 @@ function saveConfig(db, { appid, secret, operator = 'admin' }) {
     secret: String(secret || '').includes('****') ? String(prev.secret || '') : String(secret || '').trim(),
     updatedAt: new Date().toISOString(),
   };
+  if (String(process.env.NODE_ENV || '').toLowerCase() === 'production' && (!next.appid || !next.secret)) {
+    throw new Error('生产环境 AppID 与 AppSecret 必须同时配置，不能保存为空');
+  }
   db.switches.set(KEY, next);
   tokenCache = { token: '', expireAt: 0, appid: '' }; // 换 appid/secret 后旧 token 立即失效
   clearQrCache();
@@ -138,4 +148,4 @@ async function getQrcode(db, { userId, appid, secret, fetchImpl = globalThis.fet
   return { devMode: false, url: `/qrcodes/${scene}.png`, base64: buf.toString('base64'), scene, cached: false };
 }
 
-module.exports = { KEY, QR_DIR, getConfig, mask, saveConfig, getQrcode, clearQrCache, getAccessToken };
+module.exports = { KEY, QR_DIR, getConfig, mask, saveConfig, getQrcode, clearQrCache, getAccessToken, assertProductionConfig };

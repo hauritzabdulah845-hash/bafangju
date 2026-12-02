@@ -84,20 +84,23 @@ code{background:#f5f5f5;border-radius:4px;padding:1px 6px;font-size:13px}
 <div class="tag">● 运行中</div>
 <table>
 <tr><td>管理后台</td><td><a href="/admin.html">/admin.html</a>（浏览器打开）</td></tr>
-<tr><td>用户端小程序</td><td>微信开发者工具导入 <code>bafangju-miniprogram-user</code></td></tr>
-<tr><td>商家端小程序</td><td>微信开发者工具导入 <code>bafangju-miniprogram-merchant</code></td></tr>
+<tr><td>小程序</td><td>微信开发者工具导入 <code>bafangju-miniprogram-user</code>（已含商家工作台分包）</td></tr>
+<tr><td>商家工作台</td><td>小程序内「我的 → 商家服务」</td></tr>
 <tr><td>API 基础地址</td><td><code>${req.protocol}://${safeHost(req)}/api/*</code></td></tr>
 </table>
 <div class="note">⚠️ 本服务是小程序的后端 API，不是网页商城。<br>
-小程序端请在 <b>微信开发者工具</b> 中打开对应目录运行；两个小程序的 <code>config.js</code> 中已配置本服务地址。</div>
+当前为<b>单小程序双角色</b>：只上传 <code>bafangju-miniprogram-user</code>；不要再用同一 AppID 单独上传旧商家包。</div>
 </div></body></html>`);
 });
 
 // ---------- 存储：默认 SQLite 持久化（重启不丢数据）；BAFANGJU_DB_DRIVER=memory 可切回内存（测试用） ----------
 const DRIVER = process.env.BAFANGJU_DB_DRIVER || 'sqlite';
 const DB_PATH = process.env.BAFANGJU_DB_PATH || path.join(__dirname, '../data/bafangju.db');
+const IS_PROD = String(process.env.NODE_ENV || '').toLowerCase() === 'production';
+// 生产只播种平台基础配置，不创建演示商家/商品/优惠券；开发/测试可用 BAFANGJU_DEMO_DATA=0 关闭。
+const DEMO_DATA = !IS_PROD && process.env.BAFANGJU_DEMO_DATA !== '0';
 const db = createStore(DRIVER === 'sqlite' ? { sqlitePath: DB_PATH } : {});
-seed(db); // 幂等种子：持久化库已有数据时跳过
+seed(db, { demo: DEMO_DATA }); // 幂等种子：持久化库已有数据时跳过
 
 // ---------- 应用上下文：领域模块 + 会话/鉴权中间件 + 跨域辅助函数 ----------
 const ctx = buildContext({ db, UPLOAD_DIR, PRIVATE_UPLOAD_DIR });
@@ -113,6 +116,16 @@ try {
   if (require.main === module) process.exit(1);
   throw e;
 }
+// ---------- 微信登录守卫：生产环境缺 AppID/AppSecret 时拒绝启动，禁止降级开发态 ----------
+try {
+  ctx.wxmp.assertProductionConfig(db, process.env);
+} catch (e) {
+  console.error('\n[bafangju-server] 启动被拒绝：' + e.message);
+  console.error('[bafangju-server] 请配置 WX_APPID / WX_SECRET（或后台「系统设置 → 小程序码配置」）后重启。\n');
+  if (require.main === module) process.exit(1);
+  throw e;
+}
+
 // ---------- 支付通道守卫：生产环境禁止模拟支付（mock 下 notify 可把订单刷成已支付） ----------
 try {
   ctx.pay.assertProductionPayMode(process.env);
@@ -132,8 +145,12 @@ if (!payReady.ok) {
 }
 ctx.catalog.seedDefaultCategories(db); // 本地生活标准类目幂等播种（含图标）
 ctx.ops.seedDefaultOpsSlides(db);      // 首页运营帧首次播种（幂等：已有配置则不覆盖运营改动）
-seedNearbyMerchants(db); // 附近商家演示数据（幂等：已播种则跳过）
-runMigrations(db, { adminAuth: ctx.adminAuth, audit: ctx.audit }); // 存量数据幂等迁移（补齐缺失字段）
+seedNearbyMerchants(db, { demo: DEMO_DATA }); // 附近商家演示数据（生产不播种）
+runMigrations(db, {
+  adminAuth: ctx.adminAuth,
+  audit: ctx.audit,
+  disableDemoData: IS_PROD, // 生产一次性下线历史演示数据；开发/测试保留闭环演示
+}); // 存量数据幂等迁移（补齐缺失字段）
 
 // ---------- 可选登录：解析 Bearer token 挂到 req.user（未登录为 null） ----------
 // 必须注册在 /api/upload 之前：上传需要解析上传者身份（商家 > 用户 > 游客）

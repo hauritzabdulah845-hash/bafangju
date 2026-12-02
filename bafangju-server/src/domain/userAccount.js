@@ -11,17 +11,21 @@ const { audit } = require('../store');
 
 /** 签发登录会话（token 持久化，重启不失效；单用户多端并存） */
 function createSession(db, userId) {
+  const u = db.users.get(String(userId));
+  if (!u || u.status === 'deleted') throw new Error('账号不存在或已注销');
   const token = crypto.randomBytes(24).toString('hex');
   db.userSessions.insert({ token, userId: String(userId), createdAt: new Date().toISOString() });
   return token;
 }
 
-/** token → 用户行（无效/已登出返回 null） */
+/** token → 用户行（无效/已登出/已注销返回 null） */
 function userByToken(db, token) {
   if (!token) return null;
   const s = db.userSessions.where((x) => x.token === token)[0];
   if (!s) return null;
-  return db.users.get(s.userId) || null;
+  const u = db.users.get(s.userId);
+  if (!u || u.status === 'deleted') return null;
+  return u;
 }
 
 /** 登出：吊销当前会话 */
@@ -31,6 +35,136 @@ function revokeSession(db, token) {
   db.userSessions.delete(s.id);
   audit(db, s.userId, 'user.logout', {});
   return true;
+}
+
+/** 吊销某用户全部会话（注销、封禁、敏感操作后使用） */
+function revokeAllSessions(db, userId) {
+  const uid = String(userId);
+  const rows = db.userSessions.where((s) => String(s.userId) === uid);
+  for (const s of rows) db.userSessions.delete(s.id);
+  return rows.length;
+}
+
+const TERMINAL_ORDER_STATUSES = new Set(['done', 'cancelled', 'refunded', 'closed', 'expired', 'free_claimed']);
+const ACTIVE_REWARD_WITHDRAW = new Set(['pending_review', 'pending_offline', 'approved', 'issuing']);
+const ACTIVE_TRANSFER = new Set(['transferred_pending_confirm', 'submit_failed']);
+
+/**
+ * 注销前检查：存在进行中交易、未结资金或风控限制时拒绝自助注销。
+ * 只返回可直读的阻塞原因，不泄露内部流水明细。
+ */
+function cancellationBlockers(db, userId) {
+  const uid = String(userId);
+  const u = db.users.get(uid);
+  if (!u || u.status === 'deleted') return [{ code: 'ALREADY_DELETED', message: '账号已注销' }];
+  const blockers = [];
+  const activeOrders = db.orders.where((o) => String(o.userId) === uid && !TERMINAL_ORDER_STATUSES.has(o.status)).length;
+  if (activeOrders) blockers.push({ code: 'ACTIVE_ORDERS', message: `还有 ${activeOrders} 个进行中的订单，请完成支付、收货、售后或退款后再注销` });
+
+  const acc = db.earnings.get(uid) || {};
+  const funds = ['balanceFen', 'frozenFen', 'dividendBalanceFen', 'withdrawFrozenFen']
+    .reduce((sum, k) => sum + Math.max(0, Number(acc[k]) || 0), 0) + Math.max(0, Number(u.cashBalanceFen) || 0);
+  if (funds > 0) blockers.push({ code: 'UNSETTLED_FUNDS', message: '账号仍有余额、冻结资金或待结算权益，请先处理完毕' });
+
+  const activeWithdraw = db.withdrawRequests.where((w) => String(w.userId) === uid && !['done', 'rejected'].includes(w.status)).length;
+  const activeRewardWithdraw = db.rewardWithdrawals.where((w) => String(w.userId) === uid && ACTIVE_REWARD_WITHDRAW.has(w.status)).length;
+  const activeTransfers = db.withdrawTransfers.where((t) => String(t.userId) === uid && ACTIVE_TRANSFER.has(t.status)).length;
+  if (activeWithdraw || activeRewardWithdraw || activeTransfers) {
+    blockers.push({ code: 'PENDING_WITHDRAW', message: '还有处理中的提现或转账，请等待完成、退回或驳回后再注销' });
+  }
+
+  const activeQueue = db.queueSlots.where((s) => String(s.userId) === uid && ['waiting', 'skipped'].includes(s.status)).length;
+  if (activeQueue) blockers.push({ code: 'ACTIVE_QUEUE', message: '还有待处理的排队权益，请先联系平台处理' });
+
+  if (db.blacklist.where((b) => String(b.userId) === uid).length) {
+    blockers.push({ code: 'RISK_REVIEW', message: '账号处于风控限制状态，请先通过申诉或客服处理' });
+  }
+  return blockers;
+}
+
+/**
+ * 自助注销：吊销全部会话，删除地址/消息/会话等直接个人信息，匿名化账号资料。
+ * 订单、支付、退款、分佣等依法需要留痕的记录保留在匿名用户 ID 下；
+ * 广告事件中的 IP、收益账户收款 openid/姓名等直接标识同步清除。
+ */
+function cancelAccount(db, { userId, reasonCode = 'other', now = new Date().toISOString() } = {}) {
+  const uid = String(userId);
+  const u = db.users.get(uid);
+  if (!u || u.status === 'deleted') throw new Error('账号不存在或已注销');
+  const blockers = cancellationBlockers(db, uid);
+  if (blockers.length) {
+    const e = new Error(blockers[0].message);
+    e.code = 'CANCELLATION_BLOCKED';
+    e.blockers = blockers;
+    throw e;
+  }
+
+  const sessionCount = revokeAllSessions(db, uid);
+  const addresses = db.addressBook.where((a) => String(a.userId) === uid);
+  for (const a of addresses) db.addressBook.delete(a.id);
+  const messages = db.messages.where((m) => String(m.userId) === uid);
+  for (const m of messages) db.messages.delete(m.id);
+  const confirmations = db.ruleConfirmations.where((r) => String(r.userId) === uid);
+  for (const r of confirmations) db.ruleConfirmations.delete(r.id);
+  const claims = db.couponClaims.where((c) => String(c.userId) === uid);
+  for (const c of claims) db.couponClaims.delete(c.id);
+  // 内容安全记录里可能含昵称/头像等公开资料片段，随注销一并删除；商家/订单类审核留痕不属于用户个人资料。
+  const contentReviews = db.contentReviews ? db.contentReviews.where((r) => (
+    (r.targetType === 'user' && String(r.targetId) === uid)
+    || (r.targetType === 'user_upload' && String(r.targetId) === uid)
+  )) : [];
+  for (const r of contentReviews) db.contentReviews.delete(r.id);
+
+  let clearedIp = 0;
+  for (const r of db.adRewardRecords.where((x) => String(x.userId) === uid)) {
+    if (r.ip) { r.ip = ''; clearedIp += 1; }
+  }
+  for (const e of db.adVideoEvents.where((x) => String(x.userId) === uid)) {
+    if (e.ip) { e.ip = ''; clearedIp += 1; }
+  }
+
+  const acc = db.earnings.get(uid);
+  if (acc) {
+    acc.receiverOpenid = null;
+    acc.receiverName = null;
+    acc.receiverBoundAt = null;
+  }
+
+  db.users.update(uid, {
+    status: 'deleted',
+    deletedAt: now,
+    anonymizedAt: now,
+    openid: null,
+    unionid: null,
+    nickname: '已注销用户',
+    avatarUrl: '',
+    phone: '',
+    mobile: '',
+    email: '',
+    realnameHash: null,
+    realnameName: null,
+    realnameMasked: null,
+    realnameAt: null,
+    lastLoginAt: null,
+  });
+  const record = db.userCancellations.insert({
+    userId: uid,
+    status: 'completed',
+    reasonCode: ['not_use', 'privacy', 'other'].includes(reasonCode) ? reasonCode : 'other',
+    requestedAt: now,
+    completedAt: now,
+    summary: {
+      sessions: sessionCount,
+      addresses: addresses.length,
+      messages: messages.length,
+      ruleConfirmations: confirmations.length,
+      couponClaims: claims.length,
+      contentReviews: contentReviews.length,
+      clearedIp,
+    },
+  });
+  audit(db, uid, 'user.account_cancel', { cancellationId: record.id, summary: record.summary });
+  return { ok: true, cancellationId: record.id, cancelledAt: now, summary: record.summary };
 }
 
 const PHONE_RE = /^1[3-9]\d{9}$/;
@@ -94,6 +228,7 @@ function resolveReceiver(db, userId, addressId) {
 }
 
 module.exports = {
-  createSession, userByToken, revokeSession,
+  createSession, userByToken, revokeSession, revokeAllSessions,
+  cancellationBlockers, cancelAccount,
   saveAddress, listAddresses, getAddress, setDefaultAddress, deleteAddress, resolveReceiver, PHONE_RE,
 };

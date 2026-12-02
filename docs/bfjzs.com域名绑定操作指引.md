@@ -1,7 +1,7 @@
 # bfjzs.com 域名绑定操作指引（备案通过后）
 
 > 适用：腾讯云轻量服务器 `124.221.130.18`，Ubuntu，nginx 反代 `127.0.0.1:3000`。
-> ICP 备案号 `湘ICP备2026055116号` 已通过并已填入系统配置。
+> 网站 ICP 备案号：`湘ICP备2026055116号`（已通过）。注意：历史文档曾写“已填入系统配置”，但 2026-12-02 实测线上 `https://bfjzs.com/api/filing` 仍返回 `{"icp":null,"police":null}`，说明当前生产库并未生效，需按 `docs/备案号填写指引.md` 到后台重新填写并复核。
 > 目标：让用户能通过 `https://bfjzs.com` 访问，并把小程序切到域名。
 > 分工：**DNS + 证书在腾讯云控制台由你操作**（AI 无云账号/SSH 权限）；域名 HTTPS 实测通后，由 AI 切换小程序 BASE_URL。
 
@@ -104,8 +104,9 @@ curl -I https://bfjzs.com/api/health      # 期望 200
    - `request` 合法域名：`https://bfjzs.com`
    - `uploadFile` 合法域名：`https://bfjzs.com`
    （保存后生效；小程序端会校验，域名与证书必须匹配）
-2. 通知 AI 把两个小程序的 `config.js` 中 `BASE_URL` 从 `http://124.221.130.18` 改为 `https://bfjzs.com`，重新编译上传体验版/提交审核。
+2. 通知 AI 把唯一小程序内两处 `config.js` 的 `BASE_URL` 从 `http://124.221.130.18` 改为 `https://bfjzs.com`，重新编译上传体验版/提交审核。
    - 涉及文件：`bafangju-miniprogram-user/config.js`（用户端）、`bafangju-miniprogram-user/subpkg-merchant/config.js`（商家分包）
+   - 只导入、上传 `bafangju-miniprogram-user`；`bafangju-miniprogram-merchant` 是内部派生校验包，不导入、不上传、不发布
    - `config.dev.js` 不进包，无需改
 
 ---

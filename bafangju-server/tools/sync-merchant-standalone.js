@@ -3,10 +3,12 @@
  * 商家端小程序单源同步器（Single Source of Truth -> Standalone Package）
  *
  * 背景：
- *   V4.0 起 `bafangju-miniprogram-user/subpkg-merchant/` 为商家端唯一活跃维护真源；
- *   独立工程 `bafangju-miniprogram-merchant/` 保留供未来独立 AppID 编译发布使用。
+ *   V4.0 起 `bafangju-miniprogram-user/subpkg-merchant/` 为商家端唯一活跃维护真源，
+ *   且是唯一发布形态；商家功能始终从用户端「我的 → 商家服务」进入。
+ *   `bafangju-miniprogram-merchant/` 仅保留为内部派生校验包，不导入、不上传、不发布，
+ *   其 project.config.json 使用测试 AppID，避免误用正式 AppID 覆盖线上小程序。
  *   为彻底消除手工双份维护与代码漂移，所有商家端改动只在 `subpkg-merchant` 中开发，
- *   随后执行 `npm run sync:merchant` 自动转换并同步至独立工程。
+ *   随后执行 `npm run sync:merchant` 自动转换并同步至内部校验包。
  *
  * 用法：
  *   node tools/sync-merchant-standalone.js          # 同步写入独立包

@@ -2,7 +2,7 @@
 
 > **阅读提示**：本文档按时间顺序完整保留了从 V3.3 到 V4.6 的架构与合规演进记录。若直接对照当前最新代码，请重点留意以下三处模型升级（详见文末 V3.21 ~ V4.6 章节）：
 > 1. **阶梯定价模型（2026-10-29 起）**：已由早期的“0 元免单”升级为 **“全价段 $m = \lfloor 1/r \rfloor + 1$ 单 + 尾段固定 4 单让利（10% / 20% / 30% / 40%）”**，周期共 $m + 4$ 单，无 0 元免单。
-> 2. **小程序双角色合包（V4.0 起）**：商家端 16 页已并入用户端分包 `bafangju-miniprogram-user/subpkg-merchant`（唯一维护真源），单小程序内支持顾客与商家双身份并存；独立目录 `bafangju-miniprogram-merchant` 通过同步脚本自动派生保持一致。
+> 2. **小程序双角色合包（V4.0 起）**：商家端 16 页已并入用户端分包 `bafangju-miniprogram-user/subpkg-merchant`（唯一维护真源、唯一发布形态），单小程序内支持顾客与商家双身份并存；`bafangju-miniprogram-merchant` 仅为内部派生校验包，不导入、不上传、不发布，使用测试 AppID。
 > 3. **联盟券计费（V4.5 起）**：`couponServiceFeeRate` 与 `verificationServiceFeeRate` 生产默认置 `0`（纯导流免费核销、线下结算）；后台修改费率开关即可随时启用 V4.4 服务费应收台账与方案 B 分佣链路。
 
 ## 目录结构
@@ -34,8 +34,8 @@ bafangju-server/            后端与 Web 端（Node.js >= 22.5 + Express + 内�
   public/site/index.html    品牌官网与 ICP 备案展示页
   test/                     56 个自动化回归测试文件（420+ 子测试覆盖资金/权限/支付/UI令牌/合包防漂移）
   tools/                    运维与对账工具（reconcile-drill / economics-check / reset-admin-password 等）
-bafangju-miniprogram-user/     主力小程序：主包 22 个用户页 + subpkg-merchant 分包 16 个商家页
-bafangju-miniprogram-merchant/ 独立商家端小程序（16 页，由 subpkg-merchant 真源自动同步派生）
+bafangju-miniprogram-user/     唯一发布小程序：主包 22 个用户页 + subpkg-merchant 分包 16 个商家页
+bafangju-miniprogram-merchant/ 商家端内部派生校验包（测试 AppID，不导入、不上传、不发布）
 bafangju-design-tokens/        跨端共享设计令牌唯一真源（design-tokens.wxss，V3.0 枣红体系）
 ```
 
@@ -53,7 +53,7 @@ npm start             # API :3000，管理后台 /admin.html，商家 H5 /mercha
 
 **存储配置**：默认 SQLite 持久化（`data/bafangju.db`，重启数据不丢）；`BAFANGJU_DB_DRIVER=memory` 切回内存（测试）；`BAFANGJU_DB_PATH` 自定义库文件路径。
 
-小程序：微信开发者工具推荐直接导入主力包 `bafangju-miniprogram-user`（已内嵌商家工作台分包，可从「我的 → 商家服务」进入）；如需单独调试独立商家包可导入 `bafangju-miniprogram-merchant`。**本地后端地址在各自的 `config.dev.js` 里配置**（默认 `http://127.0.0.1:3000`，本地文件已被 `packOptions.ignore` 排除不进包体），`config.js` 的 `BASE_URL` 已指向生产域名 `https://bfjzs.com`。商家端演示账号：**账号 `张记粮油店` / 密码 `demo123456`**（首次登录会提示修改初始密码）。
+小程序：微信开发者工具**只导入** `bafangju-miniprogram-user`（已内嵌商家工作台分包，可从「我的 → 商家服务」进入），上传和发布也只使用这一个工程。`bafangju-miniprogram-merchant` 仅为内部派生校验包，不导入、不上传、不发布。**本地后端地址在 `config.dev.js` 里配置**（默认 `http://127.0.0.1:3000`，本地文件已被 `packOptions.ignore` 排除不进包体），`config.js` 的 `BASE_URL` 已指向生产域名 `https://bfjzs.com`。开发/测试环境演示账号：**账号 `张记粮油店` / 密码 `demo123456`**；生产环境不会播种演示数据，历史演示商家也会在启动迁移中停用。生产环境初始密码未改前，服务端只允许改密和退出。
 
 ### 小程序后端地址配置（P0-4）
 

@@ -22,13 +22,9 @@ Page({
       getApp().globalData.merchantId = r.merchantId;
       getApp().globalData.merchantName = r.name;
       if (r.mustChangePassword) {
-        wx.showModal({
-          title: '安全提示',
-          content: '当前使用的是初始密码，建议立即修改为个人密码。',
-          confirmText: '去修改',
-          cancelText: '稍后',
-          success: (m) => { if (m.confirm) wx.navigateTo({ url: '/pages/password/password' }); },
-        });
+        // 生产服务端会拦截未改密账号的经营接口；直接进入强制改密页，避免先进工作台再撞 403。
+        wx.redirectTo({ url: '/pages/password/password?force=1' });
+        return;
       }
       wx.switchTab({ url: '/pages/index/index' });
     } catch (e) {

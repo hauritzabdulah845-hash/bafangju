@@ -25,9 +25,9 @@
     if (!nodes.length) return;
     data = data || {};
     var html = {
-      icp: badge(data.icp, 'ICP备案号：'),
+      icp: badge(data.icp, '网站ICP备案号：'),
       police: badge(data.police, ''), // 公安备案号自带「公网安备」字样，不加前缀
-      both: badge(data.icp, 'ICP备案号：') + badge(data.police, ''),
+      both: badge(data.icp, '网站ICP备案号：') + badge(data.police, ''),
     };
     nodes.forEach(function (el) {
       var mode = el.getAttribute('data-filing') || 'both';

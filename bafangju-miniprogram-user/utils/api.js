@@ -162,11 +162,31 @@ function waitPaid(orderId, tries = 6) {
   });
 }
 
+/**
+ * 用户退出登录：直接发请求，不走 401 自动重登逻辑。
+ * 无论服务端是否已判定会话失效，都由调用方继续清本地状态；旧 token 不可再复用。
+ */
+function logout() {
+  return new Promise((resolve) => {
+    let token = '';
+    try { token = wx.getStorageSync('userToken') || ''; } catch (e) { /* ignore */ }
+    if (!token) { resolve({ ok: true }); return; }
+    wx.request({
+      url: BASE_URL + '/api/user/logout',
+      method: 'POST',
+      data: {},
+      header: { 'content-type': 'application/json', Authorization: 'Bearer ' + token },
+      complete: () => resolve({ ok: true }),
+    });
+  });
+}
+
 module.exports = {
   get: (path, data) => request('GET', path, data),
   post: (path, data) => request('POST', path, data),
   payOrder,
   waitPaid,
+  logout,
   deviceId,
   wxLogin,
   fen2yuan: (fen) => ((fen || 0) / 100).toFixed(2),

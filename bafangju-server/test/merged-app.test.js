@@ -169,7 +169,7 @@ test('后台凭据交付对齐单小程序合并：指引登录入口，不再�
   assert.match(h5, /商家入驻申请/, 'H5 登录页须指引小程序自助入驻入口');
 });
 
-test('商家端单源派生防漂移：独立包 bafangju-miniprogram-merchant 与分包真源严格同步且符合 tabBar 规范', () => {
+test('商家端单源派生防漂移：内部校验包与分包真源严格同步且符合 tabBar 规范', () => {
   const { checkSync, TABBAR_HUBS } = require('../tools/sync-merchant-standalone');
   const res = checkSync();
   assert.strictEqual(
@@ -180,6 +180,12 @@ test('商家端单源派生防漂移：独立包 bafangju-miniprogram-merchant �
   );
 
   const standalone = path.join(ROOT, 'bafangju-miniprogram-merchant');
+  // 唯一发布入口是用户端正式 AppID；内部校验包必须使用测试 AppID，防止误上传覆盖线上版本。
+  const userProject = JSON.parse(read(path.join(USER, 'project.config.json')));
+  const standaloneProject = JSON.parse(read(path.join(standalone, 'project.config.json')));
+  assert.strictEqual(userProject.appid, 'wxa8811b4cc88f9857', '唯一发布工程必须使用正式 AppID');
+  assert.strictEqual(standaloneProject.appid, 'touristappid', '内部校验包不得使用正式 AppID');
+  assert.notStrictEqual(standaloneProject.appid, userProject.appid, '内部校验包不得与发布工程共用 AppID');
   const files = walk(standalone, ['.js', '.wxml', '.wxss', '.json']);
   const tabRe = new RegExp(`wx\\.(?:redirectTo|navigateTo)\\(\\{\\s*url:\\s*['"]\\/pages\\/(${TABBAR_HUBS.join('|')})\\/`);
   for (const f of files) {
