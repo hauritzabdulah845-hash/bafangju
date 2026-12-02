@@ -75,6 +75,8 @@ function showProductDetail(id) {
     row('让利率 r', p.r ?? '-') +
     row('原价单数 n', p.n ?? '-') +
     row('配送方式', p.deliveryType === 'store' ? '到店自提/核销' : '快递到家') +
+    row('商品卖点', p.sellingPoint ? escHtml(p.sellingPoint) : '-') +
+    row('商品详情', p.description ? `<div style="white-space:pre-wrap;line-height:1.7">${escHtml(p.description)}</div>` : '-') +
     row('状态', `<span class="tag ${p.status === 'on_sale' ? 'green' : 'accent'}">${p.status === 'on_sale' ? '在售' : '已下架'}</span>`) +
     row('图片路径', p.imageUrl ? `<a href="${escHtml(p.imageUrl)}" target="_blank">查看</a>` : '-') +
     `<div class="hint-live" style="margin:10px 0 0"><b>上架前算账</b> — 点下方按钮预览一整轮的收益/留存，留存为负必须调价。</div>
@@ -198,7 +200,10 @@ function renderPendingProducts(list) {
   tb.innerHTML = list.map((p) =>
     `<tr><td class="muted">${escHtml(String(p.submittedAt || '').slice(0, 16).replace('T', ' '))}</td>
       <td>${escHtml(p.merchantName || '-')}</td>
-      <td><div class="prod-cell">${thumbHtml(p.imageUrl, p.name)}<div class="p-name">${escHtml(p.name)}</div></div></td>
+      <td><div class="prod-cell">${thumbHtml(p.imageUrl, p.name)}<div class="p-name">${escHtml(p.name)}
+        ${p.sellingPoint ? `<div class="muted" style="font-size:12px;color:#8F1F26">${escHtml(p.sellingPoint)}</div>` : ''}
+        ${p.description ? `<details style="margin-top:4px"><summary class="muted" style="cursor:pointer">查看商品详情文案</summary><div style="white-space:pre-wrap;line-height:1.6;max-width:420px;margin-top:4px">${escHtml(p.description)}</div></details>` : '<div class="muted" style="font-size:12px">未填写详情文案</div>'}
+      </div></div></td>
       <td>${escHtml(p.categoryName || '-')}（n=${p.n ?? '-'}）</td>
       <td class="money">${yuan(p.priceFen)}</td><td class="money">${yuan(p.costFen)}</td>
       <td>${p.deliveryType === 'store' ? '<span class="tag blue">到店</span>' : '<span class="tag orange">快递</span>'}</td>

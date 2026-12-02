@@ -6,6 +6,11 @@
     <view class="picker">选择类目：{{categories.length ? categories[catIndex].name : '加载中…'}} ›</view>
   </picker>
   <input class="ipt" placeholder="商品名称（如 农家大米 5kg）" value="{{name}}" data-k="name" bindinput="onInput" />
+  <view class="field-label">商品卖点（选填，{{sellingPoint.length}}/60 字）</view>
+  <input class="ipt" maxlength="60" placeholder="一句话吸引用户，如：当季新米现碾，产地直发" value="{{sellingPoint}}" data-k="sellingPoint" bindinput="onInput" />
+  <view class="field-label">商品详情（选填，{{description.length}}/2000 字）</view>
+  <textarea class="ipt area" maxlength="2000" auto-height placeholder="支持换行和分段，可介绍产地、规格、口感、食用方法、配送说明等" value="{{description}}" data-k="description" bindinput="onInput"></textarea>
+  <view class="field-tip">纯文字排版，不支持 HTML；保存后需平台审核，通过后在用户端商品详情页展示。</view>
   <view class="row gap">
     <input class="ipt half" type="digit" placeholder="售价（元）" value="{{priceYuan}}" data-k="priceYuan" bindinput="onInput" />
     <input class="ipt half" type="digit" placeholder="成本价（元，不对外展示）" value="{{costYuan}}" data-k="costYuan" bindinput="onInput" />
@@ -31,6 +36,8 @@
     <text class="tag {{item.statusClass}}">{{item.statusText}}</text>
   </view>
   <view class="t-weak" style="margin-top:8rpx">{{item.categoryName}} · 售价 ¥{{item.priceYuan}} · {{item.deliveryText}}</view>
+  <view class="prod-selling" wx:if="{{item.sellingPoint}}">{{item.sellingPoint}}</view>
+  <view class="prod-desc" wx:if="{{item.description}}">{{item.description}}</view>
   <view class="reject-note" wx:if="{{item.status === 'rejected' && item.reviewNote}}">驳回原因：{{item.reviewNote}}</view>
   <view class="row" style="margin-top:12rpx;justify-content:flex-end">
     <view class="btn sm" bindtap="edit" data-id="{{item.id}}">修改</view>

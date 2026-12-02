@@ -126,6 +126,8 @@ function renderProducts() {
         <div class="col-flex">
           <div class="row-between"><span class="li-title">${escHtml(p.name)}</span>${productStatusHtml(p)}</div>
           <div class="li-sub">售价 ${yuan(p.priceFen)} · 成本 ${yuan(p.costFen)} · ${p.deliveryType === 'store' ? '到店自提/核销' : '快递到家'}</div>
+          ${p.sellingPoint ? `<div class="li-sub" style="color:#8F1F26">${escHtml(p.sellingPoint)}</div>` : ''}
+          ${p.description ? `<div class="li-sub product-desc-preview">${escHtml(p.description)}</div>` : ''}
           ${p.status === 'rejected' && p.reviewReason ? `<div class="li-sub" style="color:#C5221F">驳回原因：${escHtml(p.reviewReason)}</div>` : ''}
           <div class="li-actions"><button class="btn-outline btn-sm" onclick="editProduct('${escHtml(p.id)}')">修改重提</button></div>
         </div>
@@ -137,6 +139,11 @@ function renderProducts() {
       <b>${editing ? '修改商品（保存后重新进入审核）' : '上传新商品'}</b>
       <div class="form-label">商品名称</div>
       <input id="pdName" class="inp" type="text" placeholder="如：东北大米 5kg" value="${editing ? escHtml(editing.name) : ''}">
+      <div class="form-label">商品卖点（选填，最多 60 字）</div>
+      <input id="pdSellingPoint" class="inp" type="text" maxlength="60" placeholder="一句话吸引用户，如：当季新米现碾，产地直发" value="${editing ? escHtml(editing.sellingPoint || '') : ''}">
+      <div class="form-label">商品详情（选填，最多 2000 字，支持换行分段）</div>
+      <textarea id="pdDescription" class="inp" rows="6" maxlength="2000" placeholder="可介绍产地、规格、口感、食用方法、配送说明等">${editing ? escHtml(editing.description || '') : ''}</textarea>
+      <div class="t-weak" style="margin:-4px 0 10px">纯文字排版，不支持 HTML；保存后需平台审核，通过后在用户端商品详情页展示。</div>
       <div class="form-label">售价（元） / 成本（元）</div>
       <div style="display:flex;gap:10px">
         <input id="pdPrice" class="inp" type="number" inputmode="decimal" placeholder="售价" value="${editing ? fen2yuan(editing.priceFen) : ''}">
@@ -200,6 +207,8 @@ async function submitProduct() {
   const body = {
     categoryId: document.getElementById('pdCat').value,
     name,
+    sellingPoint: document.getElementById('pdSellingPoint').value.trim(),
+    description: document.getElementById('pdDescription').value.trim(),
     priceFen: Math.round(priceYuan * 100),
     costFen: Math.round(costYuan * 100),
     deliveryType: document.getElementById('pdDelivery').value,

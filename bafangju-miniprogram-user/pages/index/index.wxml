@@ -132,6 +132,7 @@
           </view>
           <view class="g-info">
             <view class="g-name">{{item.name}}</view>
+            <view class="g-selling" wx:if="{{item.sellingPoint}}">{{item.sellingPoint}}</view>
             <view class="g-meta">已拼 {{item.soldText}} · 越往后越便宜</view>
             <view class="g-buy">
               <view class="g-price">

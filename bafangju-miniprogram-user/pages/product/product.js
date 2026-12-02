@@ -46,7 +46,14 @@ Page({
   load() {
     const userId = app.globalData.userId;
     api.get(`/api/products/${this.productId}?userId=${userId}`).then((raw) => {
-      const p = { ...raw, nextPayYuan: api.fen2yuan(raw.nextPayFen), priceYuan: api.fen2yuan(raw.priceFen), img: raw.imageUrl ? api.BASE_URL + raw.imageUrl : '' };
+      const p = {
+        ...raw,
+        nextPayYuan: api.fen2yuan(raw.nextPayFen),
+        priceYuan: api.fen2yuan(raw.priceFen),
+        img: raw.imageUrl ? api.BASE_URL + raw.imageUrl : '',
+        // 商家文案为纯文本：按换行拆段，避免在 WXML 里渲染任何 HTML。
+        descriptionParas: String(raw.description || '').split(/\n+/).map((x) => x.trim()).filter(Boolean).map((text, id) => ({ id, text })),
+      };
       const cur = p.myStep;
       const steps = (p.ladderExampleFen || []).map((fen, i) => {
         const step = i + 1;

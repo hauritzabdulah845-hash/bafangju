@@ -19,3 +19,13 @@
 .btn.ghost { background: #FAFAFA; color: #666666; margin-bottom: 14rpx; }
 .btn.plain { background: transparent; color: #666666; }
 .btn.sm { width: auto; padding: 8rpx 36rpx; font-size: 26rpx; margin: 0; }
+
+/* 商品文案：卖点与详情均为纯文本，详情保留换行/分段 */
+.field-label { font-size: 26rpx; color: #666666; margin: 4rpx 0 10rpx; }
+.field-tip { font-size: 24rpx; color: #8C8C8C; line-height: 1.6; margin: -4rpx 0 16rpx; }
+.ipt.area { width: 100%; min-height: 220rpx; line-height: 1.7; box-sizing: border-box; }
+.prod-selling { margin-top: 10rpx; font-size: 26rpx; color: #8F1F26; line-height: 1.5; }
+.prod-desc {
+  margin-top: 8rpx; font-size: 24rpx; color: #666666; line-height: 1.6;
+  white-space: pre-wrap; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden;
+}

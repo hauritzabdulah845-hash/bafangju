@@ -64,3 +64,9 @@
 }
 .ab-primary.disabled { background: #F5CFCB; box-shadow: none; }
 .ab-gold { background: linear-gradient(90deg, #FFC940, #B7791F); color: #5C3D00; font-weight: 600; }
+
+/* 商家商品文案：卖点突出利益点，详情按段落展示（纯文本，不渲染 HTML） */
+.p-selling { margin-top: 10rpx; font-size: 28rpx; color: #8F1F26; line-height: 1.6; }
+.p-desc { margin-top: 18rpx; }
+.p-desc-p { font-size: 28rpx; color: #4A4A4A; line-height: 1.8; white-space: pre-wrap; }
+.p-desc-p + .p-desc-p { margin-top: 18rpx; }
