@@ -790,7 +790,7 @@
 
 <!-- 新增商品居中宽弹窗：左表单分组 + 右小程序实时预览；关闭时保留未提交内容，成功上架后清空 -->
 <div id="createProductDrawer" class="drawer-mask prod-modal-mask" onclick="closeCreateProduct(event)">
-  <div class="prod-modal" onclick="event.stopPropagation()">
+  <div class="prod-modal">
     <div class="prod-modal-h">
       <div>
         <h3>发布新商品</h3>
@@ -802,6 +802,15 @@
     <div class="prod-modal-body">
       <!-- 左侧：分组表单 -->
       <div class="prod-form-col">
+        <details class="prod-guide">
+          <summary>新手填写指引（价格、成本、图片和商品介绍）</summary>
+          <p><b>标价：</b>顾客购买时的商品标价，按元填写，最多两位小数。例如 99 元填 99，9 元 9 角填 9.90。</p>
+          <p><b>成本：</b>每件商品的实际成本，按元填写且必须低于标价。例如进货 40 元、包装 2 元、由商家承担的物流 3 元，共 45 元，填 45。税费和每单运营成本在后面的独立字段填写，请勿重复计入。</p>
+          <p><b>商品图片：</b>上传清晰、真实的商品主图，建议展示商品全貌和规格；支持 PNG、JPEG、WEBP，最大 4MB，上传需通过安全检测。主图为一张，另可上传最多 10 张详情图并调整顺序。</p>
+          <p><b>商品介绍：</b>卖点用一句话概括（最多 60 字）；详情用纯文字分段写清产地、规格、材质或成分、使用方法及配送说明（最多 2000 字），不要夸大宣传。详情图在下方单独上传。</p>
+          <p><b>其他：</b>税费+通道费率用小数，如 0.06 表示 6%；运营成本单位为元/单。新增时留空使用平台当前默认值。选择符合实际的配送方式。上架后请点"算账"检查平台留存；改价不影响已成交订单快照。</p>
+        </details>
+
         <!-- 1. 基础信息 -->
         <div class="prod-section">
           <div class="prod-sec-title"><span class="prod-sec-num">1</span>基础信息</div>

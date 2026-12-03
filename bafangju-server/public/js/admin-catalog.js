@@ -274,6 +274,9 @@ function previewStoredProduct(id) {
 function syncCreateLivePreview() {
   const box = document.getElementById('createLivePreview');
   if (!box) return;
+  // 局部降级：预览在独立沙箱/测试环境中运行时，admin-core.js 的全局 escHtml 可能不存在
+  const esc = (typeof escHtml === 'function') ? escHtml
+    : (s) => String(s == null ? '' : s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
   const val = (id) => ((document.getElementById(id) && document.getElementById(id).value) || '').trim();
   const safeImg = (url) => typeof url === 'string' && /^\/(img|uploads)\/[\w\-./]+$/i.test(url) && !url.includes('..');
   const name = val('prodName');
@@ -286,6 +289,8 @@ function syncCreateLivePreview() {
 
   // 实时毛利测算
   const pill = document.getElementById('prodMarginPill');
+  // 局部格式化，避免依赖 admin-core.js 的全局 yuan()（预览在独立沙箱/测试环境中也要能跑）
+  const fmtYuan = (fen) => '¥' + ((fen || 0) / 100).toFixed(2);
   let priceFen = 0;
   let costFen = null;
   try { priceFen = parseProductYuan(val('prodPrice'), '标价'); } catch (_) { priceFen = 0; }
@@ -295,11 +300,11 @@ function syncCreateLivePreview() {
       const gross = priceFen - costFen;
       if (gross <= 0) {
         pill.className = 'prod-margin-pill warn';
-        pill.innerHTML = '<span>成本须低于标价</span><b>毛利 ' + yuan(gross) + '</b>';
+        pill.innerHTML = '<span>成本须低于标价</span><b>毛利 ' + fmtYuan(gross) + '</b>';
       } else {
         const rate = ((gross / priceFen) * 100).toFixed(1);
         pill.className = 'prod-margin-pill';
-        pill.innerHTML = '<span>预估毛利 <b>' + yuan(gross) + '</b></span><span>毛利率 <b>' + rate + '%</b></span>';
+        pill.innerHTML = '<span>预估毛利 <b>' + fmtYuan(gross) + '</b></span><span>毛利率 <b>' + rate + '%</b></span>';
       }
     } else {
       pill.className = 'prod-margin-pill empty';
@@ -309,21 +314,21 @@ function syncCreateLivePreview() {
 
   // 右侧小程序模拟预览
   const heroHtml = safeImg(imgUrl)
-    ? `<img class="phone-hero" src="${escHtml(imgUrl)}" alt="商品主图">`
+    ? `<img class="phone-hero" src="${esc(imgUrl)}" alt="商品主图">`
     : '<div class="phone-hero-empty">上传主图后在此预览</div>';
   const priceText = priceFen > 0 ? (priceFen / 100).toFixed(2) : '0.00';
   const tags = delivery === 'store'
     ? '<span class="phone-tag">到店使用</span><span class="phone-tag">凭码核销</span>'
     : '<span class="phone-tag">全场包邮</span><span class="phone-tag">7天无理由</span>';
   const detailImgs = (DETAIL_IMAGE_FORMS.create || []).filter(safeImg)
-    .map((u) => `<img class="phone-dimg" src="${escHtml(u)}" alt="详情图">`).join('');
+    .map((u) => `<img class="phone-dimg" src="${esc(u)}" alt="详情图">`).join('');
   const detailCard = (desc || detailImgs)
-    ? `<div class="phone-card"><div class="phone-sec-h">商品详情</div>${desc ? `<div class="phone-desc">${escHtml(desc)}</div>` : ''}${detailImgs}</div>`
+    ? `<div class="phone-card"><div class="phone-sec-h">商品详情</div>${desc ? `<div class="phone-desc">${esc(desc)}</div>` : ''}${detailImgs}</div>`
     : '<div class="phone-card"><div class="phone-sec-h">商品详情</div><div class="phone-desc" style="color:#9ca3af">填写商品详情文字或上传详情图后，将在此展示</div></div>';
   box.innerHTML = heroHtml
-    + `<div class="phone-card"><div class="phone-price"><small>¥</small>${escHtml(priceText)}</div>`
-    + `<div class="phone-name">${escHtml(name || '商品名称预览')}</div>`
-    + (sp ? `<div class="phone-sp">${escHtml(sp)}</div>` : '')
+    + `<div class="phone-card"><div class="phone-price"><small>¥</small>${esc(priceText)}</div>`
+    + `<div class="phone-name">${esc(name || '商品名称预览')}</div>`
+    + (sp ? `<div class="phone-sp">${esc(sp)}</div>` : '')
     + `<div class="phone-tags">${tags}</div></div>`
     + detailCard;
 }
