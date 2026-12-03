@@ -83,6 +83,20 @@
       <view class="notice" style="margin:20rpx 0 0">推广收益是平台给的邀请奖励：你直接邀请的好友下单，过退货期后你拿 70%，和货款完全分开；间接邀请的奖励默认关闭。</view>
     </view>
 
+    <!-- 提现规则（清晰展示额度、每日次数、提现时间、到账时间） -->
+    <view class="card">
+      <view class="row-between">
+        <view class="t1">提现规则</view>
+        <view class="t3 t-accent" bindtap="goWithdraw">提现详情 ›</view>
+      </view>
+      <view class="promo-rules">
+        <view class="pr-row"><text class="pr-k">可提现额度</text><text class="pr-v">无额外门槛，满 ¥0.30（微信零钱最低限额）即可申请提现；单笔最高 ¥200，每日累计最高 ¥2000。</text></view>
+        <view class="pr-row"><text class="pr-k">每日次数</text><text class="pr-v">每日最多可申请提现 1 次。</text></view>
+        <view class="pr-row"><text class="pr-k">提现时间</text><text class="pr-v">全天 24 小时随时可提交，奖励入账可提现余额后即可立即申请。</text></view>
+        <view class="pr-row"><text class="pr-k">到账时间</text><text class="pr-v">提交后即时处理，打款至本人微信零钱（预计实时到账，系统繁忙最晚 24 小时内到账）；平台不收手续费。</text></view>
+      </view>
+    </view>
+
     <!-- 团队卡 -->
     <view class="card">
       <view class="row-between">

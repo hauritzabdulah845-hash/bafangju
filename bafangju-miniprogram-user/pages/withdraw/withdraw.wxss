@@ -11,3 +11,10 @@
 .rec-item:last-child { border-bottom: none; }
 .rec-item .row { padding: 0; border-bottom: none; }
 .rec-time { font-size: 24rpx; color: #666666; margin-top: 6rpx; }
+
+/* 提现规则列表 */
+.wd-rules { margin-top: 12rpx; }
+.wr-row { display: flex; align-items: flex-start; gap: 16rpx; padding: 12rpx 0; border-bottom: 1rpx solid #F2F3F5; }
+.wr-row:last-child { border-bottom: 0; padding-bottom: 0; }
+.wr-k { width: 136rpx; flex-shrink: 0; font-size: 24rpx; font-weight: 600; color: #3F3E3E; line-height: 1.6; }
+.wr-v { flex: 1; font-size: 24rpx; color: #666666; line-height: 1.6; }

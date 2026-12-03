@@ -43,3 +43,10 @@
 .stat { flex: 1; display: flex; flex-direction: column; align-items: flex-start; }
 .stat + .stat { border-left: 1rpx solid #EEEEEE; padding-left: 28rpx; }
 .stat-num { font-size: 42rpx; font-weight: 700; color: #3F3E3E; font-family: "DIN Alternate", "Helvetica Neue", sans-serif; line-height: 1.2; }
+
+/* 提现规则列表 */
+.promo-rules { margin-top: 14rpx; }
+.pr-row { display: flex; align-items: flex-start; gap: 16rpx; padding: 12rpx 0; border-bottom: 1rpx solid #F2F3F5; }
+.pr-row:last-child { border-bottom: 0; padding-bottom: 0; }
+.pr-k { width: 136rpx; flex-shrink: 0; font-size: 24rpx; font-weight: 600; color: #3F3E3E; line-height: 1.6; }
+.pr-v { flex: 1; font-size: 24rpx; color: #666666; line-height: 1.6; }

@@ -32,3 +32,14 @@
     <view class="rec-time">{{item.timeText}} 发放</view>
   </view>
 </view>
+
+<view class="card">
+  <view class="title">提现规则</view>
+  <view class="wd-rules">
+    <view class="wr-row"><text class="wr-k">可提现额度</text><text class="wr-v">无额外门槛，满 ¥{{limits ? limits.min : '0.30'}} 起即可提现；单笔上限 ¥{{limits ? limits.perTxn : '200'}}，每日累计上限 ¥{{limits ? limits.daily : '2000'}}。</text></view>
+    <view class="wr-row"><text class="wr-k">每日次数</text><text class="wr-v">每日最多可申请提现 1 次。</text></view>
+    <view class="wr-row"><text class="wr-k">提现时间</text><text class="wr-v">全天 24 小时均可提交申请，奖励入账可提现余额后即可立即申请。</text></view>
+    <view class="wr-row"><text class="wr-k">到账时间</text><text class="wr-v">提交后即时处理，打款至本人微信零钱（预计实时到账，系统繁忙最晚 24 小时内到账）；需在 72 小时内确认收款，超时自动退回余额。</text></view>
+    <view class="wr-row"><text class="wr-k">手续费说明</text><text class="wr-v">平台不收取提现手续费；仅限本人微信零钱提现，不可转赠。</text></view>
+  </view>
+</view>
