@@ -2,18 +2,50 @@
  * 推广模块：邀请关系链绑定 / 我的团队 / 推广收益 / 推广二维码。
  * 合规要点：关系链一次性绑定不可更改（防刷）；分佣仍走方案A记账结算，前端只读展示。
  */
+const crypto = require('node:crypto');
 const { audit } = require('../store');
 const { fenToYuan } = require('./money');
 const bizdate = require('./bizdate');
 
+// 6 位去混淆字母数字邀请码（去掉 0/O/1/I，32^6 > 10 亿容量），持久化到 user.inviteCode
+const INVITE_ALPHABET = '23456789ABCDEFGHJKLMNPQRSTUVWXYZ';
+
+function ensureInviteCode(db, userId) {
+  const uid = String(userId);
+  const user = db.users.get(uid);
+  if (!user) return uid;
+  if (user.inviteCode) return user.inviteCode;
+  for (let attempt = 0; attempt < 10; attempt++) {
+    const bytes = crypto.randomBytes(6);
+    let code = '';
+    for (let i = 0; i < 6; i++) code += INVITE_ALPHABET[bytes[i] % INVITE_ALPHABET.length];
+    if (!db.users.where((u) => u.inviteCode === code).length) {
+      db.users.update(uid, { inviteCode: code });
+      return code;
+    }
+  }
+  return uid;
+}
+
+/** 按 6 位邀请码（忽略大小写）或历史数字 ID 解析邀请人 */
+function resolveInviter(db, codeOrId) {
+  const raw = String(codeOrId || '').trim();
+  if (!raw) return null;
+  const upper = raw.toUpperCase();
+  const byCode = db.users.where((u) => String(u.inviteCode || '').toUpperCase() === upper);
+  if (byCode.length > 0) return byCode[0];
+  return db.users.get(raw) || null;
+}
+
 /** 绑定邀请关系（一次性、不可更改；禁止自邀与环） */
 function bindReferral(db, { userId, inviterUserId }) {
-  userId = String(userId); inviterUserId = String(inviterUserId);
-  if (userId === inviterUserId) throw new Error('不能邀请自己');
+  userId = String(userId);
   const user = db.users.get(userId);
   if (!user) throw new Error('用户不存在');
-  const inviter = db.users.get(inviterUserId);
+  const inviter = resolveInviter(db, inviterUserId);
   if (!inviter) throw new Error('邀请人不存在');
+  inviterUserId = String(inviter.id);
+  if (userId === inviterUserId) throw new Error('不能邀请自己');
   if (user.directUserId) throw new Error('已绑定邀请人，关系不可更改');
   if (inviter.directUserId === userId) throw new Error('邀请关系不能成环');
   db.users.update(userId, { directUserId: inviterUserId, boundAt: new Date().toISOString() });
@@ -44,7 +76,7 @@ function referralProfile(db, userId) {
       new Date(o.createdAt || o.paidAt || 0).getTime() >= cutoff).map((o) => o.userId)
   );
   return {
-    inviteCode: String(userId),
+    inviteCode: ensureInviteCode(db, userId),
     directCount: directs.length,
     activeDirectCount: activeDirects.size,
     earnedYuan: (totalFen / 100).toFixed(2),

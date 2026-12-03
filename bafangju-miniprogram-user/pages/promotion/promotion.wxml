@@ -48,10 +48,13 @@
         <view class="qr-tip" wx:if="{{qrcode && qrcode.devMode && qrcode.reason}}">{{qrcode.reason}}</view>
       </view>
 
-      <!-- 邀请码：小程序码的兜底（好友也可在首页手动填码） -->
-      <view class="invite-code-row" style="margin-top:20rpx">
-        <text class="t-weak">邀请码</text>
-        <text class="invite-code">{{profile.inviteCode || '加载中…'}}</text>
+      <!-- 邀请码：6 位专属码 + 一键复制 -->
+      <view class="invite-code-row" style="margin-top:20rpx" bindtap="copyCode">
+        <text class="t-weak">专属邀请码</text>
+        <view style="display:flex;align-items:center;gap:16rpx">
+          <text class="invite-code">{{profile.inviteCode || '加载中…'}}</text>
+          <text style="font-size:22rpx;color:#B02A30;background:#FAF0F0;padding:6rpx 18rpx;border-radius:999rpx;font-weight:500">一键复制</text>
+        </view>
       </view>
       <view class="qr-actions">
         <view class="btn-outline btn-sm btn-block" bindtap="saveQr">保存小程序码</view>
