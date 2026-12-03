@@ -1,5 +1,6 @@
 // 支付结果页：展示本单实付与步位、下一单实付、周期进度（尾段 4 单让利，周期完成自动收口）
 const api = require('../../utils/api');
+const content = require('../../utils/content');
 
 const STATUS_TEXT = {
   pending_pay: '待支付',
@@ -29,6 +30,10 @@ Page({
   onLoad(q) {
     this.orderId = q.orderId;
     this.load();
+    content.ready().then(() => {
+      const phone = String(content.get('payResult.merchantPhone', '') || '').trim();
+      if (phone) this.setData({ merchantPhone: phone });
+    }).catch(() => {});
   },
   onShow() {
     if (this.orderId && !this.data.loading) this.load();

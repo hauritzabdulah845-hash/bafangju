@@ -195,7 +195,7 @@ async function uploadProductImage(input, inputId, previewId) {
     if (target) target.value = up.url;
     const pv = document.getElementById(previewId);
     if (pv) { pv.src = up.url; pv.style.display = ''; }
-    if (form === 'create') syncCreateLivePreview();
+    syncProductLivePreview(form);
     toast('图片已上传');
   } catch (e) { toast('图片上传失败：' + (e.message || '网络异常'), 'err'); }
   finally { input.value = ''; PRODUCT_IMAGE_BUSY[form] = false; }
@@ -211,7 +211,7 @@ function renderDetailImages(form) {
       <button class="sm plain" onclick="moveDetailImage('${form}',${i},-1)" ${i === 0 ? 'disabled' : ''}>上移</button>
       <button class="sm plain" onclick="moveDetailImage('${form}',${i},1)" ${i === all.length - 1 ? 'disabled' : ''}>下移</button>
       <button class="sm plain" onclick="removeDetailImage('${form}',${i})">移除</button></div>`).join('');
-  if (form === 'create') syncCreateLivePreview();
+  syncProductLivePreview(form);
 }
 function moveDetailImage(form, index, direction) {
   const a = DETAIL_IMAGE_FORMS[form];
@@ -271,25 +271,27 @@ function previewStoredProduct(id) {
   renderProductPreview(p);
 }
 
-function syncCreateLivePreview() {
-  const box = document.getElementById('createLivePreview');
+function syncProductLivePreview(form) {
+  const isCreate = form !== 'edit';
+  const prefix = isCreate ? 'prod' : 'ep';
+  const box = document.getElementById(isCreate ? 'createLivePreview' : 'editLivePreview');
   if (!box) return;
-  const val = (id) => ((document.getElementById(id) && document.getElementById(id).value) || '').trim();
+  const val = (id) => ((document.getElementById(prefix + id) && document.getElementById(prefix + id).value) || '').trim();
   const safeImg = (url) => typeof url === 'string' && /^\/(img|uploads)\/[\w\-./]+$/i.test(url) && !url.includes('..');
-  const name = val('prodName');
-  const sp = val('prodSellingPoint');
-  const desc = val('prodDesc');
-  const imgUrl = val('prodImg');
-  const delivery = val('prodDelivery') || 'express';
-  const descCount = document.getElementById('prodDescCount');
+  const name = val('Name');
+  const sp = val('SellingPoint');
+  const desc = val('Desc');
+  const imgUrl = val('Img');
+  const delivery = val('Delivery') || 'express';
+  const descCount = document.getElementById(prefix + 'DescCount');
   if (descCount) descCount.textContent = desc.length + ' / 2000';
 
   // 实时毛利测算
-  const pill = document.getElementById('prodMarginPill');
+  const pill = document.getElementById(prefix + 'MarginPill');
   let priceFen = 0;
   let costFen = null;
-  try { priceFen = parseProductYuan(val('prodPrice'), '标价'); } catch (_) { priceFen = 0; }
-  try { costFen = val('prodCost') === '' ? null : parseProductYuan(val('prodCost'), '成本'); } catch (_) { costFen = null; }
+  try { priceFen = parseProductYuan(val('Price'), '标价'); } catch (_) { priceFen = 0; }
+  try { costFen = val('Cost') === '' ? null : parseProductYuan(val('Cost'), '成本'); } catch (_) { costFen = null; }
   if (pill) {
     if (priceFen > 0 && costFen !== null) {
       const gross = priceFen - costFen;
@@ -315,7 +317,7 @@ function syncCreateLivePreview() {
   const tags = delivery === 'store'
     ? '<span class="phone-tag">到店使用</span><span class="phone-tag">凭码核销</span>'
     : '<span class="phone-tag">全场包邮</span><span class="phone-tag">7天无理由</span>';
-  const detailImgs = (DETAIL_IMAGE_FORMS.create || []).filter(safeImg)
+  const detailImgs = (DETAIL_IMAGE_FORMS[isCreate ? 'create' : 'edit'] || []).filter(safeImg)
     .map((u) => `<img class="phone-dimg" src="${escHtml(u)}" alt="详情图">`).join('');
   const detailCard = (desc || detailImgs)
     ? `<div class="phone-card"><div class="phone-sec-h">商品详情</div>${desc ? `<div class="phone-desc">${escHtml(desc)}</div>` : ''}${detailImgs}</div>`
@@ -327,6 +329,7 @@ function syncCreateLivePreview() {
     + `<div class="phone-tags">${tags}</div></div>`
     + detailCard;
 }
+function syncCreateLivePreview() { syncProductLivePreview('create'); }
 
 function resetProductForm() {
   DETAIL_IMAGE_FORMS.create = []; renderDetailImages('create');
@@ -395,58 +398,36 @@ function editProduct(id) {
   const missingMerchant = p.merchantId && !merchants.some((m) => String(m.id) === String(p.merchantId));
   const merchantOpts = '<option value="">平台自营</option>' + (missingMerchant ? `<option value="${escHtml(p.merchantId)}">${escHtml(p.merchantId)}（当前归属）</option>` : '') + merchants
     .map((m) => `<option value="${escHtml(m.id)}">${escHtml(m.name)}</option>`).join('');
-  const body = `
-    <details class="hint-live" style="margin-bottom:12px">
-      <summary>新手填写指引（价格、成本、图片和商品介绍）</summary>
-      <p><b>标价：</b>按元填写，最多两位小数，99 元填 99，9.9 元填 9.90。</p>
-      <p><b>成本：</b>每件的进货、包装及商家承担的物流等实际成本，按元填写且低于标价；例如 45 元填 45。税费和每单运营成本在独立字段填写，不要重复计入。</p>
-      <p><b>商品图片：</b>上传清晰真实的主图，支持 PNG、JPEG、WEBP，最大 4MB，需通过安全检测。主图为一张，另可上传最多 10 张详情图并调整顺序。</p>
-      <p><b>商品介绍：</b>卖点不超过 60 字；详情用纯文字分段介绍产地、规格、成分或材质、使用方法和配送说明，不超过 2000 字；详情图在下方单独上传。</p>
-      <p><b>其他：</b>税费+通道费率 0.06 表示 6%，运营成本以元/单填写；编辑时留空表示保留原值。保存后可点击“算账”检查平台留存。</p>
-    </details>
-    <div class="frow">
-      <div class="field"><div class="f-label">商品名称</div><input id="epName" value="${escHtml(p.name)}" style="width:200px"></div>
-      <div class="field"><div class="f-label">所属类目</div><select id="epCat">${catOpts}</select></div>
-      <div class="field"><div class="f-label">标价（元）</div><input id="epPrice" type="text" inputmode="decimal" value="${escHtml(productFenToYuan(p.priceFen))}" style="width:110px"></div>
-      <div class="field"><div class="f-label">成本（元）</div><input id="epCost" type="text" inputmode="decimal" value="${escHtml(productFenToYuan(p.costFen))}" style="width:110px"></div>
-    </div>
-    <div class="frow">
-      <div class="field"><div class="f-label">税费+通道费率</div><input id="epTaxRate" type="number" step="0.01" min="0" max="0.5" value="${p.taxFeeRate ?? ''}" style="width:120px"></div>
-      <div class="field"><div class="f-label">运营成本（元/单）</div><input id="epOpCost" type="text" inputmode="decimal" value="${escHtml(productFenToYuan(p.opCostFen))}" style="width:120px"></div>
-      <div class="field"><div class="f-label">配送方式</div><select id="epDelivery"><option value="express" ${p.deliveryType === 'store' ? '' : 'selected'}>快递到家</option><option value="store" ${p.deliveryType === 'store' ? 'selected' : ''}>到店自提/核销</option></select></div>
-      <div class="field"><div class="f-label">归属商家</div><select id="epMerchant">${merchantOpts}</select></div>
-    </div>
-    <div class="frow">
-      <div class="field"><div class="f-label">商品卖点</div><input id="epSellingPoint" maxlength="60" value="${escHtml(p.sellingPoint || '')}" style="width:260px"></div>
-    </div>
-    <div class="frow"><div class="field" style="flex:1"><div class="f-label">商品详情</div><textarea id="epDesc" maxlength="2000" rows="5" style="width:100%;padding:8px;border:1px solid var(--line);border-radius:8px">${escHtml(p.description || '')}</textarea></div></div>
-    <div class="frow">
-      <div class="field"><div class="f-label">商品图片</div>
-        <button class="sm plain" onclick="pickProductImage('epImg','epImgPreview')">上传图片</button>
-        <input type="file" id="epImgFile" accept="image/png,image/jpeg,image/webp" style="display:none" onchange="uploadProductImage(this,'epImg','epImgPreview')">
-        <input id="epImg" value="${escHtml(p.imageUrl || '')}" placeholder="/uploads/xxx.png" style="width:240px">
-        <img id="epImgPreview" class="thumb" src="${escHtml(p.imageUrl || '')}" alt="" style="${p.imageUrl ? '' : 'display:none;'}margin-left:6px">
-      </div>
-    </div>
-    <div class="field product-detail-field"><div class="f-label">商品详情图（最多 10 张）</div>
-      <div class="muted">按展示顺序上传，每张不超过 4MB，可调整顺序或移除。</div>
-      <input type="file" id="editDetailFiles" accept="image/png,image/jpeg,image/webp" multiple onchange="uploadDetailImages(this,'edit')">
-      <div id="editDetailList" class="detail-image-list"></div>
-    </div>
-    <div class="drawer-acts">
-      <button class="sm plain" onclick="previewProductForm('edit')">预览商品</button>
-      <button class="sm" onclick="saveProductEdit()">保存修改</button>
-      <button class="sm plain" onclick="closeEditProduct()">取消</button>
-    </div>
-    <div class="muted" style="margin-top:8px">改价/改类目只影响后续订单，已成交订单按下单快照结算；改类目会同步改变该商品的阶梯参数 r/n。</div>`;
-  document.getElementById('pdTitle').textContent = '编辑商品 · ' + (p.name || '');
-  document.getElementById('pdBody').innerHTML = body;
+  const setVal = (elId, v) => { const el = document.getElementById(elId); if (el) el.value = v; };
+  document.getElementById('epModalTitle').textContent = '编辑商品 · ' + (p.name || '');
+  document.getElementById('epCat').innerHTML = catOpts;
+  document.getElementById('epMerchant').innerHTML = merchantOpts;
+  setVal('epName', p.name || '');
+  setVal('epPrice', productFenToYuan(p.priceFen));
+  setVal('epCost', productFenToYuan(p.costFen));
+  setVal('epTaxRate', p.taxFeeRate ?? '');
+  setVal('epOpCost', productFenToYuan(p.opCostFen));
+  setVal('epDelivery', p.deliveryType === 'store' ? 'store' : 'express');
+  setVal('epMerchant', p.merchantId || '');
+  setVal('epSellingPoint', p.sellingPoint || '');
+  setVal('epDesc', p.description || '');
+  setVal('epImg', p.imageUrl || '');
+  const pv = document.getElementById('epImgPreview');
+  if (pv) {
+    if (p.imageUrl) { pv.src = p.imageUrl; pv.style.display = ''; }
+    else { pv.removeAttribute('src'); pv.style.display = 'none'; }
+  }
   renderDetailImages('edit');
-  document.getElementById('productDrawer').classList.add('on');
-  const msel = document.getElementById('epMerchant');
-  if (msel) msel.value = p.merchantId || '';
+  document.getElementById('editProductDrawer').classList.add('on');
+  syncProductLivePreview('edit');
 }
-function closeEditProduct() { EDIT_FORM_VERSION++; EDIT_PRODUCT_ID = ''; closeDrawer('productDrawer'); PD_CURRENT_ID = ''; }
+function closeEditProduct(event) {
+  if (event && event.target !== event.currentTarget) return;
+  EDIT_FORM_VERSION++;
+  EDIT_PRODUCT_ID = '';
+  closeDrawer('editProductDrawer', event);
+  PD_CURRENT_ID = '';
+}
 async function saveProductEdit() {
   if (!EDIT_PRODUCT_ID) return;
   if (DETAIL_UPLOAD_BUSY.edit || PRODUCT_IMAGE_BUSY.edit) return toast('图片上传中，请稍后保存', 'err');
