@@ -32,7 +32,7 @@ Page({
       ]);
       this.setData({
         withdrawEnabled: s.withdrawEnabled,
-        downNote: s.withdrawEnabled ? '' : '提现功能尚未开通（入驻满 90 天后开放，具体可咨询平台运营）',
+        downNote: s.withdrawEnabled ? '' : '提现通道维护中，请稍后再试或联系平台运营',
         limits: s.limits ? {
           perTxnYuan: api.fen2yuan(s.limits.perTxnFen),
           dailyYuan: api.fen2yuan(s.limits.dailyFen),
