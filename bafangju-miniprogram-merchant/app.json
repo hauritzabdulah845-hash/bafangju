@@ -13,7 +13,6 @@
     "pages/withdraw/withdraw",
     "pages/fee-bills/fee-bills",
     "pages/shop/shop",
-    "pages/entry/entry",
     "pages/agreement/agreement",
     "pages/password/password"
   ],
@@ -59,7 +58,7 @@
   "style": "v2",
   "permission": {
     "scope.userLocation": {
-      "desc": "用于入驻时标注店铺位置，便于向附近用户展示"
+      "desc": "用于标注门店位置，便于核销与配送服务"
     }
   },
   "requiredPrivateInfos": [

@@ -81,7 +81,7 @@
 
     <!-- 空态 -->
     <view class="card" wx:if="{{!current && !others.length}}">
-      <view class="t3">还没有购买记录。在联盟商家买完第一单后，这里会显示你的优惠进度。</view>
+      <view class="t3">还没有购买记录。在平台买完第一单后，这里会显示你的优惠进度。</view>
     </view>
 
     <view class="card" wx:if="{{!downgrade}}">

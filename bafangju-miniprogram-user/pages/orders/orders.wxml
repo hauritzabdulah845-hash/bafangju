@@ -27,7 +27,7 @@
       <view class="row-between">
         <view class="row shop-row">
           <view class="shop-icon"></view>
-          <text class="t2 t-bold">八方聚联盟商家</text>
+          <text class="t2 t-bold">八方聚官方自营</text>
         </view>
         <text class="status {{item.payType === 'FREE' && item.status === 'done' ? 'st-free' : 'st-accent'}}">{{item.statusText}}</text>
       </view>
