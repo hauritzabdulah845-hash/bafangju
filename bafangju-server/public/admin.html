@@ -65,7 +65,7 @@
     <svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M2.8 4.6h10.4l-1 8.2a1 1 0 0 1-1 .9H4.8a1 1 0 0 1-1-.9l-1-8.2z"/><path d="M5.8 4.6 8 1.6l2.2 3"/></svg>
     商品管理<span class="nav-badge zero" id="badge-catalog">0</span>
   </div>
-  <div class="tab" data-pane="merchants" data-title="商家管理" data-sub="入驻审核 / 创建商家账号 / 联盟核销单与结算">
+  <div class="tab" data-pane="merchants" data-title="商家管理" data-sub="合作门店账号管理 / 审核 / 核销单与结算">
     <svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M2.2 5.4 4 2.4h8l1.8 3"/><path d="M2.6 5.4v8.2a1 1 0 0 0 1 1h8.8a1 1 0 0 0 1-1V5.4"/><path d="M6.2 5.4v-3h3.6v3"/><path d="M6.2 9.4h3.6"/></svg>
     商家管理<span class="nav-badge zero" id="badge-merchants">0</span>
   </div>
@@ -908,6 +908,126 @@
       <div class="prod-modal-f-btns">
         <button type="button" class="sm plain" onclick="closeCreateProduct()">取消</button>
         <button type="button" id="createProductSubmit" class="sm" onclick="createProduct()">创建并上架</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- 编辑商品居中宽弹窗：与新增商品同款布局（左分组表单 + 右小程序实时预览） -->
+<div id="editProductDrawer" class="drawer-mask prod-modal-mask" onclick="closeEditProduct(event)">
+  <div class="prod-modal" onclick="event.stopPropagation()">
+    <div class="prod-modal-h">
+      <div>
+        <h3 id="epModalTitle">编辑商品</h3>
+        <div class="prod-modal-sub">改价/改类目只影响后续订单，已成交订单按下单快照结算；右侧实时预览小程序端展示效果</div>
+      </div>
+      <button class="prod-modal-close" onclick="closeEditProduct()" title="关闭">×</button>
+    </div>
+
+    <div class="prod-modal-body">
+      <div class="prod-form-col">
+        <div class="prod-section">
+          <div class="prod-sec-title"><span class="prod-sec-num">1</span>基础信息</div>
+          <div class="prod-grid-2">
+            <div class="prod-field">
+              <label><span>所属类目<span class="req">*</span></span></label>
+              <select id="epCat" onchange="syncProductLivePreview('edit')"></select>
+            </div>
+            <div class="prod-field">
+              <label><span>归属商家</span></label>
+              <select id="epMerchant"></select>
+            </div>
+            <div class="prod-field full">
+              <label><span>商品名称<span class="req">*</span></span></label>
+              <input id="epName" placeholder="商品名称" oninput="syncProductLivePreview('edit')">
+            </div>
+            <div class="prod-field full">
+              <label><span>商品卖点（选填）</span><span class="muted">最多 60 字</span></label>
+              <input id="epSellingPoint" maxlength="60" placeholder="一句话概括核心亮点" oninput="syncProductLivePreview('edit')">
+            </div>
+            <div class="prod-field full">
+              <label><span>配送方式</span></label>
+              <select id="epDelivery" onchange="syncProductLivePreview('edit')">
+                <option value="express">快递到家（需用户填写收货地址）</option>
+                <option value="store">到店自提 / 凭码核销</option>
+              </select>
+            </div>
+          </div>
+        </div>
+
+        <div class="prod-section">
+          <div class="prod-sec-title"><span class="prod-sec-num">2</span>价格与成本</div>
+          <div class="prod-grid-2">
+            <div class="prod-field">
+              <label><span>标价（元）<span class="req">*</span></span><span class="muted">最多两位小数</span></label>
+              <input id="epPrice" type="text" inputmode="decimal" placeholder="如：99.00" oninput="syncProductLivePreview('edit')">
+            </div>
+            <div class="prod-field">
+              <label><span>成本（元）<span class="req">*</span></span><span class="muted">须低于标价</span></label>
+              <input id="epCost" type="text" inputmode="decimal" placeholder="如：45.00" oninput="syncProductLivePreview('edit')">
+            </div>
+          </div>
+          <div id="epMarginPill" class="prod-margin-pill empty">填写标价与成本后，自动测算毛利与毛利率</div>
+          <details class="prod-adv">
+            <summary>高级财务参数（税费+通道费率、运营成本，留空保留原值）</summary>
+            <div class="prod-grid-2">
+              <div class="prod-field">
+                <label><span>税费+通道费率（小数）</span></label>
+                <input id="epTaxRate" type="number" step="0.01" min="0" max="0.5" placeholder="留空保留原值">
+              </div>
+              <div class="prod-field">
+                <label><span>运营成本（元/单）</span></label>
+                <input id="epOpCost" type="text" inputmode="decimal" placeholder="留空保留原值">
+              </div>
+            </div>
+          </details>
+        </div>
+
+        <div class="prod-section">
+          <div class="prod-sec-title"><span class="prod-sec-num">3</span>商品图文</div>
+          <div class="prod-grid-2">
+            <div class="prod-field full">
+              <label><span>商品主图（选填）</span><span class="muted">PNG / JPEG / WEBP，≤ 4MB</span></label>
+              <div class="prod-upload-card">
+                <img id="epImgPreview" class="thumb" alt="" style="display:none">
+                <div class="prod-upload-meta">
+                  <div class="prod-upload-actions">
+                    <button type="button" class="sm plain" onclick="pickProductImage('epImg','epImgPreview')">＋ 更换主图</button>
+                    <input type="file" id="epImgFile" accept="image/png,image/jpeg,image/webp" style="display:none" onchange="uploadProductImage(this,'epImg','epImgPreview')">
+                  </div>
+                  <input id="epImg" class="prod-path-input" placeholder="/uploads/xxx.png" oninput="syncProductLivePreview('edit')">
+                </div>
+              </div>
+            </div>
+
+            <div class="prod-field full">
+              <label><span>商品详情文字（选填）</span><span id="epDescCount" class="muted">0 / 2000</span></label>
+              <textarea id="epDesc" rows="5" maxlength="2000" placeholder="产地、规格、材质/成分、使用方法及配送说明等" oninput="syncProductLivePreview('edit')"></textarea>
+            </div>
+
+            <div class="prod-field full product-detail-field">
+              <label><span>商品详情图（选填，最多 10 张）</span><span class="muted">按展示顺序上传，可调序或移除</span></label>
+              <input type="file" id="editDetailFiles" accept="image/png,image/jpeg,image/webp" multiple onchange="uploadDetailImages(this,'edit')">
+              <div id="editDetailList" class="detail-image-list"></div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div class="prod-preview-col">
+        <div class="prod-preview-label">微信小程序实时预览</div>
+        <div class="phone-mock">
+          <div class="phone-nav">商品详情</div>
+          <div id="editLivePreview" class="phone-screen"></div>
+        </div>
+      </div>
+    </div>
+
+    <div class="prod-modal-f">
+      <span class="muted">保存后可点击“算账”检查平台留存</span>
+      <div class="prod-modal-f-btns">
+        <button type="button" class="sm plain" onclick="closeEditProduct()">取消</button>
+        <button type="button" class="sm" onclick="saveProductEdit()">保存修改</button>
       </div>
     </div>
   </div>
