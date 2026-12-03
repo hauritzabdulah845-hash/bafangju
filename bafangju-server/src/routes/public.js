@@ -94,6 +94,7 @@ module.exports = function register(app, ctx) {
     const step = userId ? svc.currentStep(db, userId, cat.id).step : 1;
     res.json({
       ...pubP, priceYuan: fenToYuan(p.priceFen), n, total: n + ladder.REBATE_RATES.length, myStep: step,
+      soldCount: orderIndex.soldCount(db, p.id),
       nextPayFen: ladder.priceAtStep(p.priceFen, n, step),
       ladderExampleFen: ladder.ladderTable(p.priceFen, n), // 示例阶梯（前 n 单全价，后 4 单让利 10/20/30/40%）
     });

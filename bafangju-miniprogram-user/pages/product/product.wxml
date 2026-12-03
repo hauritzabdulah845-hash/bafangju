@@ -3,7 +3,7 @@
 <view class="pdp" wx:if="{{p}}">
 
   <!-- 商品主图：通栏 -->
-  <image wx:if="{{p.img}}" class="p-hero-img" src="{{p.img}}" mode="aspectFill" />
+  <image wx:if="{{p.img}}" class="p-hero-img" src="{{p.img}}" mode="aspectFill" bindtap="previewHero" />
 
   <!-- 价格卡 -->
   <view class="card price-card">
@@ -32,10 +32,10 @@
   <!-- 商品文案：商家维护、平台审核后展示；纯文本按段落排版 -->
   <view class="card" wx:if="{{p.descriptionParas.length || p.detailImagesFull.length}}">
     <view class="t1">商品详情</view>
-    <view class="p-desc">
+    <view class="p-desc" wx:if="{{p.descriptionParas.length}}">
       <view class="p-desc-p" wx:for="{{p.descriptionParas}}" wx:key="id">{{item.text}}</view>
     </view>
-    <image wx:for="{{p.detailImagesFull}}" wx:key="index" class="p-detail-image" src="{{item}}" mode="widthFix" lazy-load />
+    <image wx:for="{{p.detailImagesFull}}" wx:key="index" class="p-detail-image" src="{{item}}" mode="widthFix" lazy-load bindtap="previewDetailImage" data-url="{{item}}" />
   </view>
 
   <!-- 详情页广告位（商家投放，平台审核通过后展示） -->

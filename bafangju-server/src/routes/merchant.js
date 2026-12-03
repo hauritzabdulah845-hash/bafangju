@@ -262,6 +262,9 @@ module.exports = function register(app, ctx) {
         { content: b.description, scene: 3, targetType: 'product' },
       ]);
       assertPublicMedia(b.imageUrl, { kind: 'image', targetType: 'product' });
+      if (Array.isArray(b.detailImages)) {
+        b.detailImages.forEach((url) => assertPublicMedia(url, { kind: 'image', targetType: 'product' }));
+      }
       const p = catalog.submitProductByMerchant(db, { ...b, merchantId: req.merchant.id });
       res.json({ ok: true, product: p });
     } catch (e) { res.status(e.status || 400).json({ error: e.message, code: e.code }); }
@@ -281,6 +284,12 @@ module.exports = function register(app, ctx) {
       if (textFields.length) await assertPublicTexts(textFields);
       if (b.imageUrl !== undefined && b.imageUrl !== (old.imageUrl || '')) {
         assertPublicMedia(b.imageUrl, { kind: 'image', targetType: 'product', targetId: old.id });
+      }
+      if (Array.isArray(b.detailImages)) {
+        const oldSet = new Set(Array.isArray(old.detailImages) ? old.detailImages : []);
+        b.detailImages.forEach((url) => {
+          if (!oldSet.has(url)) assertPublicMedia(url, { kind: 'image', targetType: 'product', targetId: old.id });
+        });
       }
       const p = catalog.merchantUpdateProduct(db, { ...b, merchantId: req.merchant.id });
       res.json({ ok: true, product: p });
