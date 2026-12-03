@@ -353,28 +353,33 @@ module.exports = function register(app, ctx) {
     res.json(list);
   });
 
-  app.post('/api/merchant/orders/ship', (req, res) => {
+  const wxShipping = require('../domain/wxShipping');
+  app.post('/api/merchant/orders/ship', async (req, res) => {
     try {
+      const operator = `merchant:${req.merchant.id}`;
       const order = fulfillment.shipOrder(db, {
         orderId: req.body.orderId,
         company: req.body.company,
         trackingNo: req.body.trackingNo,
-        operator: `merchant:${req.merchant.id}`,
+        operator,
         merchantId: req.merchant.id,
       });
-      res.json({ ok: true, order: { id: order.id, status: order.status } });
+      const wxShippingRes = await wxShipping.reportOrderShipping(db, order, { operator });
+      res.json({ ok: true, order: { id: order.id, status: order.status }, wxShipping: wxShippingRes });
     } catch (e) { res.status(400).json({ error: e.message }); }
   });
 
-  app.post('/api/merchant/orders/verify', (req, res) => {
+  app.post('/api/merchant/orders/verify', async (req, res) => {
     try {
+      const operator = `merchant:${req.merchant.id}`;
       const order = fulfillment.verifyStoreOrder(db, {
         orderId: req.body.orderId,
         verifyCode: req.body.verifyCode,
-        operator: `merchant:${req.merchant.id}`,
+        operator,
         merchantId: req.merchant.id,
       });
-      res.json({ ok: true, order: { id: order.id, status: order.status } });
+      const wxShippingRes = await wxShipping.reportOrderShipping(db, order, { operator });
+      res.json({ ok: true, order: { id: order.id, status: order.status }, wxShipping: wxShippingRes });
     } catch (e) { res.status(400).json({ error: e.message }); }
   });
 
