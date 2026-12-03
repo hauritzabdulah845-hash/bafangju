@@ -17,8 +17,6 @@
     "pages/withdraw/withdraw",
     "pages/address/address",
     "pages/coupons/coupons",
-    "pages/merchants/merchants",
-    "pages/merchant-detail/merchant-detail",
     "pages/agreement/agreement",
     "pages/ad-watch/ad-watch",
     "pages/cash/cash"
@@ -40,7 +38,6 @@
         "pages/withdraw/withdraw",
         "pages/fee-bills/fee-bills",
         "pages/shop/shop",
-        "pages/entry/entry",
         "pages/agreement/agreement",
         "pages/password/password"
       ]
@@ -94,7 +91,7 @@
   "style": "v2",
   "permission": {
     "scope.userLocation": {
-      "desc": "用于选择位置、计算与附近商家的距离，提供就近购物服务"
+      "desc": "用于选择收货地址位置，提供配送服务"
     }
   },
   "requiredPrivateInfos": [
