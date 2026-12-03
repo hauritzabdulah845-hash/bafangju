@@ -17,7 +17,7 @@ const PASSWORD_CHANGE_ALLOW = new Set(['/change-password', '/logout']);
 
 module.exports = function register(app, ctx) {
   const { db, audit, auth, wxmp, coupon, ad, quarter, merchant, fulfillment, orderIndex, withdraw, catalog, fenToYuan,
-    adCenter, adReward, upload, contentSecurity, UPLOAD_DIR } = ctx;
+    adCenter, adReward, upload, contentSecurity, UPLOAD_DIR, wxShipping } = ctx;
 
   /** 商家公开文本（商品名/简介/广告标题）统一先过内容安全 */
   async function assertPublicTexts(fields, common = {}) {
@@ -353,7 +353,6 @@ module.exports = function register(app, ctx) {
     res.json(list);
   });
 
-  const wxShipping = require('../domain/wxShipping');
   app.post('/api/merchant/orders/ship', async (req, res) => {
     try {
       const operator = `merchant:${req.merchant.id}`;

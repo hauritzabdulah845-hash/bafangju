@@ -86,6 +86,8 @@ const AUDIT_META = {
   'order.cycle_completed': ['info', '一轮购买完成', 'order'],
   'order.release': ['info', '订单释放', 'order'],
   'order.store_verify': ['info', '到店核销', 'order'],
+  'order.wx_shipping_ok': ['info', '微信发货信息上报成功', 'order'],
+  'order.wx_shipping_fail': ['warn', '微信发货信息上报失败', 'order'],
   'order.refund_free': ['warn', '免单订单退款', 'order'],
   'order.after_sale_apply': ['warn', '发起售后申请', 'order'],
   'order.after_sale_resolve': ['warn', '售后处理完成', 'order'],

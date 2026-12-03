@@ -18,7 +18,7 @@ module.exports = function register(app, ctx) {
     db, audit, svc, adminAuth, loginLimiter, bizdate, wxmp, risk, coupon, ad, ladder, quarter, dividend,
     commission, transfer, merchant, fulfillment, orderIndex, orderArchive, withdraw, levelDomain, catalog, ops, content,
     fenToYuan, ensureWxRefund, PRIVATE_UPLOAD_DIR, UPLOAD_DIR, upload, adReward, adCenter, adminUsers,
-    refund, applyRefundResult, syncRefundOrder, contentSecurity,
+    refund, applyRefundResult, syncRefundOrder, contentSecurity, wxShipping,
   } = ctx;
 
   // ---------- 管理后台鉴权（必须先于本文件所有 /api/admin/* 路由注册） ----------
@@ -920,7 +920,6 @@ module.exports = function register(app, ctx) {
   });
 
   // ---------- 履约（发货 / 核销 / 强制完成 / 售后处理，V3.5） ----------
-  const wxShipping = require('../domain/wxShipping');
   app.post('/api/admin/orders/ship', async (req, res) => {
     try {
       const order = fulfillment.shipOrder(db, {

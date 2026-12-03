@@ -3,7 +3,7 @@
 // 快递发货（logistics_type=1）与到店自提核销（logistics_type=4）后自动异步上报微信，
 // 保障微信支付货款正常结算；模拟支付单或未配置微信凭据时自动跳过，不阻塞本地履约。
 const wxmp = require('./wxmp');
-const { audit } = require('../audit');
+const { audit } = require('../store');
 
 const EXPRESS_CODE_MAP = {
   顺丰: 'SF', 顺丰速运: 'SF', SF: 'SF',
