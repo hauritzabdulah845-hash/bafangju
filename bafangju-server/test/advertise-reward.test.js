@@ -141,19 +141,21 @@ describe('提现状态机', () => {
     db.cashLedger.all().forEach((l) => { l.ts = new Date(Date.now() - 25 * HOUR).toISOString(); });
     return db.users.get(id);
   }
-  test('未满门槛拒绝；未实名拒绝', () => {
+  test('未满门槛拒绝；取消实名门槛后未实名也可提现', () => {
     const db = setup(); mkUser(db, 'w3');
-    assert.throws(() => adReward.applyRewardWithdraw(db, { userId: 'w3' }), /实名/);
-    richUser(db, 50, 'w2'); // ¥0.5 < ¥1（默认提现门槛已调低至 ¥1）
+    assert.throws(() => adReward.applyRewardWithdraw(db, { userId: 'w3' }), /满/); // 余额 0 < ¥0.30
+    adReward.grantCash(db, 'w3', 100, 'seed'); // ¥1，未实名
+    assert.doesNotThrow(() => adReward.applyRewardWithdraw(db, { userId: 'w3', fen: 100 }));
+    richUser(db, 20, 'w2'); // ¥0.20 < ¥0.30（默认提现门槛已降至 ¥0.30）
     assert.throws(() => adReward.applyRewardWithdraw(db, { userId: 'w2' }), /满/);
   });
-  test('T+1 未到账部分不计入可提现', () => {
+  test('取消 T+1：奖励入账即可提现', () => {
     const db = setup();
     richUser(db, 15000);
-    adReward.grantCash(db, 'w1', 5000, 'fresh'); // 刚发的 5000 在 T+1 内
+    adReward.grantCash(db, 'w1', 5000, 'fresh'); // 刚发的 5000 立即可提（T+1 已取消）
     const info = adReward.cashInfo(db, 'w1');
     assert.strictEqual(info.balanceFen, 20000);
-    assert.strictEqual(info.withdrawableFen, 15000);
+    assert.strictEqual(info.withdrawableFen, 20000);
   });
   test('无真实转账通道：初审可过，但复核打款被拒且不标记已打款', async () => {
     const db = setup();
@@ -253,16 +255,12 @@ describe('提现状态机', () => {
     assert.strictEqual(r.status, 'rejected');
     assert.strictEqual(db.users.get('w1').cashBalanceFen, 15000);
   });
-  test('每月次数上限', async () => {
+  test('每月次数上限', () => {
     const db = setup();
     richUser(db, 50000);
-    db._rewardTransferHook = () => ({ transferNo: 'WX202611130002' });
-    adReward.applyRewardWithdraw(db, { userId: 'w1', fen: 12000 });
-    const firstId = db.rewardWithdrawals.all()[0].id;
-    await adReward.approveRewardWithdraw(db, { withdrawalId: firstId, operator: 'admin_a', operatorId: 'uid_a' });
-    await adReward.payRewardWithdraw(db, { withdrawalId: firstId, operator: 'admin_b', operatorId: 'uid_b' });
-    adReward.applyRewardWithdraw(db, { userId: 'w1', fen: 12000 });
-    assert.throws(() => adReward.applyRewardWithdraw(db, { userId: 'w1', fen: 12000 }), /次数已达上限/);
+    // 月度上限已调至 31 次（支持每日 1 次）：前 31 次允许，第 32 次拒绝
+    for (let i = 0; i < 31; i++) adReward.applyRewardWithdraw(db, { userId: 'w1', fen: 100 });
+    assert.throws(() => adReward.applyRewardWithdraw(db, { userId: 'w1', fen: 100 }), /次数已达上限/);
   });
   test('单次上限 ¥2000', () => {
     const db = setup();
