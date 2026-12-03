@@ -33,6 +33,16 @@
 </view>
 
 <view class="card">
+  <view class="sec-title">提现规则</view>
+  <view class="muted" style="line-height:1.8;margin-top:8rpx;">
+    <view>可提现额度：满 ¥{{limits ? limits.minYuan : '0.30'}} 起提，单笔上限 ¥{{limits ? limits.perTxnYuan : '200'}}，每日累计上限 ¥{{limits ? limits.dailyYuan : '2000'}}。</view>
+    <view>每日提现次数：每日最多申请 1 次。</view>
+    <view>提现时间：全天 24 小时随时可提交申请。</view>
+    <view>到账时间：提交后即时处理，打款至绑定的微信零钱（预计实时到账，系统繁忙最晚 24 小时内到账）；平台不收手续费。</view>
+  </view>
+</view>
+
+<view class="card">
   <view class="sec-title">转账明细</view>
   <view class="wd-item" wx:for="{{transfers}}" wx:key="id">
     <view>
