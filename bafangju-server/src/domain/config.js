@@ -79,7 +79,7 @@ const DEFAULTS = {
   // ===== 广告激励（V4.0 §方案稿 V1.2：视频广告 + 完播奖励 + 余额提现）=====
   adRewardEnabled: false,           // 总开关：首期关闭，不开放新增现金提现；存量待审走线下打款复核
   adRewardShareRate: 0.4,           // 用户奖励 = 单 IP 费用 × 分成比例
-  adRewardWithdrawMinFen: 10000,    // 提现门槛：满 ¥100 才可申请
+  adRewardWithdrawMinFen: 100,      // 提现门槛：满 ¥1 即可申请（低门槛，适配微信小程序审核规范）
   adRewardWithdrawMaxFen: 200000,   // 单次提现上限 ¥2000
   adRewardWithdrawMonthlyLimit: 2,  // 每自然月提现次数上限
   adRewardDailyLimit: 10,           // 每用户每日领取次数上限（全站合计）

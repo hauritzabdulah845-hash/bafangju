@@ -16,7 +16,7 @@
 
     <view class="ch-stats">
       <view class="ch-stat">
-        <view class="ch-stat-v">¥100</view>
+        <view class="ch-stat-v">¥{{(cash.thresholdFen || 100) / 100}}</view>
         <view class="ch-stat-k">起提门槛</view>
       </view>
       <view class="ch-stat-line"></view>
@@ -26,13 +26,13 @@
       </view>
       <view class="ch-stat-line"></view>
       <view class="ch-stat">
-        <view class="ch-stat-v">¥2000</view>
+        <view class="ch-stat-v">¥{{(cash.perWithdrawMaxFen || 200000) / 100}}</view>
         <view class="ch-stat-k">单次上限</view>
       </view>
     </view>
 
     <view class="ch-btn {{cash.canWithdraw && cash.monthlyLeft > 0 ? '' : 'ch-btn-dis'}}" bindtap="applyWithdraw">
-      {{cash.canWithdraw ? (cash.monthlyLeft > 0 ? '申请提现 · 1~3 个工作日到账' : '本月提现次数已用完') : '还差 ¥' + (cash.gapToFen / 100) + ' 可申请提现'}}
+      {{cash.canWithdraw ? (cash.monthlyLeft > 0 ? '申请提现 · 1~3 个工作日到账' : '本月提现次数已用完') : '满 ¥' + ((cash.thresholdFen || 100) / 100) + ' 可申请提现'}}
     </view>
   </view>
 
@@ -98,7 +98,7 @@
     <view class="rule-list">
       <view class="rule-item">
         <text class="rule-k">可提现额度</text>
-        <text class="rule-v">满 ¥100 起提，单次最高可提 ¥2000；首次提现前需完成本人实名认证。</text>
+        <text class="rule-v">满 ¥{{(cash && cash.thresholdFen ? cash.thresholdFen : 100) / 100}} 起提，单次最高可提 ¥{{(cash && cash.perWithdrawMaxFen ? cash.perWithdrawMaxFen : 200000) / 100}}；首次提现前需完成本人实名认证。</text>
       </view>
       <view class="rule-item">
         <text class="rule-k">提现次数</text>
