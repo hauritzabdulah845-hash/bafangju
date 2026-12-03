@@ -920,22 +920,25 @@ module.exports = function register(app, ctx) {
   });
 
   // ---------- 履约（发货 / 核销 / 强制完成 / 售后处理，V3.5） ----------
-  app.post('/api/admin/orders/ship', (req, res) => {
+  const wxShipping = require('../domain/wxShipping');
+  app.post('/api/admin/orders/ship', async (req, res) => {
     try {
       const order = fulfillment.shipOrder(db, {
         orderId: req.body.orderId, company: req.body.company,
         trackingNo: req.body.trackingNo, operator: req.admin.username,
       });
-      res.json({ ok: true, order: { id: order.id, status: order.status } });
+      const wxShippingRes = await wxShipping.reportOrderShipping(db, order, { operator: req.admin.username });
+      res.json({ ok: true, order: { id: order.id, status: order.status }, wxShipping: wxShippingRes });
     } catch (e) { res.status(400).json({ error: e.message }); }
   });
 
-  app.post('/api/admin/orders/verify', (req, res) => {
+  app.post('/api/admin/orders/verify', async (req, res) => {
     try {
       const order = fulfillment.verifyStoreOrder(db, {
         orderId: req.body.orderId, verifyCode: req.body.verifyCode, operator: req.admin.username,
       });
-      res.json({ ok: true, order: { id: order.id, status: order.status } });
+      const wxShippingRes = await wxShipping.reportOrderShipping(db, order, { operator: req.admin.username });
+      res.json({ ok: true, order: { id: order.id, status: order.status }, wxShipping: wxShippingRes });
     } catch (e) { res.status(400).json({ error: e.message }); }
   });
 
