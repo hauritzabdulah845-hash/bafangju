@@ -58,20 +58,19 @@ Page({
   applyWithdraw() {
     if (this.data.withdrawing || !this.data.cash) return;
     const c = this.data.cash;
-    if (!c.realnamed) { this.setData({ showRealname: true }); return; }
     if (!c.canWithdraw) {
-      return wx.showToast({ title: `还差 ¥${(c.gapToFen / 100).toFixed(2)} 可提现`, icon: 'none' });
+      return wx.showToast({ title: `满 ¥${((c.thresholdFen || 30) / 100).toFixed(2)} 即可提现`, icon: 'none' });
     }
-    if (c.monthlyLeft <= 0) return wx.showToast({ title: '本月提现次数已用完', icon: 'none' });
+    if (c.monthlyLeft <= 0) return wx.showToast({ title: '今日提现次数已用完', icon: 'none' });
     wx.showModal({
-      title: '申请提现',
-      content: `可提 ¥${(c.withdrawableFen / 100).toFixed(2)}（税前），1~3 个工作日审核到账，确认申请？`,
+      title: '确认提现',
+      content: `本次提现 ¥${(c.withdrawableFen / 100).toFixed(2)} 至本人微信零钱，确认立即提现？`,
       success: (r) => {
         if (!r.confirm) return;
         this.setData({ withdrawing: true });
         api.post('/api/user/reward-withdraw', {})
           .then(() => {
-            wx.showToast({ title: '已提交审核', icon: 'success' });
+            wx.showToast({ title: '提现已提交', icon: 'success' });
             this.setData({ withdrawing: false });
             this.load();
           })

@@ -368,10 +368,9 @@ function applyRewardWithdraw(db, { userId, fen, idempotencyKey }) {
   const info = cashInfo(db, uid);
   const amount = fen != null ? Number(fen) : info.withdrawableFen;
   if (!Number.isInteger(amount)) throw new Error('提现金额须为整数分');
-  if (!info.realnamed) throw new Error('请先完成实名认证');
-  if (amount < info.thresholdFen) throw new Error(`提现金额须满 ¥${(info.thresholdFen / 100).toFixed(0)}`);
+  if (amount < info.thresholdFen) throw new Error(`提现金额须满 ¥${(info.thresholdFen / 100).toFixed(2)}`);
   if (amount > info.perWithdrawMaxFen) throw new Error(`单次提现不超过 ¥${(info.perWithdrawMaxFen / 100).toFixed(0)}`);
-  if (amount > info.withdrawableFen) throw new Error('可提现余额不足（含 T+1 未到账部分）');
+  if (amount > info.withdrawableFen) throw new Error('可提现余额不足');
   if (info.monthlyLeft <= 0) throw new Error('本月提现次数已达上限');
   // 幂等：客户端提供 idempotencyKey 时按键去重；未提供时每次调用都是新请求（键必须唯一）
   const autoKey = idempotencyKey

@@ -16,13 +16,13 @@
 
     <view class="ch-stats">
       <view class="ch-stat">
-        <view class="ch-stat-v">¥{{(cash.thresholdFen || 100) / 100}}</view>
-        <view class="ch-stat-k">起提门槛</view>
+        <view class="ch-stat-v">¥{{(cash.thresholdFen || 30) / 100}}</view>
+        <view class="ch-stat-k">起提额度</view>
       </view>
       <view class="ch-stat-line"></view>
       <view class="ch-stat">
-        <view class="ch-stat-v">{{cash.monthlyUsed}}/{{cash.monthlyLimit}} 次</view>
-        <view class="ch-stat-k">本月已提现</view>
+        <view class="ch-stat-v">1 次/日</view>
+        <view class="ch-stat-k">提现次数</view>
       </view>
       <view class="ch-stat-line"></view>
       <view class="ch-stat">
@@ -32,28 +32,7 @@
     </view>
 
     <view class="ch-btn {{cash.canWithdraw && cash.monthlyLeft > 0 ? '' : 'ch-btn-dis'}}" bindtap="applyWithdraw">
-      {{cash.canWithdraw ? (cash.monthlyLeft > 0 ? '申请提现 · 1~3 个工作日到账' : '本月提现次数已用完') : '满 ¥' + ((cash.thresholdFen || 100) / 100) + ' 可申请提现'}}
-    </view>
-  </view>
-
-  <!-- 实名认证（未实名时展开） -->
-  <view class="card" wx:if="{{cash && showRealname}}">
-    <view class="card-h">
-      <view class="ct">实名认证</view>
-      <text class="tag tag-warn">未认证</text>
-    </view>
-    <view class="c-weak">首次提现前需完成本人实名（一人一证一账号）；身份证信息仅用于提现核验，全程加密存储。</view>
-    <input class="c-input" placeholder="请输入真实姓名" placeholder-class="c-ph" value="{{rnName}}" bindinput="onNameInput" />
-    <input class="c-input" placeholder="请输入 18 位身份证号" placeholder-class="c-ph" value="{{rnId}}" bindinput="onIdInput" maxlength="18" />
-    <view class="c-btn" bindtap="submitRealname">{{rnSubmitting ? '提交中…' : '提交实名认证'}}</view>
-  </view>
-  <view class="card" wx:if="{{cash && cash.realnamed && !showRealname}}">
-    <view class="row-between">
-      <view>
-        <view class="ct">实名认证</view>
-        <view class="c-weak" style="margin-top:6rpx">{{cash.realnameName}} · 身份信息已加密核验</view>
-      </view>
-      <view class="tag tag-green">已认证</view>
+      {{cash.canWithdraw ? (cash.monthlyLeft > 0 ? '立即提现（实时到账微信零钱）' : '今日提现次数已用完') : '满 ¥' + ((cash.thresholdFen || 30) / 100) + ' 即可立即提现'}}
     </view>
   </view>
 
@@ -98,23 +77,23 @@
     <view class="rule-list">
       <view class="rule-item">
         <text class="rule-k">可提现额度</text>
-        <text class="rule-v">满 ¥{{(cash && cash.thresholdFen ? cash.thresholdFen : 100) / 100}} 起提，单次最高可提 ¥{{(cash && cash.perWithdrawMaxFen ? cash.perWithdrawMaxFen : 200000) / 100}}；首次提现前需完成本人实名认证。</text>
+        <text class="rule-v">无额外门槛，满微信零钱最低限额 ¥{{(cash && cash.thresholdFen ? cash.thresholdFen : 30) / 100}} 起即可提现，单次最高可提 ¥{{(cash && cash.perWithdrawMaxFen ? cash.perWithdrawMaxFen : 200000) / 100}}。</text>
       </view>
       <view class="rule-item">
         <text class="rule-k">提现次数</text>
-        <text class="rule-v">每日最多申请 1 次，每月最多提现 {{(cash && cash.monthlyLimit) || 2}} 次。</text>
+        <text class="rule-v">每日可提现 1 次。</text>
       </view>
       <view class="rule-item">
         <text class="rule-k">提现时间</text>
-        <text class="rule-v">全天 24 小时均可提交提现申请；新发放的奖励需满次日（T+1）后可申请提现。</text>
+        <text class="rule-v">全天 24 小时随时可提交，奖励到账后即可立即提现。</text>
       </view>
       <view class="rule-item">
         <text class="rule-k">到账时间</text>
-        <text class="rule-v">提交申请后由平台审核，审核通过后 1~3 个工作日内打款至本人微信零钱（法定节假日顺延）。</text>
+        <text class="rule-v">提交后即时处理，打款至本人微信零钱（预计实时到账，如遇系统繁忙最晚 24 小时内到账）。</text>
       </view>
       <view class="rule-item">
         <text class="rule-k">税费及说明</text>
-        <text class="rule-v">平台不收取提现手续费，按国家规定按劳务报酬代扣代缴个人所得税；奖励仅限本人提现，不可转赠。</text>
+        <text class="rule-v">平台不收取提现手续费，按国家规定依法代扣代缴相关税费；奖励仅限本人提现，不可转赠。</text>
       </view>
     </view>
   </view>

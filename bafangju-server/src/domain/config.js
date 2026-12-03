@@ -79,13 +79,13 @@ const DEFAULTS = {
   // ===== 广告激励（V4.0 §方案稿 V1.2：视频广告 + 完播奖励 + 余额提现）=====
   adRewardEnabled: false,           // 总开关：首期关闭，不开放新增现金提现；存量待审走线下打款复核
   adRewardShareRate: 0.4,           // 用户奖励 = 单 IP 费用 × 分成比例
-  adRewardWithdrawMinFen: 100,      // 提现门槛：满 ¥1 即可申请（低门槛，适配微信小程序审核规范）
+  adRewardWithdrawMinFen: 30,       // 提现门槛：微信零钱最低限额 ¥0.30 起提（无额外门槛）
   adRewardWithdrawMaxFen: 200000,   // 单次提现上限 ¥2000
-  adRewardWithdrawMonthlyLimit: 2,  // 每自然月提现次数上限
+  adRewardWithdrawMonthlyLimit: 31, // 每自然月提现次数上限（支持每日 1 次）
   adRewardDailyLimit: 10,           // 每用户每日领取次数上限（全站合计）
   adRewardIpDailyTotal: 5,          // 同 IP 全站每日领取总数上限（防 IP 池轮换）
   adRewardNewUserCooldownHours: 24, // 新注册用户冷却期（24h 后才可领奖）
-  adRewardTPlus1Hours: 24,          // 奖励入账 T+N 后才计入可提现额度（风控追回窗口）
+  adRewardTPlus1Hours: 0,           // 奖励入账即可即时提现（0 = 无 T+1 冻结延迟）
   // 退款闭环（S4 后续）：处理中订单主动查单间隔 / 滞留判定 / 异常队列告警阈值
   refundQueryIntervalMinutes: 5,
   refundProcessingTimeoutHours: 24,
