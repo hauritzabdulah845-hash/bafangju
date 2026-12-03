@@ -38,6 +38,7 @@ const CONTENT_DEFS = [
   { key: 'merchants.note', group: '合规声明', title: '附近商家 · 距离说明', hint: '距离计算口径与免责', maxLen: 300, multiline: true },
   { key: 'tabbar.items', group: '界面文案', title: '底部导航文案与顺序', hint: 'JSON 数组，如 [{"pagePath":"pages/index/index","text":"首页"}]，pagePath 必须是现有页面路径', maxLen: 1000, multiline: true },
   { key: 'profile.menu', group: '界面文案', title: '我的 · 菜单显示名', hint: 'JSON 对象，如 {"returns":"阶梯优惠"}，只改显示名，未填的用内置名称', maxLen: 1000, multiline: true },
+  { key: 'payResult.merchantPhone', group: '界面文案', title: '支付成功页 · 商家联系电话', hint: '留空默认 17769217615，用户点击一键拨号', maxLen: 30 },
 ];
 
 const DEF_MAP = new Map(CONTENT_DEFS.map((d) => [d.key, d]));

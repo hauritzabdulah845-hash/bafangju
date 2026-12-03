@@ -144,7 +144,7 @@ describe('提现状态机', () => {
   test('未满门槛拒绝；未实名拒绝', () => {
     const db = setup(); mkUser(db, 'w3');
     assert.throws(() => adReward.applyRewardWithdraw(db, { userId: 'w3' }), /实名/);
-    richUser(db, 5000, 'w2'); // ¥50 < ¥100
+    richUser(db, 50, 'w2'); // ¥0.5 < ¥1（默认提现门槛已调低至 ¥1）
     assert.throws(() => adReward.applyRewardWithdraw(db, { userId: 'w2' }), /满/);
   });
   test('T+1 未到账部分不计入可提现', () => {

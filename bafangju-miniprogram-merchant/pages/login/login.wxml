@@ -9,5 +9,5 @@
     </view>
   </view>
   <view class="btn {{!username || !password || loading ? 'disabled' : ''}}" bindtap="doLogin">登 录</view>
-  <view class="muted login-note">本工作台仅面向已签约合作门店，账号与初始密码由平台线下统一分配；如需合作请联系平台客服。</view>
+  <view class="muted login-note">本工作台仅面向内部及已签约合作门店，账号与初始密码由平台线下统一分配。</view>
 </view>

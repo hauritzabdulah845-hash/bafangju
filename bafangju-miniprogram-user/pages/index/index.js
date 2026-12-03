@@ -205,9 +205,8 @@ Page({
         .then((r) => {
           if (r && r.targetType === 'product' && r.targetId) {
             wx.navigateTo({ url: '/pages/product/product?id=' + r.targetId });
-          } else if (r && r.targetType === 'merchant' && r.targetId && mode.MERCHANT_ENTRIES_ENABLED) {
-            wx.navigateTo({ url: '/pages/merchant-detail/merchant-detail?id=' + r.targetId });
           }
+          // 商家详情页已在自营模式下从 app.json 移除，不再跳转未注册页面
         })
         .catch(() => {});
       return;
@@ -217,7 +216,6 @@ Page({
   runOpsAction(action) {
     if (action === 'returns') wx.switchTab({ url: '/pages/returns/returns' });
     else if (action === 'promotion') wx.navigateTo({ url: '/pages/promotion/promotion' });
-    else if (action === 'merchants' && mode.MERCHANT_ENTRIES_ENABLED) wx.navigateTo({ url: '/pages/merchants/merchants' });
     else if (action === 'rules') wx.navigateTo({ url: '/pages/rules/rules' });
   },
   matchIcon(name) {
@@ -376,10 +374,7 @@ Page({
   goProduct(e) {
     wx.navigateTo({ url: '/pages/product/product?id=' + e.currentTarget.dataset.id });
   },
-  // 附近商家：区块「查看全部」→ 列表页；点头像 → 店铺详情
-  goMerchants() { if (mode.MERCHANT_ENTRIES_ENABLED) wx.navigateTo({ url: '/pages/merchants/merchants' }); },
-  goMerchantDetail(e) {
-    if (!mode.MERCHANT_ENTRIES_ENABLED) return;
-    wx.navigateTo({ url: '/pages/merchant-detail/merchant-detail?id=' + e.currentTarget.dataset.id });
-  },
+  // 自营模式下商家列表/详情页面已移除，保留空 handler 避免旧模板绑定报错
+  goMerchants() {},
+  goMerchantDetail() {},
 });

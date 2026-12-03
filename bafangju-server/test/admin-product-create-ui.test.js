@@ -109,9 +109,10 @@ test('新增、编辑和快捷改价以元显示和提交；非法金额不得�
   assert.equal(requests[0].body.opCostFen, 50);
   vm.runInContext("PRODUCT_CACHE = [{ id:'p1', name:'大米', categoryId:'c1', priceFen:9900, costFen:4529, opCostFen:50, status:'on_sale' }]; CATALOG_META = {cats:[{id:'c1',name:'粮油'}],merchants:[]};", context);
   context.editProduct('p1');
-  assert.match(el('pdBody').innerHTML, /id="epPrice"[^>]*value="99\.00"/);
-  assert.match(el('pdBody').innerHTML, /id="epCost"[^>]*value="45\.29"/);
-  assert.match(el('pdBody').innerHTML, /id="epOpCost"[^>]*value="0\.50"/);
+  // PR #16 起编辑表单改为静态弹窗 + setVal 填值，不再动态生成 pdBody 表单片段
+  assert.equal(el('epPrice').value, '99.00');
+  assert.equal(el('epCost').value, '45.29');
+  assert.equal(el('epOpCost').value, '0.50');
   for (const [id, value] of Object.entries({ epName:'大米', epCat:'c1', epPrice:'19.99', epCost:'0.29', epOpCost:'', epTaxRate:'', epDelivery:'express', epMerchant:'', epSellingPoint:'', epDesc:'', epImg:'' })) el(id).value = value;
   await context.saveProductEdit();
   assert.equal(requests[1].body.priceFen, 1999);
