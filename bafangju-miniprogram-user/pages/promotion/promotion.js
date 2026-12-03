@@ -96,7 +96,6 @@ Page({
   },
   goTeam() { wx.navigateTo({ url: '/pages/team/team' }); },
   goWithdraw() {
-    if (!this.data.withdrawEnabled) return wx.showToast({ title: '提现通道暂未开放', icon: 'none' });
     wx.navigateTo({ url: '/pages/withdraw/withdraw' });
   },
 });
