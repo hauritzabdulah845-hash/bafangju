@@ -28,6 +28,14 @@
 
   <view class="err" wx:if="{{err}}">{{err}}</view>
 
+  <view class="card contact-card" bindtap="callMerchant">
+    <view class="contact-info">
+      <view class="contact-label">联系商家</view>
+      <view class="contact-phone">{{merchantPhone}}</view>
+    </view>
+    <view class="contact-btn">一键拨号</view>
+  </view>
+
   <view class="actions">
     <view class="btn-primary" wx:if="{{order.status === 'pending_pay'}}" bindtap="payNow">继续支付</view>
     <view class="btn-primary" wx:elif="{{order.status !== 'refunded'}}" bindtap="buyAgain">再买 1 单</view>
