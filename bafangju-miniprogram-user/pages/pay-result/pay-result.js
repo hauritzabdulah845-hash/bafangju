@@ -10,6 +10,8 @@ const STATUS_TEXT = {
   cancelled: '已取消',
 };
 
+const MERCHANT_PHONE = '17769217615';
+
 Page({
   data: {
     order: null,
@@ -20,6 +22,7 @@ Page({
     nextStep: 1,
     progressText: '',
     cycleCompleted: false,
+    merchantPhone: MERCHANT_PHONE,
     loading: true,
     err: '',
   },
@@ -65,6 +68,9 @@ Page({
   },
   buyAgain() {
     wx.navigateTo({ url: '/pages/product/product?id=' + this.data.order.productId });
+  },
+  callMerchant() {
+    wx.makePhoneCall({ phoneNumber: this.data.merchantPhone });
   },
   goOrders() { wx.switchTab({ url: '/pages/orders/orders' }); },
   goHome() { wx.switchTab({ url: '/pages/index/index' }); },
