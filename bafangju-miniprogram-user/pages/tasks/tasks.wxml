@@ -102,7 +102,7 @@
     <view class="card">
       <view class="row-between">
         <view class="t1">我的奖励金</view>
-        <view class="t3 t-accent" bindtap="goWithdraw">{{withdrawEnabled ? '去提现 ›' : '提现未开放'}}</view>
+        <view class="t3 t-accent" bindtap="goWithdraw">去提现 ›</view>
       </view>
       <view class="row" style="align-items:baseline;margin-top:12rpx">
         <text class="price-symbol">¥</text><text class="price-num">{{rewardYuan}}</text>

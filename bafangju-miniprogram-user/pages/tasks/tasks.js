@@ -78,7 +78,6 @@ Page({
   goHome() { wx.switchTab({ url: '/pages/index/index' }); },
   goPromotion() { wx.navigateTo({ url: '/pages/promotion/promotion' }); },
   goWithdraw() {
-    if (!this.data.withdrawEnabled) return wx.showToast({ title: '提现通道暂未开放', icon: 'none' });
     wx.navigateTo({ url: '/pages/withdraw/withdraw' });
   },
   goRules() { wx.navigateTo({ url: '/pages/rules/rules' }); },
