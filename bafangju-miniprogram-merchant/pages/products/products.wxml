@@ -19,12 +19,23 @@
   <picker mode="selector" range="{{deliveryTypes}}" range-key="label" bindchange="onDelivery">
     <view class="picker">配送方式：{{deliveryTypes[deliveryIndex].label}} ›</view>
   </picker>
-  <view class="field-tip">商品图片：建议上传清晰真实、能展示商品全貌和规格的主图。商家端目前支持一张主图，详情介绍请用纯文字分段填写；详情图可由平台管理员在后台维护。</view>
+  <view class="field-tip">商品主图：建议上传清晰真实、能展示商品全貌和规格的主图。</view>
   <view class="img-row" wx:if="{{imageFull}}">
     <image class="preview" src="{{imageFull}}" mode="aspectFill" />
     <view class="img-del" bindtap="clearImage">换一张</view>
   </view>
-  <view class="btn ghost" wx:else bindtap="chooseImage">{{uploading ? '上传中…' : '＋ 添加商品图片（选填）'}}</view>
+  <view class="btn ghost" wx:else bindtap="chooseImage">{{uploading ? '上传中…' : '＋ 添加商品主图（选填）'}}</view>
+
+  <view class="field-label">商品详情图（选填，{{detailImages.length}}/10 张）</view>
+  <view class="field-tip">支持上传多张详情图，按顺序在用户端商品详情页展示。</view>
+  <view class="detail-grid" wx:if="{{detailImages.length}}">
+    <view class="detail-item" wx:for="{{detailImages}}" wx:key="url">
+      <image class="detail-thumb" src="{{item.full}}" mode="aspectFill" bindtap="previewDetailImage" data-url="{{item.full}}" />
+      <view class="detail-del" bindtap="removeDetailImage" data-idx="{{index}}">×</view>
+    </view>
+  </view>
+  <view class="btn ghost" wx:if="{{detailImages.length < 10}}" bindtap="chooseDetailImages">{{uploadingDetail ? '上传中…' : '＋ 添加商品详情图（最多 10 张）'}}</view>
+
   <view class="btn" bindtap="submit">{{submitting ? '提交中…' : (editingId ? '保存并重新提交审核' : '提交审核')}}</view>
   <view class="btn plain" wx:if="{{editingId}}" bindtap="cancelEdit">取消修改</view>
 </view>

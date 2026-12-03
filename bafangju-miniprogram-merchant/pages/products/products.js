@@ -22,9 +22,11 @@ Page({
     deliveryIndex: 0,
     imageUrl: '',
     imageFull: '',
+    detailImages: [],
     sellingPoint: '',
     description: '',
     uploading: false,
+    uploadingDetail: false,
     submitting: false,
   },
   onShow() {
@@ -78,6 +80,50 @@ Page({
     });
   },
   clearImage() { this.setData({ imageUrl: '', imageFull: '' }); },
+  chooseDetailImages() {
+    const remain = 10 - this.data.detailImages.length;
+    if (remain <= 0) return;
+    wx.chooseMedia({
+      count: remain,
+      mediaType: ['image'],
+      success: (res) => {
+        const files = res.tempFiles || [];
+        if (!files.length) return;
+        this.setData({ uploadingDetail: true });
+        const fsm = wx.getFileSystemManager();
+        const uploadOne = (filePath) => new Promise((resolve, reject) => {
+          const ext = (String(filePath).split('.').pop() || 'jpg').toLowerCase();
+          fsm.readFile({
+            filePath,
+            encoding: 'base64',
+            success: (r) => {
+              api.post('/api/upload', { dataBase64: r.data, ext, purpose: 'material' })
+                .then((u) => resolve({ url: u.url, full: api.BASE_URL + u.url }))
+                .catch(reject);
+            },
+            fail: () => reject(new Error('读取图片失败')),
+          });
+        });
+        Promise.all(files.map((f) => uploadOne(f.tempFilePath)))
+          .then((added) => {
+            const next = [...this.data.detailImages, ...added].slice(0, 10);
+            this.setData({ detailImages: next });
+          })
+          .catch((err) => wx.showToast({ title: err.message || '上传失败', icon: 'none' }))
+          .then(() => this.setData({ uploadingDetail: false }));
+      },
+    });
+  },
+  removeDetailImage(e) {
+    const idx = Number(e.currentTarget.dataset.idx);
+    const next = this.data.detailImages.filter((_, i) => i !== idx);
+    this.setData({ detailImages: next });
+  },
+  previewDetailImage(e) {
+    const current = e.currentTarget.dataset.url;
+    const urls = this.data.detailImages.map((x) => x.full);
+    if (current && urls.length) wx.previewImage({ current, urls });
+  },
   // 点列表里的「修改」：把商品数据回填到表单
   edit(e) {
     const p = this.data.list.find((x) => x.id === e.currentTarget.dataset.id);
@@ -92,6 +138,7 @@ Page({
       deliveryIndex: p.deliveryType === 'store' ? 1 : 0,
       imageUrl: p.imageUrl || '',
       imageFull: p.imageUrl ? api.BASE_URL + p.imageUrl : '',
+      detailImages: (Array.isArray(p.detailImages) ? p.detailImages : []).map((url) => ({ url, full: api.BASE_URL + url })),
       sellingPoint: p.sellingPoint || '',
       description: p.description || '',
     });
@@ -100,7 +147,7 @@ Page({
   cancelEdit() {
     this.setData({
       editingId: '', name: '', priceYuan: '', costYuan: '', imageUrl: '', imageFull: '',
-      sellingPoint: '', description: '', deliveryIndex: 0,
+      detailImages: [], sellingPoint: '', description: '', deliveryIndex: 0,
     });
   },
   submit() {
@@ -120,6 +167,7 @@ Page({
       costFen,
       deliveryType: d.deliveryTypes[d.deliveryIndex].key,
       imageUrl: d.imageUrl,
+      detailImages: d.detailImages.map((x) => x.url),
       sellingPoint: d.sellingPoint.trim(),
       description: d.description.trim(),
     };

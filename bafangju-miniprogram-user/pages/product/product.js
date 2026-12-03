@@ -102,6 +102,16 @@ Page({
       .catch(() => {});
   },
   toggleAgree() { this.setData({ agreed: !this.data.agreed }); },
+  previewHero() {
+    const p = this.data.p;
+    if (!p || !p.img) return;
+    wx.previewImage({ current: p.img, urls: [p.img, ...(p.detailImagesFull || [])] });
+  },
+  previewDetailImage(e) {
+    const current = e.currentTarget.dataset.url;
+    const urls = (this.data.p && this.data.p.detailImagesFull) || [];
+    if (current && urls.length) wx.previewImage({ current, urls });
+  },
   goRules() { wx.navigateTo({ url: '/pages/rules/rules?from=order' }); },
   goAddress() { wx.navigateTo({ url: '/pages/address/address?mode=select' }); },
   // 下单前统一校验：已登录 + 规则确认 + 快递商品已选地址

@@ -286,12 +286,12 @@ function adminListProducts(db) {
 const PRODUCT_STATUS_TEXT = { on_sale: '已上架', off_sale: '已下架', pending_review: '待审核', rejected: '已驳回' };
 
 /** 商家提交新商品：强制归属当前商家、类目必须已存在、税费/运营成本按平台默认值计，状态 pending_review */
-function submitProductByMerchant(db, { merchantId, categoryId, name, priceFen, costFen, deliveryType, imageUrl, sellingPoint, description }) {
+function submitProductByMerchant(db, { merchantId, categoryId, name, priceFen, costFen, deliveryType, imageUrl, detailImages, sellingPoint, description }) {
   const mid = String(merchantId);
   if (!db.merchants.get(mid)) throw new Error('商家不存在');
   if (!db.categories.get(categoryId)) throw new Error('请选择平台已有类目');
   const p = createProduct(db, {
-    categoryId, name, priceFen, costFen, deliveryType, imageUrl, sellingPoint, description,
+    categoryId, name, priceFen, costFen, deliveryType, imageUrl, detailImages, sellingPoint, description,
     merchantId: mid, status: 'pending_review', operator: `merchant:${mid}`,
   });
   audit(db, `merchant:${mid}`, 'catalog.product_submit', { productId: p.id, name: p.name, categoryId, priceFen, costFen });
@@ -299,7 +299,7 @@ function submitProductByMerchant(db, { merchantId, categoryId, name, priceFen, c
 }
 
 /** 商家编辑自己的商品：保存后即回 pending_review（停售待审，审核通过恢复上架）；越权改他人商品直接报错 */
-function merchantUpdateProduct(db, { merchantId, productId, categoryId, name, priceFen, costFen, deliveryType, imageUrl, sellingPoint, description }) {
+function merchantUpdateProduct(db, { merchantId, productId, categoryId, name, priceFen, costFen, deliveryType, imageUrl, detailImages, sellingPoint, description }) {
   const mid = String(merchantId);
   const stored = db.products.get(String(productId));
   if (!stored) throw new Error('商品不存在');
@@ -323,6 +323,7 @@ function merchantUpdateProduct(db, { merchantId, productId, categoryId, name, pr
     p.deliveryType = deliveryType;
   }
   if (imageUrl != null) p.imageUrl = sanitizeImageUrl(imageUrl);
+  if (detailImages !== undefined) p.detailImages = sanitizeDetailImages(detailImages);
   if (sellingPoint !== undefined) p.sellingPoint = sanitizeProductText(sellingPoint, 'sellingPoint');
   if (description !== undefined) p.description = sanitizeProductText(description, 'description');
   if (p.costFen >= p.priceFen) throw new Error('成本必须低于标价');

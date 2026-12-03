@@ -195,6 +195,7 @@ async function uploadProductImage(input, inputId, previewId) {
     if (target) target.value = up.url;
     const pv = document.getElementById(previewId);
     if (pv) { pv.src = up.url; pv.style.display = ''; }
+    if (form === 'create') syncCreateLivePreview();
     toast('图片已上传');
   } catch (e) { toast('图片上传失败：' + (e.message || '网络异常'), 'err'); }
   finally { input.value = ''; PRODUCT_IMAGE_BUSY[form] = false; }
@@ -210,6 +211,7 @@ function renderDetailImages(form) {
       <button class="sm plain" onclick="moveDetailImage('${form}',${i},-1)" ${i === 0 ? 'disabled' : ''}>上移</button>
       <button class="sm plain" onclick="moveDetailImage('${form}',${i},1)" ${i === all.length - 1 ? 'disabled' : ''}>下移</button>
       <button class="sm plain" onclick="removeDetailImage('${form}',${i})">移除</button></div>`).join('');
+  if (form === 'create') syncCreateLivePreview();
 }
 function moveDetailImage(form, index, direction) {
   const a = DETAIL_IMAGE_FORMS[form];
@@ -269,6 +271,63 @@ function previewStoredProduct(id) {
   renderProductPreview(p);
 }
 
+function syncCreateLivePreview() {
+  const box = document.getElementById('createLivePreview');
+  if (!box) return;
+  const val = (id) => ((document.getElementById(id) && document.getElementById(id).value) || '').trim();
+  const safeImg = (url) => typeof url === 'string' && /^\/(img|uploads)\/[\w\-./]+$/i.test(url) && !url.includes('..');
+  const name = val('prodName');
+  const sp = val('prodSellingPoint');
+  const desc = val('prodDesc');
+  const imgUrl = val('prodImg');
+  const delivery = val('prodDelivery') || 'express';
+  const descCount = document.getElementById('prodDescCount');
+  if (descCount) descCount.textContent = desc.length + ' / 2000';
+
+  // 实时毛利测算
+  const pill = document.getElementById('prodMarginPill');
+  let priceFen = 0;
+  let costFen = null;
+  try { priceFen = parseProductYuan(val('prodPrice'), '标价'); } catch (_) { priceFen = 0; }
+  try { costFen = val('prodCost') === '' ? null : parseProductYuan(val('prodCost'), '成本'); } catch (_) { costFen = null; }
+  if (pill) {
+    if (priceFen > 0 && costFen !== null) {
+      const gross = priceFen - costFen;
+      if (gross <= 0) {
+        pill.className = 'prod-margin-pill warn';
+        pill.innerHTML = '<span>成本须低于标价</span><b>毛利 ' + yuan(gross) + '</b>';
+      } else {
+        const rate = ((gross / priceFen) * 100).toFixed(1);
+        pill.className = 'prod-margin-pill';
+        pill.innerHTML = '<span>预估毛利 <b>' + yuan(gross) + '</b></span><span>毛利率 <b>' + rate + '%</b></span>';
+      }
+    } else {
+      pill.className = 'prod-margin-pill empty';
+      pill.textContent = '填写标价与成本后，自动测算毛利与毛利率';
+    }
+  }
+
+  // 右侧小程序模拟预览
+  const heroHtml = safeImg(imgUrl)
+    ? `<img class="phone-hero" src="${escHtml(imgUrl)}" alt="商品主图">`
+    : '<div class="phone-hero-empty">上传主图后在此预览</div>';
+  const priceText = priceFen > 0 ? (priceFen / 100).toFixed(2) : '0.00';
+  const tags = delivery === 'store'
+    ? '<span class="phone-tag">到店使用</span><span class="phone-tag">凭码核销</span>'
+    : '<span class="phone-tag">全场包邮</span><span class="phone-tag">7天无理由</span>';
+  const detailImgs = (DETAIL_IMAGE_FORMS.create || []).filter(safeImg)
+    .map((u) => `<img class="phone-dimg" src="${escHtml(u)}" alt="详情图">`).join('');
+  const detailCard = (desc || detailImgs)
+    ? `<div class="phone-card"><div class="phone-sec-h">商品详情</div>${desc ? `<div class="phone-desc">${escHtml(desc)}</div>` : ''}${detailImgs}</div>`
+    : '<div class="phone-card"><div class="phone-sec-h">商品详情</div><div class="phone-desc" style="color:#9ca3af">填写商品详情文字或上传详情图后，将在此展示</div></div>';
+  box.innerHTML = heroHtml
+    + `<div class="phone-card"><div class="phone-price"><small>¥</small>${escHtml(priceText)}</div>`
+    + `<div class="phone-name">${escHtml(name || '商品名称预览')}</div>`
+    + (sp ? `<div class="phone-sp">${escHtml(sp)}</div>` : '')
+    + `<div class="phone-tags">${tags}</div></div>`
+    + detailCard;
+}
+
 function resetProductForm() {
   DETAIL_IMAGE_FORMS.create = []; renderDetailImages('create');
   ['prodName', 'prodPrice', 'prodCost', 'prodTaxRate', 'prodOpCost', 'prodImg', 'prodSellingPoint', 'prodDesc'].forEach((id) => {
@@ -276,9 +335,11 @@ function resetProductForm() {
   });
   const pv = document.getElementById('prodImgPreview');
   if (pv) { pv.style.display = 'none'; pv.removeAttribute('src'); }
+  syncCreateLivePreview();
 }
 function openCreateProduct() {
   document.getElementById('createProductDrawer').classList.add('on');
+  syncCreateLivePreview();
 }
 function closeCreateProduct(event) {
   closeDrawer('createProductDrawer', event);
