@@ -66,3 +66,14 @@ page { padding-bottom: calc(124rpx + env(safe-area-inset-bottom)); box-sizing: b
 
 /* 技术支持署名 */
 .tech-support { margin-top: 28rpx; text-align: center; font-size: 22rpx; color: #AAAAAA; }
+
+/* 微信昵称快捷填写 */
+.nick-row { display: flex; align-items: center; gap: 10rpx; }
+.nick-input {
+  font-size: 30rpx; font-weight: 600; color: #3F3E3E;
+  height: 44rpx; line-height: 44rpx; min-width: 120rpx; max-width: 300rpx;
+}
+.nick-edit-hint {
+  font-size: 20rpx; color: #8F1F26; background: #FAF0F0;
+  padding: 2rpx 10rpx; border-radius: 6rpx; flex-shrink: 0;
+}

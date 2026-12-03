@@ -182,6 +182,25 @@ Page({
       fail: () => wx.showToast({ title: '读取头像失败', icon: 'none' }),
     });
   },
+  noop() {},
+  // 微信昵称填写（type=nickname）：失焦或确认后保存到个人资料，键盘上方支持一键选用微信昵称
+  onNicknameBlur(e) {
+    const val = String((e.detail && e.detail.value) || '').trim();
+    if (!val || val === this.data.nickname || val === '未登录') return;
+    if (!this.data.userId) return;
+    api.post('/api/user/profile', { nickname: val })
+      .then((p) => {
+        const next = (p && p.nickname) || val;
+        app.globalData.nickname = next;
+        try { wx.setStorageSync('nickname', next); } catch (err) { /* ignore */ }
+        this.setData({ nickname: next });
+        wx.showToast({ title: '昵称已更新', icon: 'success' });
+      })
+      .catch((err) => {
+        wx.showToast({ title: (err && err.message) || '昵称更新失败', icon: 'none' });
+        this.setData({ nickname: app.globalData.nickname || this.data.nickname });
+      });
+  },
   copyId() {
     if (!this.data.userId) return;
     wx.setClipboardData({ data: String(this.data.userId) });

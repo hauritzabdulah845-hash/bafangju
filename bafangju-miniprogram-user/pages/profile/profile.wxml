@@ -14,9 +14,12 @@
         <image wx:if="{{avatarUrl}}" class="avatar-img" src="{{avatarUrl}}" mode="aspectFill"></image>
         <view wx:else class="avatar"></view>
       </button>
-      <view catchtap="goCoupons" style="display:flex;align-items:center;margin-left:20rpx">
-        <view style="text-align:left">
-          <view style="font-size: 30rpx;font-weight:600;color:#3F3E3E">{{nickname}}</view>
+      <view catchtap="goCoupons" style="display:flex;align-items:center;margin-left:20rpx;flex:1;min-width:0">
+        <view style="text-align:left;width:100%">
+          <view class="nick-row" catchtap="noop">
+            <input class="nick-input" type="nickname" value="{{nickname}}" placeholder="点击填入微信昵称" maxlength="20" bindblur="onNicknameBlur" bindconfirm="onNicknameBlur" />
+            <text class="nick-edit-hint">改名</text>
+          </view>
           <view style="margin-top:6rpx;display:flex;align-items:center" catchtap="copyId">
             <text style="font-size:22rpx;color:#666666">ID: {{userId || '登录中…'}}</text>
             <text style="font-size:20rpx;color:#8F1F26;margin-left:10rpx">复制</text>
