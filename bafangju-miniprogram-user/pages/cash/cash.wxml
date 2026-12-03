@@ -1,30 +1,57 @@
-<!-- 我的奖励：余额 / 提现 / 实名 / 明细 -->
+<!-- 我的奖励：余额 / 提现 / 实名 / 提现规则 / 明细 -->
 <view class="cash">
 
-  <!-- 余额卡 -->
+  <!-- 余额主卡 -->
   <view class="cash-hero" wx:if="{{cash}}">
-    <view class="ch-label">当前余额（满 ¥100 可申请提现）</view>
-    <view class="ch-val">¥ {{cash.balanceFen / 100}}</view>
-    <view class="ch-sub" wx:if="{{cash.recentGrantFen > 0}}">含 {{cash.recentGrantFen / 100}} 元次日可提（T+1）</view>
-    <view class="ch-meta">本月已提现 {{cash.monthlyUsed}}/{{cash.monthlyLimit}} 次 · 单次上限 ¥2000 · 提现按劳务报酬代扣个税</view>
+    <view class="hero-glow"></view>
+    <view class="ch-top">
+      <text class="ch-label">当前可提现余额</text>
+      <text class="ch-badge">微信零钱</text>
+    </view>
+    <view class="ch-val-row">
+      <text class="ch-yen">¥</text>
+      <text class="ch-val">{{cash.balanceFen / 100}}</text>
+    </view>
+    <view class="ch-sub" wx:if="{{cash.recentGrantFen > 0}}">含 ¥{{cash.recentGrantFen / 100}} 新发放奖励（次日 T+1 起可提）</view>
+
+    <view class="ch-stats">
+      <view class="ch-stat">
+        <view class="ch-stat-v">¥100</view>
+        <view class="ch-stat-k">起提门槛</view>
+      </view>
+      <view class="ch-stat-line"></view>
+      <view class="ch-stat">
+        <view class="ch-stat-v">{{cash.monthlyUsed}}/{{cash.monthlyLimit}} 次</view>
+        <view class="ch-stat-k">本月已提现</view>
+      </view>
+      <view class="ch-stat-line"></view>
+      <view class="ch-stat">
+        <view class="ch-stat-v">¥2000</view>
+        <view class="ch-stat-k">单次上限</view>
+      </view>
+    </view>
+
     <view class="ch-btn {{cash.canWithdraw && cash.monthlyLeft > 0 ? '' : 'ch-btn-dis'}}" bindtap="applyWithdraw">
-      {{cash.canWithdraw ? (cash.monthlyLeft > 0 ? '申请提现 · 1~3 个工作日到账' : '本月次数已用完') : '还差 ¥' + (cash.gapToFen / 100) + ' 可提现'}}
+      {{cash.canWithdraw ? (cash.monthlyLeft > 0 ? '申请提现 · 1~3 个工作日到账' : '本月提现次数已用完') : '还差 ¥' + (cash.gapToFen / 100) + ' 可申请提现'}}
     </view>
   </view>
 
   <!-- 实名认证（未实名时展开） -->
   <view class="card" wx:if="{{cash && showRealname}}">
-    <view class="ct">实名认证</view>
-    <view class="c-weak" style="margin-top:8rpx">首次提现前需完成实名（一人一证一账号）；身份证仅用于提现核验，加密存储。</view>
-    <input class="c-input" placeholder="真实姓名" value="{{rnName}}" bindinput="onNameInput" />
-    <input class="c-input" placeholder="18 位身份证号" value="{{rnId}}" bindinput="onIdInput" maxlength="18" />
-    <view class="c-btn" bindtap="submitRealname">{{rnSubmitting ? '提交中…' : '提交实名'}}</view>
+    <view class="card-h">
+      <view class="ct">实名认证</view>
+      <text class="tag tag-warn">未认证</text>
+    </view>
+    <view class="c-weak">首次提现前需完成本人实名（一人一证一账号）；身份证信息仅用于提现核验，全程加密存储。</view>
+    <input class="c-input" placeholder="请输入真实姓名" placeholder-class="c-ph" value="{{rnName}}" bindinput="onNameInput" />
+    <input class="c-input" placeholder="请输入 18 位身份证号" placeholder-class="c-ph" value="{{rnId}}" bindinput="onIdInput" maxlength="18" />
+    <view class="c-btn" bindtap="submitRealname">{{rnSubmitting ? '提交中…' : '提交实名认证'}}</view>
   </view>
   <view class="card" wx:if="{{cash && cash.realnamed && !showRealname}}">
     <view class="row-between">
       <view>
-        <view class="ct">已实名</view>
-        <view class="c-weak" style="margin-top:6rpx">{{cash.realnameName}}（信息已加密核验）</view>
+        <view class="ct">实名认证</view>
+        <view class="c-weak" style="margin-top:6rpx">{{cash.realnameName}} · 身份信息已加密核验</view>
       </view>
       <view class="tag tag-green">已认证</view>
     </view>
@@ -32,10 +59,13 @@
 
   <!-- 提现记录 -->
   <view class="card" wx:if="{{withdrawals.length}}">
-    <view class="ct">提现记录</view>
+    <view class="card-h">
+      <view class="ct">提现记录</view>
+      <text class="c-count">共 {{withdrawals.length}} 笔</text>
+    </view>
     <view class="wd-row" wx:for="{{withdrawals}}" wx:key="id">
-      <view>
-        <view class="wd-t">提现 ¥{{item.fen / 100}}<text class="wd-tax" wx:if="{{item.taxFen > 0}}">（含税 ¥{{item.taxFen / 100}}）</text></view>
+      <view class="wd-left">
+        <view class="wd-t">提现 ¥{{item.fen / 100}}<text class="wd-tax" wx:if="{{item.taxFen > 0}}">（含代扣税 ¥{{item.taxFen / 100}}）</text></view>
         <view class="wd-meta">{{item.appliedAt}}{{item.transferNo ? ' · 单号 ' + item.transferNo : ''}}{{item.voucherNo ? ' · 凭证 ' + item.voucherNo : ''}}{{item.reviewNote ? ' · ' + item.reviewNote : ''}}</view>
       </view>
       <view class="wd-status ws-{{item.status}}">
@@ -44,15 +74,48 @@
     </view>
   </view>
 
-  <!-- 明细流水 -->
+  <!-- 奖励明细 -->
   <view class="card" wx:if="{{cash && cash.ledger.length}}">
-    <view class="ct">奖励明细</view>
+    <view class="card-h">
+      <view class="ct">奖励明细</view>
+      <text class="c-count">最近记录</text>
+    </view>
     <view class="wd-row" wx:for="{{cash.ledger}}" wx:key="index">
-      <view style="min-width:0">
+      <view class="wd-left">
         <view class="wd-t">{{item.bizType === 'grant' ? '广告任务奖励' : item.bizType === 'withdraw_freeze' ? '提现冻结' : item.bizType === 'withdraw_fail_refund' ? '打款失败退回' : item.bizType === 'withdraw_reject_refund' ? '驳回退回' : '账户调整'}}</view>
         <view class="wd-meta">{{item.ts}}</view>
       </view>
       <view class="wd-delta {{item.delta < 0 ? 'wd-out' : ''}}">{{item.delta > 0 ? '+' : ''}}{{item.delta / 100}}</view>
+    </view>
+  </view>
+
+  <!-- 提现规则（清晰展示额度、次数、提现时间、到账时间及税费说明） -->
+  <view class="card rule-card">
+    <view class="card-h">
+      <view class="ct">提现规则</view>
+      <text class="rule-badge">须知</text>
+    </view>
+    <view class="rule-list">
+      <view class="rule-item">
+        <text class="rule-k">可提现额度</text>
+        <text class="rule-v">满 ¥100 起提，单次最高可提 ¥2000；首次提现前需完成本人实名认证。</text>
+      </view>
+      <view class="rule-item">
+        <text class="rule-k">提现次数</text>
+        <text class="rule-v">每日最多申请 1 次，每月最多提现 {{(cash && cash.monthlyLimit) || 2}} 次。</text>
+      </view>
+      <view class="rule-item">
+        <text class="rule-k">提现时间</text>
+        <text class="rule-v">全天 24 小时均可提交提现申请；新发放的奖励需满次日（T+1）后可申请提现。</text>
+      </view>
+      <view class="rule-item">
+        <text class="rule-k">到账时间</text>
+        <text class="rule-v">提交申请后由平台审核，审核通过后 1~3 个工作日内打款至本人微信零钱（法定节假日顺延）。</text>
+      </view>
+      <view class="rule-item">
+        <text class="rule-k">税费及说明</text>
+        <text class="rule-v">平台不收取提现手续费，按国家规定按劳务报酬代扣代缴个人所得税；奖励仅限本人提现，不可转赠。</text>
+      </view>
     </view>
   </view>
 

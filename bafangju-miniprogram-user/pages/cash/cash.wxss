@@ -1,49 +1,210 @@
-.cash { padding: 24rpx; padding-bottom: 60rpx; }
+/* 我的奖励（提现页）：现代钱包卡片风 + 品牌红主色 */
+.cash {
+  min-height: 100vh;
+  padding: 24rpx 24rpx 64rpx;
+  background: #F5F6F8;
+  box-sizing: border-box;
+}
+
+/* 余额主卡 */
 .cash-hero {
-  background: linear-gradient(120deg, #C2410C, #A9330B);
-  border-radius: 24rpx; padding: 40rpx 36rpx 34rpx; color: #FFF6EA;
-  box-shadow: 0 12rpx 32rpx rgba(194, 65, 12, .28); text-align: center;
+  position: relative;
+  overflow: hidden;
+  background: linear-gradient(135deg, #C9525A 0%, #B02A30 58%, #8F1F26 100%);
+  border-radius: 28rpx;
+  padding: 36rpx 32rpx 32rpx;
+  color: #FFFFFF;
+  box-shadow: 0 14rpx 36rpx rgba(176, 42, 48, 0.24);
 }
-.ch-label { font-size: 23rpx; opacity: .85; }
-.ch-val { font-size: 76rpx; font-weight: 800; margin: 12rpx 0 4rpx; }
-.ch-sub { font-size: 21rpx; opacity: .8; }
-.ch-meta { font-size: 19rpx; opacity: .7; margin-top: 10rpx; line-height: 1.6; }
+.hero-glow {
+  position: absolute;
+  top: -80rpx;
+  right: -60rpx;
+  width: 240rpx;
+  height: 240rpx;
+  border-radius: 50%;
+  background: rgba(255, 255, 255, 0.08);
+  pointer-events: none;
+}
+.ch-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+.ch-label { font-size: 26rpx; color: rgba(255, 255, 255, 0.88); }
+.ch-badge {
+  font-size: 20rpx;
+  padding: 6rpx 16rpx;
+  border-radius: 999rpx;
+  background: rgba(255, 255, 255, 0.16);
+  color: #FFFFFF;
+}
+.ch-val-row {
+  display: flex;
+  align-items: baseline;
+  margin-top: 16rpx;
+}
+.ch-yen { font-size: 40rpx; font-weight: 600; margin-right: 8rpx; opacity: 0.92; }
+.ch-val { font-size: 76rpx; font-weight: 700; line-height: 1.1; letter-spacing: -1rpx; }
+.ch-sub {
+  margin-top: 10rpx;
+  font-size: 22rpx;
+  color: rgba(255, 255, 255, 0.82);
+}
+
+/* 卡内三列核心指标 */
+.ch-stats {
+  margin-top: 28rpx;
+  padding: 18rpx 12rpx;
+  border-radius: 18rpx;
+  background: rgba(0, 0, 0, 0.14);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+.ch-stat { flex: 1; text-align: center; }
+.ch-stat-v { font-size: 26rpx; font-weight: 600; color: #FFFFFF; }
+.ch-stat-k { font-size: 20rpx; color: rgba(255, 255, 255, 0.72); margin-top: 4rpx; }
+.ch-stat-line { width: 1rpx; height: 36rpx; background: rgba(255, 255, 255, 0.2); }
+
+/* 提现主按钮 */
 .ch-btn {
-  margin-top: 26rpx; background: linear-gradient(120deg, #E8C982, #C89B5A); color: #5a3a10;
-  font-size: 27rpx; font-weight: 700; border-radius: 40rpx; padding: 20rpx 0; letter-spacing: 1rpx;
+  margin-top: 26rpx;
+  height: 88rpx;
+  line-height: 88rpx;
+  text-align: center;
+  border-radius: 44rpx;
+  background: #FFFFFF;
+  color: #B02A30;
+  font-size: 28rpx;
+  font-weight: 600;
+  box-shadow: 0 6rpx 18rpx rgba(0, 0, 0, 0.12);
 }
-.ch-btn-dis { opacity: .8; }
+.ch-btn-dis {
+  background: rgba(255, 255, 255, 0.24);
+  color: rgba(255, 255, 255, 0.92);
+  box-shadow: none;
+}
+
+/* 通用白卡 */
 .card {
-  background: #fff; border-radius: 20rpx; padding: 28rpx; margin-top: 22rpx;
-  box-shadow: 0 2rpx 10rpx rgba(90, 50, 20, .06);
+  background: #FFFFFF;
+  border-radius: 24rpx;
+  padding: 28rpx 30rpx;
+  margin-top: 22rpx;
+  box-shadow: 0 4rpx 16rpx rgba(15, 23, 42, 0.04);
 }
-.ct { font-size: 29rpx; font-weight: 700; color: #2F2A26; }
-.c-weak { font-size: 22rpx; color: #A09488; line-height: 1.7; }
+.card-h {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 12rpx;
+}
+.ct { font-size: 30rpx; font-weight: 600; color: #1F2329; }
+.c-count { font-size: 22rpx; color: #8C939D; }
+.c-weak { font-size: 24rpx; color: #6B7280; line-height: 1.65; }
+
+/* 实名表单 */
 .c-input {
-  border: 1rpx solid #EADFD3; border-radius: 14rpx; padding: 20rpx 24rpx;
-  font-size: 27rpx; margin-top: 20rpx; background: #FBF9F6;
+  height: 84rpx;
+  line-height: 84rpx;
+  border: 1rpx solid #E5E7EB;
+  border-radius: 14rpx;
+  padding: 0 24rpx;
+  font-size: 28rpx;
+  color: #1F2329;
+  margin-top: 18rpx;
+  background: #F9FAFB;
 }
+.c-ph { color: #9CA3AF; }
 .c-btn {
-  margin-top: 24rpx; background: linear-gradient(120deg, #C2410C, #A9330B); color: #fff;
-  border-radius: 40rpx; text-align: center; padding: 20rpx 0; font-size: 28rpx; font-weight: 700;
+  margin-top: 24rpx;
+  height: 86rpx;
+  line-height: 86rpx;
+  border-radius: 43rpx;
+  text-align: center;
+  background: linear-gradient(90deg, #C9525A, #B02A30);
+  color: #FFFFFF;
+  font-size: 28rpx;
+  font-weight: 600;
+  box-shadow: 0 6rpx 16rpx rgba(176, 42, 48, 0.22);
 }
+
+/* 提现记录与流水 */
 .wd-row {
-  display: flex; align-items: center; justify-content: space-between; gap: 20rpx;
-  padding: 20rpx 0; border-bottom: 1rpx dashed #EFE3D6;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 20rpx;
+  padding: 22rpx 0;
+  border-bottom: 1rpx solid #F2F3F5;
 }
 .wd-row:last-child { border-bottom: 0; padding-bottom: 4rpx; }
-.wd-t { font-size: 26rpx; font-weight: 600; color: #2F2A26; }
-.wd-tax { font-size: 20rpx; color: #A09488; font-weight: 400; }
-.wd-meta { font-size: 20rpx; color: #B3A394; margin-top: 6rpx; word-break: break-all; }
-.wd-status { font-size: 22rpx; font-weight: 700; flex-shrink: 0; }
-.ws-pending_review { color: #C89B5A; }
-.ws-pending_offline { color: #4A6FA5; }
-.ws-paid { color: #2f7a3a; }
-.ws-rejected, .ws-failed { color: #C2410C; }
-.ws-approved { color: #4a6a8a; }
-.wd-delta { font-size: 27rpx; font-weight: 800; color: #C2410C; flex-shrink: 0; }
-.wd-out { color: #8a7a6a; }
-.c-tip { font-size: 20rpx; color: #B3A394; line-height: 1.7; margin-top: 30rpx; text-align: center; }
+.wd-left { flex: 1; min-width: 0; }
+.wd-t { font-size: 28rpx; font-weight: 500; color: #1F2329; }
+.wd-tax { font-size: 22rpx; color: #8C939D; font-weight: 400; }
+.wd-meta { font-size: 22rpx; color: #9CA3AF; margin-top: 6rpx; word-break: break-all; }
+.wd-status {
+  font-size: 22rpx;
+  font-weight: 600;
+  padding: 6rpx 16rpx;
+  border-radius: 999rpx;
+  flex-shrink: 0;
+  background: #F3F4F6;
+  color: #4B5563;
+}
+.ws-pending_review { background: #FEF3C7; color: #B45309; }
+.ws-pending_offline { background: #DBEAFE; color: #1D4ED8; }
+.ws-paid { background: #DCFCE7; color: #15803D; }
+.ws-rejected, .ws-failed { background: #FEE2E2; color: #B91C1C; }
+.ws-approved { background: #E0E7FF; color: #4338CA; }
+.wd-delta { font-size: 30rpx; font-weight: 700; color: #B02A30; flex-shrink: 0; }
+.wd-out { color: #6B7280; }
+
+/* 标签 */
 .row-between { display: flex; align-items: center; justify-content: space-between; }
-.tag { font-size: 22rpx; border-radius: 10rpx; padding: 6rpx 18rpx; }
-.tag-green { background: #EAF5EA; color: #2f7a3a; }
+.tag { font-size: 22rpx; border-radius: 999rpx; padding: 6rpx 18rpx; font-weight: 500; }
+.tag-green { background: #DCFCE7; color: #15803D; }
+.tag-warn { background: #FEF3C7; color: #B45309; }
+
+/* 提现规则卡片 */
+.rule-badge {
+  font-size: 20rpx;
+  color: #B02A30;
+  background: #FAF0F0;
+  padding: 4rpx 14rpx;
+  border-radius: 999rpx;
+  font-weight: 500;
+}
+.rule-list { margin-top: 6rpx; }
+.rule-item {
+  display: flex;
+  align-items: flex-start;
+  gap: 20rpx;
+  padding: 16rpx 0;
+  border-bottom: 1rpx solid #F2F3F5;
+}
+.rule-item:last-child { border-bottom: 0; padding-bottom: 4rpx; }
+.rule-k {
+  width: 148rpx;
+  flex-shrink: 0;
+  font-size: 25rpx;
+  font-weight: 600;
+  color: #374151;
+  line-height: 1.6;
+}
+.rule-v {
+  flex: 1;
+  font-size: 25rpx;
+  color: #6B7280;
+  line-height: 1.6;
+}
+
+.c-tip {
+  font-size: 22rpx;
+  color: #9CA3AF;
+  line-height: 1.7;
+  margin-top: 32rpx;
+  padding: 0 12rpx;
+  text-align: center;
+}
