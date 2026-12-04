@@ -33,9 +33,16 @@ Page({
   onLoad(options) {
     // 调试入口仅开发环境可见（正式版不暴露诊断按钮与后端地址）
     this.setData({ devMode: env.isDev() });
-    // 推广链路：好友分享/扫码进入携带 inviter → 登录完成后绑定直推关系（一次性，不可更改）
-    if (options && options.inviter) {
-      this.pendingInviter = options.inviter;
+    // 推广链路：好友分享（options.inviter）或扫小程序码（options.scene）进入 → 登录完成后绑定直推关系
+    let inviter = (options && options.inviter) ? String(options.inviter).trim() : '';
+    if (!inviter && options && options.scene) {
+      let scene = '';
+      try { scene = decodeURIComponent(String(options.scene)).trim(); } catch (_) { scene = String(options.scene).trim(); }
+      const m = scene.match(/(?:^|&)(?:inviter|i)=([^&]+)/i);
+      inviter = m ? m[1].trim() : scene;
+    }
+    if (inviter) {
+      this.pendingInviter = inviter;
       this.tryBind();
     }
   },
