@@ -100,6 +100,18 @@
       </view>
     </view>
 
+    <!-- 填写好友邀请码（未绑定时可补填一次） -->
+    <view class="card" wx:if="{{!profile.hasInviter}}">
+      <view class="row-between">
+        <view class="t1">填写好友邀请码</view>
+        <text class="t-weak">一次性绑定</text>
+      </view>
+      <view style="display:flex;align-items:center;gap:16rpx;margin-top:16rpx">
+        <input style="flex:1;height:76rpx;line-height:76rpx;padding:0 20rpx;background:#F6F6F6;border-radius:12rpx;font-size:28rpx" placeholder="粘贴或输入好友的 6 位邀请码" value="{{bindCodeInput}}" bindinput="onBindCodeInput" maxlength="20" />
+        <view class="btn-outline btn-sm" style="margin:0;flex-shrink:0;padding:16rpx 28rpx" bindtap="submitBindCode">{{bindingCode ? '绑定中…' : '确认绑定'}}</view>
+      </view>
+    </view>
+
     <!-- 团队卡 -->
     <view class="card">
       <view class="row-between">

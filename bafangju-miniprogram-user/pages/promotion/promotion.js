@@ -94,6 +94,20 @@ Page({
     const code = (this.data.profile && this.data.profile.inviteCode) || String(app.globalData.userId);
     wx.setClipboardData({ data: code });
   },
+  onBindCodeInput(e) { this.setData({ bindCodeInput: e.detail.value }); },
+  submitBindCode() {
+    if (this.data.bindingCode) return;
+    const code = String(this.data.bindCodeInput || '').trim();
+    if (!code) return wx.showToast({ title: '请输入好友邀请码', icon: 'none' });
+    this.setData({ bindingCode: true });
+    api.post('/api/user/bind-referral', { userId: app.globalData.userId, inviterUserId: code })
+      .then(() => {
+        wx.showToast({ title: '绑定成功', icon: 'success' });
+        this.setData({ bindCodeInput: '', 'profile.hasInviter': true });
+      })
+      .catch((e) => wx.showToast({ title: (e && e.message) || '绑定失败', icon: 'none' }))
+      .finally(() => this.setData({ bindingCode: false }));
+  },
   goTeam() { wx.navigateTo({ url: '/pages/team/team' }); },
   goWithdraw() {
     wx.navigateTo({ url: '/pages/withdraw/withdraw' });

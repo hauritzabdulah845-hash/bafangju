@@ -75,8 +75,10 @@ function referralProfile(db, userId) {
       o.status !== 'pending_pay' && o.status !== 'cancelled' &&
       new Date(o.createdAt || o.paidAt || 0).getTime() >= cutoff).map((o) => o.userId)
   );
+  const self = db.users.get(String(userId)) || {};
   return {
     inviteCode: ensureInviteCode(db, userId),
+    hasInviter: !!self.directUserId,
     directCount: directs.length,
     activeDirectCount: activeDirects.size,
     earnedYuan: (totalFen / 100).toFixed(2),
