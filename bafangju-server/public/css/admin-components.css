@@ -372,3 +372,44 @@ textarea { resize: vertical; }
   .prod-modal-body { grid-template-columns: 1fr; }
   .prod-preview-col { display: none; }
 }
+
+/* ---------- 现代化功能开关页（分组卡片 + 拨动开关 + 提现参数直调） ---------- */
+.sw-list { display: flex; flex-direction: column; }
+.sw-row {
+  display: flex; align-items: center; justify-content: space-between; gap: 16px;
+  padding: 14px 4px; border-bottom: 1px solid #f0f2f5;
+}
+.sw-row:last-child { border-bottom: 0; padding-bottom: 4px; }
+.sw-info { flex: 1; min-width: 0; }
+.sw-title { font-size: 14px; font-weight: 600; color: var(--ink); display: flex; align-items: center; gap: 8px; }
+.sw-key { font-size: 11px; font-weight: 400; color: #9ca3af; font-family: monospace; }
+.sw-desc { font-size: 12px; color: #6b7280; margin-top: 3px; line-height: 1.5; }
+.sw-ctrl { display: flex; align-items: center; gap: 10px; flex-shrink: 0; }
+.sw-pill {
+  font-size: 11px; font-weight: 600; padding: 3px 10px; border-radius: 999px;
+  background: #f3f4f6; color: #6b7280;
+}
+.sw-pill.on { background: #dcfce7; color: #15803d; }
+
+/* 拨动开关 */
+.tog { position: relative; display: inline-block; width: 44px; height: 24px; cursor: pointer; }
+.tog input { opacity: 0; width: 0; height: 0; position: absolute; }
+.tog-slider {
+  position: absolute; inset: 0; background: #d1d5db; border-radius: 999px;
+  transition: background .18s ease;
+}
+.tog-slider::before {
+  content: ''; position: absolute; left: 3px; top: 3px; width: 18px; height: 18px;
+  border-radius: 50%; background: #fff; box-shadow: 0 1px 3px rgba(0,0,0,.22);
+  transition: transform .18s ease;
+}
+.tog input:checked + .tog-slider { background: #16a34a; }
+.tog input:checked + .tog-slider::before { transform: translateX(20px); }
+
+.sw-param-grid {
+  display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
+  gap: 14px 16px; margin-top: 14px; padding-top: 14px; border-top: 1px dashed #e5e7eb;
+}
+.sw-param-actions {
+  margin-top: 16px; display: flex; align-items: center; gap: 12px; flex-wrap: wrap;
+}

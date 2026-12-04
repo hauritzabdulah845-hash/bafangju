@@ -1,16 +1,50 @@
 // admin-governance.js —— 合规开关 + 风控（黑名单 / 申诉 / 循环免单预警（历史 FREE 单））
 // ==================== 合规开关 ====================
+const SWITCH_DESCS = {
+  indirectEnabled: '开启后允许间接邀请产生分佣（默认关闭，保持合规）',
+  dividendEnabled: '控制排队分红功能是否对用户开放',
+  quarterEnabled: '控制季度分红资格与发放流程',
+  adTaskEnabled: '微信流量主开通后开启；关闭时仅展示站内任务',
+  downgradeMode: '应急降级开关：开启后暂停非核心营销功能，保障基础下单',
+};
+
+function setToggleUi(inputId, pillId, checked) {
+  const inp = document.getElementById(inputId);
+  if (inp) inp.checked = !!checked;
+  const pill = document.getElementById(pillId);
+  if (pill) {
+    pill.textContent = checked ? '已开启' : '已关闭';
+    pill.className = 'sw-pill' + (checked ? ' on' : '');
+  }
+}
+
 async function loadSwitches(home) {
   const sw = home || await authed('/api/home').then((r) => r.json());
+  const map = (sw && sw.switches) || {};
   const el = document.getElementById('switches');
-  el.innerHTML = '';
-  Object.entries(S).forEach(([k, label]) => {
-    const item = document.createElement('label');
-    item.className = 'switch-item';
-    item.innerHTML = `<input type="checkbox" ${sw.switches[k] ? 'checked' : ''} onchange="setSwitch('${k}', this.checked)"> ${label}`;
-    el.appendChild(item);
-  });
-  document.getElementById('swWithdraw').checked = !!sw.switches.withdrawEnabled;
+  if (el) {
+    el.innerHTML = Object.entries(S).map(([k, label]) => {
+      const on = !!map[k];
+      const desc = SWITCH_DESCS[k] || '平台全局功能开关，切换后立即生效';
+      return `<div class="sw-row">
+        <div class="sw-info">
+          <div class="sw-title">${escHtml(label)} <span class="sw-key">${escHtml(k)}</span></div>
+          <div class="sw-desc">${escHtml(desc)}</div>
+        </div>
+        <div class="sw-ctrl">
+          <span class="sw-pill ${on ? 'on' : ''}">${on ? '已开启' : '已关闭'}</span>
+          <label class="tog"><input type="checkbox" ${on ? 'checked' : ''} onchange="setSwitch('${escHtml(k)}', this.checked)"><span class="tog-slider"></span></label>
+        </div>
+      </div>`;
+    }).join('');
+  }
+  setToggleUi('swWithdraw', 'swWithdrawPill', !!map.withdrawEnabled);
+  setToggleUi('swAdReward', 'swAdRewardPill', !!map.adRewardEnabled);
+  const setVal = (id, v) => { const node = document.getElementById(id); if (node && v !== undefined && v !== null) node.value = v; };
+  if (map.adRewardWithdrawMinFen != null) setVal('swMinWithdrawYuan', (Number(map.adRewardWithdrawMinFen) / 100).toFixed(2));
+  if (map.adRewardWithdrawMaxFen != null) setVal('swMaxWithdrawYuan', (Number(map.adRewardWithdrawMaxFen) / 100).toFixed(0));
+  if (map.adRewardTPlus1Hours != null) setVal('swTPlus1Hours', Number(map.adRewardTPlus1Hours));
+  if (map.adRewardWithdrawMonthlyLimit != null) setVal('swMonthlyLimit', Number(map.adRewardWithdrawMonthlyLimit));
 }
 async function setSwitch(key, value) {
   await authed('/api/admin/switches', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ key, value }) });
@@ -20,6 +54,30 @@ async function setSwitch(key, value) {
 async function setWithdraw(value) {
   await authed('/api/admin/switches', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ key: 'withdrawEnabled', value }) });
   toast(`提现总开关已${value ? '开启' : '关闭'}`);
+  loadSwitches(); loadOverview();
+}
+async function saveWithdrawParams() {
+  const minYuan = Number(document.getElementById('swMinWithdrawYuan').value);
+  const maxYuan = Number(document.getElementById('swMaxWithdrawYuan').value);
+  const tPlus1 = Number(document.getElementById('swTPlus1Hours').value);
+  const monthly = Number(document.getElementById('swMonthlyLimit').value);
+  if (!Number.isFinite(minYuan) || minYuan < 0.3) return toast('最低起提门槛不能低于 0.30 元', 'err');
+  if (!Number.isFinite(maxYuan) || maxYuan < minYuan) return toast('单次上限须大于等于最低起提门槛', 'err');
+  if (!Number.isInteger(tPlus1) || tPlus1 < 0 || tPlus1 > 168) return toast('冷却小时数须为 0~168 的整数', 'err');
+  if (!Number.isInteger(monthly) || monthly < 1 || monthly > 31) return toast('每月提现次数须为 1~31 的整数', 'err');
+  const pairs = [
+    ['adRewardWithdrawMinFen', Math.round(minYuan * 100)],
+    ['adRewardWithdrawMaxFen', Math.round(maxYuan * 100)],
+    ['adRewardTPlus1Hours', tPlus1],
+    ['adRewardWithdrawMonthlyLimit', monthly],
+  ];
+  for (const [key, value] of pairs) {
+    await authed('/api/admin/switches', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ key, value }) });
+  }
+  toast('提现参数已保存并生效');
+  const msg = document.getElementById('swParamMsg');
+  if (msg) msg.textContent = '已保存：起提 ¥' + minYuan.toFixed(2) + ' · 单次上限 ¥' + maxYuan.toFixed(0) + ' · T+' + tPlus1 + 'h · 每月 ' + monthly + ' 次';
+  loadSwitches();
 }
 
 // ==================== 风控 ====================
