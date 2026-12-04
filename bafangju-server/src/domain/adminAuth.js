@@ -12,8 +12,8 @@
 const crypto = require('crypto');
 const { audit } = require('../store');
 
-/** 管理员口令强度基线：长度下限（口令长度必须「大于」此值，即 ≥11 位） */
-const PASSWORD_MIN_LENGTH = 10;
+/** 管理员口令强度基线：长度下限（至少 8 位） */
+const PASSWORD_MIN_LENGTH = 8;
 
 /** scrypt 摘要：salt:hash（均 hex） */
 function hashPassword(password, salt = crypto.randomBytes(16).toString('hex')) {
@@ -36,7 +36,7 @@ function verifyPassword(password, stored) {
 function checkPasswordStrength(password) {
   const pwd = String(password == null ? '' : password);
   const issues = [];
-  if (pwd.length <= PASSWORD_MIN_LENGTH) issues.push(`长度需大于 ${PASSWORD_MIN_LENGTH} 位`);
+  if (pwd.length < PASSWORD_MIN_LENGTH) issues.push(`长度至少 ${PASSWORD_MIN_LENGTH} 位`);
   if (!/[A-Za-z]/.test(pwd)) issues.push('需包含字母');
   if (!/\d/.test(pwd)) issues.push('需包含数字');
   return { ok: issues.length === 0, issues };
