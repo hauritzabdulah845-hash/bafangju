@@ -533,12 +533,60 @@
 <!-- ============ 合规开关 ============ -->
 <div class="pane" id="pane-switches">
   <div class="card">
-    <h3>功能开关 <span class="h3-extra">改动全部留记录</span></h3>
-    <div id="switches"></div>
+    <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:8px">
+      <h3 style="margin:0">核心功能开关 <span class="h3-extra">切换立即生效，所有改动自动记入操作日志</span></h3>
+      <button class="sm plain" onclick="loadSwitches()">刷新状态</button>
+    </div>
+    <div id="switches" class="sw-list"></div>
   </div>
+
   <div class="card">
-    <h3>提现通道 <span class="h3-extra">默认关闭：与广告奖励提现同一合规口径，首期不开放线上提现（商户入驻满 90 天后再评估）</span></h3>
-    <label class="switch-item"><input type="checkbox" id="swWithdraw" onchange="setWithdraw(this.checked)"> withdrawEnabled（商家/推广提现总开关）</label>
+    <h3>提现通道与门槛配置 <span class="h3-extra">小程序端提现页实时读取此处配置，改完立即生效</span></h3>
+    <div class="sw-list">
+      <div class="sw-row">
+        <div class="sw-info">
+          <div class="sw-title">推广 / 商家提现总开关 <span class="sw-key">withdrawEnabled</span></div>
+          <div class="sw-desc">开启后，用户可在「推广返利 → 提现」与商家端正常提交提现申请</div>
+        </div>
+        <div class="sw-ctrl">
+          <span id="swWithdrawPill" class="sw-pill">关闭</span>
+          <label class="tog"><input type="checkbox" id="swWithdraw" onchange="setWithdraw(this.checked)"><span class="tog-slider"></span></label>
+        </div>
+      </div>
+      <div class="sw-row">
+        <div class="sw-info">
+          <div class="sw-title">广告激励奖励提现开关 <span class="sw-key">adRewardEnabled</span></div>
+          <div class="sw-desc">控制「我的奖励」页广告激励现金余额是否允许用户发起提现</div>
+        </div>
+        <div class="sw-ctrl">
+          <span id="swAdRewardPill" class="sw-pill">关闭</span>
+          <label class="tog"><input type="checkbox" id="swAdReward" onchange="setSwitch('adRewardEnabled', this.checked)"><span class="tog-slider"></span></label>
+        </div>
+      </div>
+    </div>
+
+    <div class="sw-param-grid">
+      <div class="prod-field">
+        <label><span>最低起提门槛（元）</span><span class="muted">建议 0.30</span></label>
+        <input id="swMinWithdrawYuan" type="text" inputmode="decimal" placeholder="如 0.30">
+      </div>
+      <div class="prod-field">
+        <label><span>单次提现上限（元）</span><span class="muted">默认 2000</span></label>
+        <input id="swMaxWithdrawYuan" type="text" inputmode="decimal" placeholder="如 2000">
+      </div>
+      <div class="prod-field">
+        <label><span>入账冻结冷却（小时）</span><span class="muted">0 = 即时可提</span></label>
+        <input id="swTPlus1Hours" type="number" min="0" max="168" placeholder="0">
+      </div>
+      <div class="prod-field">
+        <label><span>每月提现次数上限</span><span class="muted">默认 31（每日1次）</span></label>
+        <input id="swMonthlyLimit" type="number" min="1" max="31" placeholder="31">
+      </div>
+    </div>
+    <div class="sw-param-actions">
+      <button class="sm" onclick="saveWithdrawParams()">保存提现参数</button>
+      <span id="swParamMsg" class="muted">修改后立即同步至小程序「我的奖励」提现页</span>
+    </div>
   </div>
 </div>
 
