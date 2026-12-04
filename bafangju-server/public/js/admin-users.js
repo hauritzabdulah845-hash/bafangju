@@ -104,7 +104,7 @@ async function toggleUserEnabled(username, enabled) {
 }
 
 async function resetUserPassword(username) {
-  const pw = prompt(`为 ${username} 设置新密码（长度大于 10 位，含字母与数字）：`);
+  const pw = prompt(`为 ${username} 设置新密码（至少 8 位，含字母与数字）：`);
   if (!pw) return;
   const r = await post('/api/admin/users/reset-password', { username, newPassword: pw });
   if (r.error) return toast('重置失败：' + r.error, 'err');

@@ -285,7 +285,7 @@ async function doChangePwd() {
   const n2 = document.getElementById('pwdNew2').value;
   const err = document.getElementById('pwdErr');
   if (!oldP || !n1) { err.textContent = '请填写当前密码与新密码'; return; }
-  if (n1.length <= 10) { err.textContent = '新密码长度需大于 10 位'; return; }
+  if (n1.length < 8) { err.textContent = '新密码长度至少 8 位'; return; }
   if (!/[A-Za-z]/.test(n1) || !/[0-9]/.test(n1)) { err.textContent = '新密码需同时包含字母和数字'; return; }
   if (n1 !== n2) { err.textContent = '两次输入的新密码不一致'; return; }
   try {
