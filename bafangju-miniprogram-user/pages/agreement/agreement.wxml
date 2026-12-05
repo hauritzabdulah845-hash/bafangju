@@ -49,10 +49,13 @@
       </view>
 
       <view class="sec">
-        <view class="h">四、第三方共享</view>
-        <view class="p">1. 微信支付：仅传递订单号、金额与 openid 用于发起支付，我们不收集、不存储你的银行卡信息。</view>
-        <view class="p">2. 微信登录：使用微信提供的 code 换取 openid。</view>
-        <view class="p">3. 除法律法规要求或你明确同意外，我们不会向其他第三方出售、出租或提供你的个人信息。</view>
+        <view class="h">四、第三方共享与 SDK 清单</view>
+        <view class="p">我们仅通过微信官方能力处理必要信息，不接入第三方统计、广告或画像 SDK。共享清单如下：</view>
+        <view class="p">1. 微信登录（微信开放平台）：使用微信提供的 code 换取 openid，用于识别账号。</view>
+        <view class="p">2. 微信支付（财付通）：仅传递订单号、金额与 openid 用于发起支付，我们不收集、不存储你的银行卡信息。</view>
+        <view class="p">3. 微信商家转账（财付通）：提现时仅传递收款人姓名与 openid 用于打款至本人微信零钱。</view>
+        <view class="p">4. 微信内容安全（微信开放平台）：对你发布的文字/图片进行合规检测，仅传递待检测内容。</view>
+        <view class="p">5. 除法律法规要求或你明确同意外，我们不会向其他第三方出售、出租或提供你的个人信息。</view>
       </view>
 
       <view class="sec">
@@ -79,7 +82,14 @@
 
       <view class="sec">
         <view class="h">九、政策更新</view>
-        <view class="p">本政策更新后将在本页面公布；重大变更会通过站内消息提示。</view>
+        <view class="p">本政策更新后将在本页面公布；重大变更会通过站内消息提示，并重新征求你的同意。</view>
+      </view>
+
+      <view class="sec">
+        <view class="h">十、个人信息处理者与联系方式</view>
+        <view class="p">个人信息处理者：益阳智讯网络科技有限公司（八方聚共享平台运营方）。</view>
+        <view class="p">联系方式：客服电话/微信 17769217615（工作时间 9:00–18:00）；也可通过小程序「我的 → 消息中心」联系在线客服。</view>
+        <view class="p">投诉举报：对个人信息处理有疑问、投诉或举报的，可通过上述电话或消息中心提出，我们将在 15 个工作日内回复处理结果。</view>
       </view>
       </block>
     </block>
