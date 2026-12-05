@@ -164,9 +164,10 @@ test('后台凭据交付对齐单小程序合并：指引登录入口，不再�
   const html = read(path.join(__dirname, '../public/admin.html'));
   assert.ok(!html.includes('发密钥（token）'), '入驻审核标题应说明发账号与初始密码，而非 token');
   assert.match(html, /「八方聚」小程序 我的 → 商家服务/, '入驻审核标题须指引登录入口');
-  // H5 商家端登录页指引同步小程序自助入驻入口
+  // H5 商家端登录页：自营提审呈现下无自助入驻入口，须指引线下联系运营（高-15）
   const h5 = read(path.join(__dirname, '../public/merchant.html'));
-  assert.match(h5, /商家入驻申请/, 'H5 登录页须指引小程序自助入驻入口');
+  assert.match(h5, /线下联系平台运营/, 'H5 登录页须指引线下联系运营开通');
+  assert.ok(!h5.includes('商家入驻申请'), 'H5 登录页不得再指向不存在的自助入驻入口');
 });
 
 test('商家端单源派生防漂移：内部校验包与分包真源严格同步且符合 tabBar 规范', () => {
