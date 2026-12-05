@@ -9,6 +9,7 @@
  * - 全部写操作留审计（content.update / content.reset）。
  */
 const { audit } = require('../store');
+const { BANNED_WORDS } = require('./ops');
 
 /** 文案清单：key / 分组 / 后台显示名 / 填写提示 / 最大长度 / 是否多行 */
 const CONTENT_DEFS = [
@@ -105,11 +106,31 @@ function assertAgreementElements(key, text) {
   }
 }
 
+/**
+ * 违禁词拦截（中-25）：复用运营帧词库（ops.BANNED_WORDS），防止运营把返利/提现
+ * 诱导表述改回营销文案。白名单：协议与规则类 key 必须如实描述提现规则，豁免；
+ * 其余 key 先剥离否定表述（不/不能/不承诺…+词）再检查，避免误伤「不提现」类合规声明。
+ */
+const BANNED_EXEMPT_KEYS = new Set([
+  'agreement.privacy', 'agreement.terms', 'agreement.updatedAt',
+  'rules.header', 'rules.items', 'rules.footer', 'withdraw.closed',
+  'filing.icpNo', 'filing.policeNo', 'filing.policeLink',
+  'tabbar.items', 'profile.menu', 'payResult.merchantPhone',
+]);
+
+function assertNoBannedWords(key, text) {
+  if (!text || BANNED_EXEMPT_KEYS.has(key)) return;
+  const stripped = text.replace(/(不承诺|不能|不得|不可|禁止|不)[^，。；、]{0,8}?(返利|返现|提现|躺赚|日结|稳赚|包赚|赚钱)/g, '');
+  const hit = BANNED_WORDS.find((w) => stripped.includes(w));
+  if (hit) throw new Error(`文案含违规词「${hit}」，不允许出现返利/提现类诱导表述（协议与规则类文案除外）`);
+}
+
 function setContent(db, { key, body, operator = 'admin' } = {}) {
   const def = assertKey(key);
   const text = String(body == null ? '' : body);
   if (text.length > def.maxLen) throw new Error(`「${def.title}」不超过 ${def.maxLen} 字（当前 ${text.length}）`);
   assertAgreementElements(key, text);
+  assertNoBannedWords(key, text);
   const row = db.content.where((r) => r.key === key)[0];
   if (row) {
     db.content.update(row.id, { body: text, updatedAt: nowISO(), updatedBy: operator });

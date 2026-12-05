@@ -28,6 +28,7 @@ function nowISO() { return new Date().toISOString(); }
  * 合规词拦截：首页轮播是微信审核第一眼看到的位置，不允许出现诱导返利/提现类表述。
  * 之前整改过「好友下单你得返利 · 随时可提」这类文案，这里做硬拦截，防止运营再从后台推回去。
  * 注意只作用于运营帧（本模块），文案配置（content.js）含规则说明等合法场景，不加拦截。
+ * 批次 C（中-25）起 content.js 复用本词库拦截营销类文案，协议/规则类 key 走白名单。
  */
 const BANNED_WORDS = ['返利', '返现', '提现', '躺赚', '日结', '稳赚', '包赚', '赚钱'];
 
@@ -215,7 +216,7 @@ function seedDefaultOpsSlides(db) {
 }
 
 module.exports = {
-  ACTIONS, ACTION_KEYS, TONES,
+  ACTIONS, ACTION_KEYS, TONES, BANNED_WORDS, assertCompliant,
   sanitizeImage,
   listOpsSlides, adminListOpsSlides, createOpsSlide, updateOpsSlide, deleteOpsSlide, moveOpsSlide,
   seedDefaultOpsSlides, view,
