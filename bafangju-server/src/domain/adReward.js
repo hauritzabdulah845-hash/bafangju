@@ -19,6 +19,7 @@
 const crypto = require('crypto');
 const { audit } = require('../store');
 const bizdate = require('./bizdate');
+const quarter = require('./quarter');
 
 function nowISO() { return new Date().toISOString(); }
 function switchVal(db, key) { return db.switches.get(key); }
@@ -233,17 +234,22 @@ function reward(db, { videoId, userId, ip, idempotencyKey, now = Date.now() }) {
     if (db.adRewardRecords.where((r) => r.videoId === v.id && r.ip === ip && r.date === today && r.phase === 'rewarded').length > 0) {
       throw new Error('该网络地址今日已领取过本广告奖励');
     }
-    // 预算封顶
-    if (v.claimedIpCount >= v.targetIpCount || v.spentFen + v.rewardPerIpFen > v.budgetFen) {
+    // 预算封顶（高-7：按 charge 口径累计，平台分成不再被结算退回商家）
+    if (v.claimedIpCount >= v.targetIpCount || v.spentFen + v.chargePerIpFen > v.budgetFen) {
       db.adVideos.update(v.id, { status: 'sold_out' });
       throw new Error('今日名额已抢完');
     }
-    // 发放：扣预算 → 记流水 → 入贡献值账户（只记权重，无现金价值，2026-11 合规整改）
+    // 发放：扣预算（charge 口径）→ 平台分成入账 → 入贡献值账户（只记权重，无现金价值，2026-11 合规整改）
     db.adVideos.update(v.id, {
       claimedIpCount: v.claimedIpCount + 1,
-      spentFen: v.spentFen + v.rewardPerIpFen,
+      spentFen: v.spentFen + v.chargePerIpFen,
       ...(v.claimedIpCount + 1 >= v.targetIpCount ? { status: 'sold_out' } : {}),
     });
+    const platformFen = v.chargePerIpFen - v.rewardPerIpFen;
+    if (platformFen > 0) {
+      db.platformFlows.insert({ direction: 'in', type: 'ad_revenue', orderId: v.id, fen: platformFen, ts: nowISO() });
+      quarter.reserveDeposit(db, { source: 'ad_revenue', fen: platformFen, ref: `adVideo:${v.id}` });
+    }
     db.adRewardRecords.update(rec.id, { phase: 'rewarded', amountFen: v.rewardPerIpFen, rewardedAt: nowISO() });
     const points = Math.max(1, Math.round(v.rewardPerIpFen)); // 分值沿用分数值（如 24 分 → 24 贡献值）
     let acc = db.contributions.get(uid);
