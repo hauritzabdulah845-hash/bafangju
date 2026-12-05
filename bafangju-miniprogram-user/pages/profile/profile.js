@@ -155,7 +155,8 @@ Page({
   goAddress() { wx.navigateTo({ url: '/pages/address/address' }); },
   goMessages() { wx.navigateTo({ url: '/pages/messages/messages' }); },
   goDividend() {
-    if (this.data.downgrade) return wx.showToast({ title: '功能维护中', icon: 'none' });
+    // 降级时入口已隐藏（高-14），此处兜底直接返回，不再弹「维护中」
+    if (this.data.downgrade) return;
     wx.navigateTo({ url: '/pages/dividend/dividend' });
   },
   goCoupons() { wx.navigateTo({ url: '/pages/coupons/coupons' }); },

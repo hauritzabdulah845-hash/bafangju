@@ -53,7 +53,7 @@ Page({
   saveQr() {
     const q = this.data.qrcode;
     if (!q || q.devMode) {
-      return wx.showToast({ title: '当前为占位码，请先在后台配置小程序 AppID', icon: 'none', duration: 2500 });
+      return wx.showToast({ title: '小程序码暂未生成，可复制邀请码分享', icon: 'none', duration: 2500 });
     }
     const write = () => {
       const filePath = `${wx.env.USER_DATA_PATH}/invite_qr_${Date.now()}.png`;

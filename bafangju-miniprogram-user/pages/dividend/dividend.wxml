@@ -2,11 +2,11 @@
      结构：渐变头部（我的分红余额）→ 我的队位 → 发放记录 → 贡献分参考价值 → 合规说明 -->
 <view class="dividend">
 
-  <!-- 降级维护占位：直达路径进入时可见（菜单入口已置灰拦截） -->
+  <!-- 降级兜底：入口已隐藏，直达进入时由 JS 直接返回，此处仅防返回失败时白屏 -->
   <view wx:if="{{downgrade}}" class="card" style="margin:40rpx 24rpx;padding:64rpx 24rpx;text-align:center">
     <view class="empty-ic"><view class="hi hi-trend"></view></view>
-    <view class="t2" style="margin-top:16rpx">分红功能维护中</view>
-    <view class="t-weak" style="margin-top:8rpx">平台升级期间暂停展示，稍后再来看看</view>
+    <view class="t2" style="margin-top:16rpx">该功能暂未开放</view>
+    <view class="t-weak" style="margin-top:8rpx">请返回首页继续浏览</view>
   </view>
 
   <block wx:if="{{!downgrade}}">

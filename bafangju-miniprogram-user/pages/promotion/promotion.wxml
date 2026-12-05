@@ -30,22 +30,16 @@
         <view class="t3 t-accent" bindtap="copyCode">复制 ›</view>
       </view>
 
-      <!-- 小程序码：配置 AppID/Secret 后由服务端生成真实码（scene=邀请码，扫码进首页自动绑定） -->
-      <view class="qr-box" style="margin-top:24rpx">
+      <!-- 小程序码：配置 AppID/Secret 后由服务端生成真实码（scene=邀请码，扫码进首页自动绑定）；
+           未生成真实码时整块隐藏（高-14：不展示占位码与后台配置提示），仅保留邀请码复制/分享 -->
+      <view class="qr-box" style="margin-top:24rpx" wx:if="{{qrLoading || (qrcode && !qrcode.devMode)}}">
         <block wx:if="{{qrLoading}}">
           <view class="qr qr-loading"><text class="qr-load-text">生成中…</text></view>
         </block>
-        <block wx:elif="{{qrcode && !qrcode.devMode}}">
+        <block wx:else>
           <image class="qr" src="{{qrcode.fullUrl || ('data:image/png;base64,' + qrcode.base64)}}"
                  mode="widthFix" show-menu-by-longpress="true" bindtap="previewQr" />
         </block>
-        <block wx:else>
-          <view class="qr qr-dev">
-            <text class="qr-dev-num">{{profile.inviteCode || '—'}}</text>
-            <text class="qr-dev-tip">小程序码占位</text>
-          </view>
-        </block>
-        <view class="qr-tip" wx:if="{{qrcode && qrcode.devMode && qrcode.reason}}">{{qrcode.reason}}</view>
       </view>
 
       <!-- 邀请码：6 位专属码 + 一键复制 -->
@@ -57,7 +51,7 @@
         </view>
       </view>
       <view class="qr-actions">
-        <view class="btn-outline btn-sm btn-block" bindtap="saveQr">保存小程序码</view>
+        <view class="btn-outline btn-sm btn-block" wx:if="{{qrcode && !qrcode.devMode}}" bindtap="saveQr">保存小程序码</view>
         <button class="share-btn" open-type="share">分享给好友</button>
       </view>
       <view class="notice" style="margin:16rpx 0 0">好友扫码进入首页即自动绑定邀请关系（一次性、不可更改）；也可分享页面给好友。</view>

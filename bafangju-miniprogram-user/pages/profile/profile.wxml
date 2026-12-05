@@ -83,8 +83,8 @@
         <text class="menu-name">{{menu.address || '收货地址'}}</text>
         <text class="menu-arrow">›</text>
       </view>
-      <view class="menu {{downgrade ? 'disabled' : ''}}" bindtap="goDividend">
-        <text class="menu-name">{{menu.dividend || '我的分红'}}{{downgrade ? '（维护中）' : ''}}</text>
+      <view class="menu" wx:if="{{!downgrade}}" bindtap="goDividend">
+        <text class="menu-name">{{menu.dividend || '我的分红'}}</text>
         <text class="menu-arrow">›</text>
       </view>
       <view class="menu" bindtap="goPage" data-url="/pages/promotion/promotion">

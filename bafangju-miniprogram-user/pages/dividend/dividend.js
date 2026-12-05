@@ -20,7 +20,11 @@ Page({
   onShow() {
     const dg = !!app.globalData.downgrade;
     this.setData({ downgrade: dg });
-    if (dg) return;
+    // 降级时入口已隐藏（高-14）；直达进入则直接返回，不展示维护页
+    if (dg) {
+      wx.navigateBack({ fail: () => wx.switchTab({ url: '/pages/index/index' }) });
+      return;
+    }
     this.load();
     content.ready().then(() => this.applyContent());
   },
