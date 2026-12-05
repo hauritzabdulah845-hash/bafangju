@@ -74,10 +74,42 @@ function adminListContent(db) {
   };
 }
 
+/**
+ * 协议类文案必填要素（中-19）：后台整篇替换隐私政策/用户协议时，缺要素拒绝保存，
+ * 防止运营误删处理者/敏感信息/投诉等审核必备条款。留空（回落内置）不校验。
+ * 每组为「任一命中即满足」，报错时列出缺失要素名称。
+ */
+const AGREEMENT_REQUIRED = {
+  'agreement.privacy': [
+    { name: '个人信息处理者', any: ['处理者'] },
+    { name: '联系方式', any: ['17769217615', '联系方式', '客服电话'] },
+    { name: '敏感个人信息（身份证/实名）', any: ['敏感个人信息', '身份证'] },
+    { name: '第三方共享/SDK 清单', any: ['第三方'] },
+    { name: '投诉渠道', any: ['投诉'] },
+    { name: '未成年人保护', any: ['未成年', '18 周岁', '18周岁'] },
+    { name: '存储与保留期限', any: ['保留期限', '存储'] },
+  ],
+  'agreement.terms': [
+    { name: '争议解决', any: ['争议'] },
+    { name: '生效与同意', any: ['生效', '同意'] },
+    { name: '禁止行为', any: ['禁止'] },
+  ],
+};
+
+function assertAgreementElements(key, text) {
+  const groups = AGREEMENT_REQUIRED[key];
+  if (!groups || !text.trim()) return;
+  const missing = groups.filter((g) => !g.any.some((w) => text.includes(w))).map((g) => g.name);
+  if (missing.length) {
+    throw new Error(`协议文案缺少必填要素：${missing.join('、')}，请补齐后再保存（留空则使用内置全文）`);
+  }
+}
+
 function setContent(db, { key, body, operator = 'admin' } = {}) {
   const def = assertKey(key);
   const text = String(body == null ? '' : body);
   if (text.length > def.maxLen) throw new Error(`「${def.title}」不超过 ${def.maxLen} 字（当前 ${text.length}）`);
+  assertAgreementElements(key, text);
   const row = db.content.where((r) => r.key === key)[0];
   if (row) {
     db.content.update(row.id, { body: text, updatedAt: nowISO(), updatedBy: operator });
@@ -131,4 +163,4 @@ function filingInfo(db) {
   };
 }
 
-module.exports = { CONTENT_DEFS, KEYS, listContent, adminListContent, setContent, resetContent, assertKey, filingInfo, POLICE_QUERY_BASE, ICP_QUERY_LINK };
+module.exports = { CONTENT_DEFS, KEYS, listContent, adminListContent, setContent, resetContent, assertKey, filingInfo, POLICE_QUERY_BASE, ICP_QUERY_LINK, AGREEMENT_REQUIRED, assertAgreementElements };
