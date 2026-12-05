@@ -30,6 +30,7 @@
         </view>
         <view class="today-track"><view class="today-fill" style="width:{{todayPercent}}%"></view></view>
         <view class="t-weak tip">贡献值用来算活跃度（近 30 天满 80 算达标），不能换现金、不能提现。</view>
+        <view class="t-weak tip">参与规则：新注册用户满 {{cooldownHours}} 小时后可参与；每人每日最多 {{dailyLimit}} 次，同一网络每日最多 {{ipDailyTotal}} 次；每条视频每人限参与 1 次。</view>
       </view>
 
       <!-- 商家视频广告 -->

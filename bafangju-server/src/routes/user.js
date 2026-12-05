@@ -473,6 +473,9 @@ module.exports = function register(app, ctx) {
         history,
         todayClaimed: recs.filter((r) => r.date === today).length,
         dailyLimit: Number(db.switches.get('adRewardDailyLimit')) || 0,
+        // 参与门槛明示（中-17）：与 startWatch 校验同源开关，前端据此展示冷却与上限
+        newUserCooldownHours: Number(db.switches.get('adRewardNewUserCooldownHours')) || 0,
+        ipDailyTotal: Number(db.switches.get('adRewardIpDailyTotal')) || 0,
         enabled: db.switches.get('adRewardEnabled') === true,
         cash: adReward.cashInfo(db, uid),
       });

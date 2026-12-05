@@ -199,8 +199,9 @@ function startWatch(db, { videoId, userId, ip, now = Date.now() }) {
     throw new Error('当前网络今日领取次数已达上限');
   }
   const u = db.users.get(uid);
-  if (u && u.createdAt && now - new Date(u.createdAt).getTime() < switchVal(db, 'adRewardNewUserCooldownHours') * 3600 * 1000) {
-    throw new Error('新用户需注册满 24 小时后才能参与');
+  const cooldownHours = switchVal(db, 'adRewardNewUserCooldownHours');
+  if (u && u.createdAt && now - new Date(u.createdAt).getTime() < cooldownHours * 3600 * 1000) {
+    throw new Error(`新用户需注册满 ${cooldownHours} 小时后才能参与`);
   }
   db.adRewardRecords.insert({
     videoId: v.id, userId: uid, ip, date: today,

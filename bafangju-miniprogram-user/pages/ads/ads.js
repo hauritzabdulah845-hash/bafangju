@@ -13,6 +13,8 @@ Page({
     history: [],
     todayClaimed: 0,
     dailyLimit: 0,
+    cooldownHours: 0, // 新用户冷却（后端下发，与校验同源）
+    ipDailyTotal: 0,  // 同一网络每日上限（后端下发）
     todayPercent: 0,
     loaded: false,
     coverBase: BASE_URL,
@@ -53,6 +55,8 @@ Page({
           history: d.history || [],
           todayClaimed: claimed,
           dailyLimit: limit,
+          cooldownHours: Number(d.newUserCooldownHours) || 0,
+          ipDailyTotal: Number(d.ipDailyTotal) || 0,
           todayPercent: limit > 0 ? Math.min(100, Math.round((claimed / limit) * 100)) : 0,
           loaded: true,
         });
