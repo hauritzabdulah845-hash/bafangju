@@ -65,8 +65,7 @@
     }
   },
   "requiredPrivateInfos": [
-    "chooseLocation",
-    "chooseMedia"
+    "chooseLocation"
   ],
   "sitemapLocation": "sitemap.json",
   "__usePrivacyCheck__": true

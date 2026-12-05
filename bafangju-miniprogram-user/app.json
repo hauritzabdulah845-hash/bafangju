@@ -102,8 +102,7 @@
   },
   "requiredPrivateInfos": [
     "chooseLocation",
-    "chooseAddress",
-    "chooseMedia"
+    "chooseAddress"
   ],
   "sitemapLocation": "sitemap.json",
   "__usePrivacyCheck__": true
