@@ -221,7 +221,9 @@ function reward(db, { videoId, userId, ip, idempotencyKey, now = Date.now() }) {
   if (!v) throw new Error('广告不存在');
   const today = bizdate.today();
   const idemKey = idempotencyKey || `adreward:${v.id}:${uid}:${today}`;
-  const { value: result, replay } = db.idempotency.run(idemKey, () => {
+  let result; let replay;
+  try {
+    ({ value: result, replay } = db.idempotency.run(idemKey, () => {
     if (!v || v.status !== 'active') throw new Error('广告不在投或已结束');
     // 本用户本广告的 started 记录（startWatch 落下的行）
     const rec = db.adRewardRecords.where((r) => r.videoId === v.id && r.userId === uid && r.phase === 'started')
@@ -235,8 +237,8 @@ function reward(db, { videoId, userId, ip, idempotencyKey, now = Date.now() }) {
       throw new Error('该网络地址今日已领取过本广告奖励');
     }
     // 预算封顶（高-7：按 charge 口径累计，平台分成不再被结算退回商家）
+    // 高-6：事务内只抛错不写状态（写后抛错会被回滚）；sold_out 翻转由外层 catch 在事务外补做
     if (v.claimedIpCount >= v.targetIpCount || v.spentFen + v.chargePerIpFen > v.budgetFen) {
-      db.adVideos.update(v.id, { status: 'sold_out' });
       throw new Error('今日名额已抢完');
     }
     // 发放：扣预算（charge 口径）→ 平台分成入账 → 入贡献值账户（只记权重，无现金价值，2026-11 合规整改）
@@ -257,7 +259,15 @@ function reward(db, { videoId, userId, ip, idempotencyKey, now = Date.now() }) {
     acc.weight += points;
     db.contributionFlows.insert({ userId: uid, taskType: `adVideo:${v.id}`, reward: points, date: today, ts: nowISO() });
     return { points, weight: acc.weight };
-  });
+    }));
+  } catch (e) {
+    // 高-6：名额抢完的状态翻转在事务外补做（事务内写后抛错会被回滚），保持原有 sold_out 语义
+    if (e && e.message === '今日名额已抢完') {
+      const cur = db.adVideos.get(v.id);
+      if (cur && cur.status === 'active') db.adVideos.update(v.id, { status: 'sold_out' });
+    }
+    throw e;
+  }
   return { ...result, replay };
 }
 

@@ -123,3 +123,108 @@ test('高-6：SQLite 嵌套事务 SAVEPOINT 内层回滚不影响外层落盘', 
   assert.ok(db2.users.get('outer'));
   assert.strictEqual(db2.users.get('inner'), null);
 });
+
+// ==================== 幂等先占位（高-6） ====================
+
+test('高-6：幂等 fn 中途抛错不留半截、占位清除，重试只生效一次', () => {
+  const db = createStore();
+  db.earnings.insert({ id: 'u1', balanceFen: 0, frozenFen: 0 });
+  let calls = 0;
+  assert.throws(() => db.idempotency.run('k1', () => {
+    calls += 1;
+    db.earnings.get('u1').balanceFen += 100;
+    db.earningFlows.insert({ userId: 'u1', fen: 100, status: 'balance', ref: 'k1', ts: new Date().toISOString() });
+    throw new Error('中途中断');
+  }), /中途中断/);
+  assert.strictEqual(db.earnings.get('u1').balanceFen, 0, '失败后余额应回滚');
+  assert.strictEqual(db.earningFlows.all().length, 0, '失败后流水应回滚');
+  const r = db.idempotency.run('k1', () => {
+    calls += 1;
+    db.earnings.get('u1').balanceFen += 100;
+    db.earningFlows.insert({ userId: 'u1', fen: 100, status: 'balance', ref: 'k1', ts: new Date().toISOString() });
+    return 'done-value';
+  });
+  assert.strictEqual(r.replay, false);
+  assert.strictEqual(r.value, 'done-value');
+  assert.strictEqual(db.earnings.get('u1').balanceFen, 100, '重试只入账一次');
+  const r2 = db.idempotency.run('k1', () => { calls += 1; return 'other'; });
+  assert.strictEqual(r2.replay, true);
+  assert.strictEqual(r2.value, 'done-value', 'done 后回放原值，不重跑');
+  assert.strictEqual(calls, 2);
+  assert.strictEqual(db.earnings.get('u1').balanceFen, 100);
+});
+
+test('高-6：幂等同键重入（fn 内再 run 同键）被拒绝', () => {
+  const db = createStore();
+  assert.throws(() => db.idempotency.run('k2', () => {
+    db.idempotency.run('k2', () => 1);
+  }), /处理中/);
+  // 外层失败后占位已清，可正常重试
+  const r = db.idempotency.run('k2', () => 'ok');
+  assert.strictEqual(r.value, 'ok');
+});
+
+test('高-6：崩溃残留 processing 键可重跑（内存模拟 + SQLite 重启回收）', () => {
+  const db = createStore();
+  // 模拟崩溃残留：手动塞 processing 占位（非本进程在途）
+  db.idempotency.keys.set('k3', { state: 'processing', ts: Date.now() - 60000 });
+  const r = db.idempotency.run('k3', () => 'recovered');
+  assert.strictEqual(r.value, 'recovered');
+  assert.strictEqual(db.idempotency.recoveredProcessing, 1);
+
+  // SQLite：上一进程留下的 processing 落盘残留，重启时清除并计数，done 键保留回放
+  const p = tmpSqlitePath();
+  const db1 = createStore({ sqlitePath: p });
+  db1.idempotency.run('done-key', () => ({ n: 1 }));
+  // 直接写一条 processing 残留到落盘（模拟崩溃时占位已落盘、业务未提交）
+  const { DatabaseSync } = require('node:sqlite');
+  const raw = new DatabaseSync(p);
+  raw.prepare('INSERT OR REPLACE INTO idempotency (key, value) VALUES (?, ?)')
+    .run('crash-key', JSON.stringify({ state: 'processing', ts: Date.now() }));
+  raw.close();
+  const db2 = createStore({ sqlitePath: p });
+  assert.strictEqual(db2.idempotency.recoveredProcessing, 1, '启动时应回收崩溃残留');
+  const rr = db2.idempotency.run('crash-key', () => 'reran');
+  assert.strictEqual(rr.value, 'reran');
+  const rd = db2.idempotency.run('done-key', () => ({ n: 2 }));
+  assert.strictEqual(rd.replay, true);
+  assert.deepStrictEqual(rd.value, { n: 1 }, '重启后 done 键仍回放');
+});
+
+test('高-6：settleOrder 收益账户缺失时建账兜底入账并告警，不再中断', () => {
+  const db = createStore();
+  commission.bookCommission(db, { orderId: 'o-miss', baseFen: 10000, plan: PLAN, indirectEnabled: false, directUserId: 'u1', leaderUserId: null });
+  db.earnings.delete('u1'); // 模拟账户丢失
+  const rec = commission.settleOrder(db, 'o-miss');
+  assert.ok(rec && rec.status === 'settled');
+  const acc = db.earnings.get('u1');
+  assert.strictEqual(acc.balanceFen, 7000, '按分佣记录义务入账');
+  assert.strictEqual(acc.frozenFen, 0, '不产生负冻结');
+  assert.ok(db.auditLogs.items.some((a) => a.action === 'commission.settle_missing_account'), '应告警留痕');
+});
+
+test('高-6：settleDue 单条记录异常只隔离自身，其余照常结算', () => {
+  const db = createStore();
+  db.users.insert({ id: 'buyer', nickname: '买家' });
+  const paidAt = new Date(Date.now() - 200 * 3600 * 1000).toISOString();
+  for (const oid of ['o-good', 'o-bad']) {
+    db.orders.insert({ id: oid, userId: 'buyer', payType: 'WX_PAY', status: 'paid', paidFen: 1000, paidAt, createdAt: paidAt });
+    commission.bookCommission(db, { orderId: oid, baseFen: 10000, plan: PLAN, indirectEnabled: false, directUserId: 'u1', leaderUserId: null });
+  }
+  // 让 o-bad 的结算在写流水时抛错（按 ref 识别）
+  const orig = db.earningFlows.insert.bind(db.earningFlows);
+  db.earningFlows.insert = (row) => {
+    if (row.ref === 'order:o-bad') throw new Error('注入异常：单条结算失败');
+    return orig(row);
+  };
+  const settled = commission.settleDue(db, { afterHours: 168 });
+  db.earningFlows.insert = orig;
+  assert.strictEqual(settled.length, 1, '好记录应结算成功');
+  assert.strictEqual(settled[0].orderId, 'o-good');
+  assert.strictEqual(db.commissionRecords.where((r) => r.orderId === 'o-bad')[0].status, 'frozen', '坏记录保持冻结可重试');
+  assert.ok(db.auditLogs.items.some((a) => a.action === 'commission.settle_error'), '应告警留痕');
+  // 修复后重跑可补结算，且不重复
+  const settled2 = commission.settleDue(db, { afterHours: 168 });
+  assert.strictEqual(settled2.length, 1);
+  assert.strictEqual(db.earnings.get('u1').balanceFen, 14000);
+});

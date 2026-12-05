@@ -92,9 +92,15 @@ function settleOrder(db, orderId) {
   const s = rec.splitFen;
   const move = (userId, fen) => {
     if (!userId || fen <= 0) return;
-    const acc = db.earnings.get(userId);
-    acc.frozenFen -= fen;
-    acc.balanceFen += fen;
+    let acc = db.earnings.get(userId);
+    if (!acc) {
+      // 高-6 兜底：收益账户缺失（存量坏数据/误删）不再空指针中断整批结算——
+      // 按分佣记录义务建账入账并告警留痕，冻结无从扣起按下限 0 处理（不产生负冻结）
+      acc = db.earnings.insert({ id: userId, balanceFen: 0, frozenFen: 0 });
+      audit(db, 'system', 'commission.settle_missing_account', { orderId, userId, fen });
+    }
+    acc.frozenFen = Math.max(0, (acc.frozenFen || 0) - fen);
+    acc.balanceFen = (acc.balanceFen || 0) + fen;
     db.earningFlows.insert({ userId, fen, status: 'settle', ref: `order:${orderId}`, ts: new Date().toISOString() });
   };
   move(rec.directUserId, s.direct);
@@ -162,8 +168,13 @@ function settleDue(db, { now = Date.now(), afterHours = 168 } = {}) {
     }
     if (!start) continue;
     if (new Date(start).getTime() + windowMs > now) continue;
-    const done = settleOrder(db, rec.orderId);
-    if (done) settled.push(done);
+    // 高-6：按单事务 + 单条失败隔离——一条坏记录只回滚自身并告警，不再中断整批结算
+    try {
+      const done = db.transaction(() => settleOrder(db, rec.orderId));
+      if (done) settled.push(done);
+    } catch (e) {
+      audit(db, 'system', 'commission.settle_error', { orderId: rec.orderId, error: e.message });
+    }
   }
   return settled;
 }

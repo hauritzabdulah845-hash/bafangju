@@ -315,29 +315,82 @@ class AuditLog {
   get length() { return this.items.length; }
 }
 
-/** 幂等键：持久化驱动下落盘（重启后回调重放仍幂等） */
+/**
+ * 幂等键（高-6 先占位语义）：持久化驱动下落盘（重启后回调重放仍幂等）。
+ * - 先占位 processing（事务外落盘）→ 业务 fn 在 db.transaction 内执行 → done 标记与业务写同事务提交：
+ *   崩溃要么业务+done 全有（重放），要么全无（processing 残留，重启/访问时回收重跑），不再有
+ *   「业务写一半、键未落、重试整段重跑」的重复记账窗口；
+ * - fn 抛错：事务回滚业务写，占位清除，调用方可立即重试；
+ * - 单进程同步执行下，processing 残留只可能来自进程崩溃：启动时清除落盘残留并计数
+ *   （recoveredProcessing），访问时遇非本进程在途的 processing 同样回收重跑；
+ * - 本进程内同键重入（fn 内再 run 同键）直接抛错，拒绝并发重复执行。
+ * 旧落盘格式 {v: value}（无 state）按 done 兼容读取。
+ */
 class Idempotency {
   constructor(db) {
-    this.keys = new Map();
+    this.keys = new Map(); // key -> { state: 'processing'|'done', v, ts }
+    this._inflight = new Set();
     this._db = db;
+    this._transaction = null; // createStore 注入 db.transaction（独立构造时退化为直接执行）
+    this.recoveredProcessing = 0;
     if (db) {
       db.exec('CREATE TABLE IF NOT EXISTS idempotency (key TEXT PRIMARY KEY, value TEXT NOT NULL)');
       this._ins = db.prepare('INSERT OR REPLACE INTO idempotency (key, value) VALUES (?, ?)');
+      this._del = db.prepare('DELETE FROM idempotency WHERE key = ?');
       for (const r of db.prepare('SELECT key, value FROM idempotency').all()) {
-        this.keys.set(r.key, JSON.parse(r.value).v);
+        const parsed = JSON.parse(r.value);
+        if (parsed && parsed.state === 'processing') {
+          // 上一进程崩溃残留：业务事务随进程消亡已回滚，清除占位视为可重试
+          this._del.run(r.key);
+          this.recoveredProcessing += 1;
+          continue;
+        }
+        this.keys.set(r.key, { state: 'done', v: parsed ? parsed.v : undefined, ts: parsed && parsed.ts });
       }
     }
   }
+  _persist(key, entry) {
+    if (!this._ins) return;
+    try {
+      const payload = entry.state === 'done'
+        ? { state: 'done', v: entry.v, ts: entry.ts }
+        : { state: 'processing', ts: entry.ts };
+      this._ins.run(key, JSON.stringify(payload));
+    } catch (e) { /* 不可序列化的返回值仅保留在内存 */ }
+  }
+  _remove(key) {
+    this.keys.delete(key);
+    if (this._del) { try { this._del.run(key); } catch (e) { /* 内存已清，落盘残留重启时回收 */ } }
+  }
   run(key, fn) {
-    if (this.keys.has(key)) return { replay: true, value: this.keys.get(key) };
-    const value = fn();
-    if (this._ins) {
-      try {
-        this._ins.run(key, JSON.stringify({ v: value }));
-      } catch (e) { /* 不可序列化的返回值仅保留在内存 */ }
+    const existing = this.keys.get(key);
+    if (existing && existing.state === 'done') return { replay: true, value: existing.v };
+    if (this._inflight.has(key)) throw new Error(`幂等键处理中，拒绝重复执行：${key}`);
+    if (existing && existing.state === 'processing') {
+      // 非本进程在途的 processing = 崩溃残留：业务已随事务回滚，回收后重跑
+      this._remove(key);
+      this.recoveredProcessing += 1;
     }
-    this.keys.set(key, value);
-    return { replay: false, value };
+    const entry = { state: 'processing', ts: Date.now() };
+    this.keys.set(key, entry);
+    this._persist(key, entry); // 先占位（事务外）：崩溃后重启可见残留并回收
+    this._inflight.add(key);
+    const exec = () => {
+      const value = fn();
+      const done = { state: 'done', v: value, ts: Date.now() };
+      this.keys.set(key, done);
+      this._persist(key, done); // 与业务写同事务提交
+      return value;
+    };
+    try {
+      const value = this._transaction ? this._transaction(exec) : exec();
+      this._inflight.delete(key);
+      return { replay: false, value };
+    } catch (e) {
+      this._inflight.delete(key);
+      this._remove(key); // 业务已回滚，清占位允许立即重试
+      throw e;
+    }
   }
 }
 
@@ -445,6 +498,7 @@ function createStore(options = {}) {
   }
   // 事务 API（高-6）：双驱动同语义，见 makeTransaction 注释
   db.transaction = makeTransaction(db, sqlite);
+  db.idempotency._transaction = db.transaction; // 幂等先占位：业务与 done 标记同事务
   return db;
 }
 

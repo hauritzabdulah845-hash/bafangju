@@ -49,6 +49,8 @@ const AUDIT_META = {
   'quarter.assess': ['info', '季度资格核算', 'pay'],
   'quarter.payout_auto': ['warn', '季度分红自动发放', 'pay'],
   'commission.settle': ['warn', '分佣结算', 'pay'],
+  'commission.settle_missing_account': ['alert', '结算时收益账户缺失已建账兜底', 'pay'],
+  'commission.settle_error': ['alert', '单笔分佣结算失败已隔离', 'pay'],
   'dividend.clawback': ['warn', '分红回拨', 'pay'],
   'leader_dividend.paid': ['warn', '领导分红发放', 'pay'],
   'leader_dividend.negative_pool': ['alert', '团队长池为负告警', 'pay'],
