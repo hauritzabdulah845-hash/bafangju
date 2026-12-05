@@ -107,7 +107,7 @@
       <view class="row" style="align-items:baseline;margin-top:12rpx">
         <text class="price-symbol">¥</text><text class="price-num">{{rewardYuan}}</text>
       </view>
-      <view class="t-weak" style="margin-top:12rpx" wx:if="{{limits}}">提现规则：满 ¥{{limits.min}}（微信零钱最低限额）起提，单笔上限 ¥{{limits.perTxn}}、日累计上限 ¥{{limits.daily}}，不限次数；全天 24 小时随时可申请，提交后系统自动打款至本人微信零钱（预计实时到账），不收手续费。完整规则见提现页。</view>
+      <view class="t-weak" style="margin-top:12rpx" wx:if="{{limits}}">提现规则：满 ¥{{limits.min}}（微信零钱最低限额）起提，单笔上限 ¥{{limits.perTxn}}、日累计上限 ¥{{limits.daily}}，不限次数；全天 24 小时随时可申请，提交后系统自动打款至本人微信零钱，确认收款后实时到账，不收手续费。完整规则见提现页。</view>
       <view class="t-weak" style="margin-top:12rpx" wx:else>提现规则以提现页实时显示为准（限额由后台配置下发）。</view>
     </view>
 

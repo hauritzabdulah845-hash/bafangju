@@ -53,7 +53,7 @@ Page({
     // 用户显式同意后才发送；不同意则不提交、不影响浏览等其他功能。
     wx.showModal({
       title: '实名信息单独同意',
-      content: '你即将提交姓名与身份证号（敏感个人信息），仅用于实名校验、提现打款与依法代扣税费。我们仅保存身份证号的加盐摘要与脱敏展示，不保存完整证号原文；账号注销后将匿名化处理。点击「同意并提交」表示你单独同意我们处理上述信息。',
+      content: '你即将提交姓名与身份证号（敏感个人信息），仅用于实名校验、提现打款与依法代扣个人所得税。我们仅保存身份证号的加盐摘要与脱敏展示，不保存完整证号原文；账号注销后将匿名化处理。点击「同意并提交」表示你单独同意我们处理上述信息。',
       confirmText: '同意并提交',
       cancelText: '不同意',
       success: (r) => {
@@ -73,6 +73,23 @@ Page({
     });
   },
 
+  // 确认收款：拉起微信官方确认页（24 小时内确认），成功后同步服务端状态
+  confirmWithdraw(e) {
+    const { id, package: packageInfo } = e.currentTarget.dataset;
+    const syncConfirm = () => api.post('/api/user/reward-withdraw/confirm', { withdrawalId: id })
+      .then(() => { wx.showToast({ title: '已确认收款', icon: 'success' }); this.load(); })
+      .catch((err) => wx.showToast({ title: err.message, icon: 'none' }));
+    if (packageInfo && wx.requestMerchantTransfer) {
+      wx.requestMerchantTransfer({
+        packageInfo,
+        success: () => syncConfirm(),
+        fail: () => wx.showToast({ title: '未完成确认，可稍后在提现记录中确认', icon: 'none' }),
+      });
+    } else {
+      syncConfirm();
+    }
+  },
+
   applyWithdraw() {
     if (this.data.withdrawing || !this.data.cash) return;
     const c = this.data.cash;
@@ -87,8 +104,15 @@ Page({
         if (!r.confirm) return;
         this.setData({ withdrawing: true });
         api.post('/api/user/reward-withdraw', { idempotencyKey: 'rw' + Date.now() })
-          .then(() => {
-            wx.showToast({ title: '提现已提交', icon: 'success' });
+          .then((r) => {
+            // 按服务端实际状态提示（拒审根因修复：不再无条件弹成功）
+            if (r.status === 'failed') {
+              wx.showToast({ title: '打款失败，金额已退回余额', icon: 'none' });
+            } else if (r.status === 'pending_confirm') {
+              wx.showToast({ title: '已发起，请在记录中确认收款', icon: 'none' });
+            } else {
+              wx.showToast({ title: '提现已提交', icon: 'success' });
+            }
             this.setData({ withdrawing: false });
             this.load();
           })

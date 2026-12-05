@@ -10,6 +10,7 @@ Page({
     earnings: [],
     withdrawYuan: '0.00',
     withdrawEnabled: false,
+    limits: null,
     qrcode: null,
     qrLoading: true,
     ct: {},
@@ -30,9 +31,13 @@ Page({
       withdrawYuan: api.fen2yuan(p.balanceFen),
       withdrawEnabled: p.withdrawEnabled,
     }));
+    // 提现限额读服务端开关（拒审根因修复：不再写死金额，后台改开关后文案不失实）
+    api.get('/api/user/withdraw/status?userId=' + userId).then((s) => this.setData({
+      limits: s.limits ? { perTxn: api.fen2yuan(s.limits.perTxnFen), daily: api.fen2yuan(s.limits.dailyFen), min: api.fen2yuan(s.limits.minFen) } : null,
+    })).catch(() => {});
     api.get('/api/user/promotion/earnings?userId=' + userId).then((d) => this.setData({
       // timeText 为本地可读时间；原始 ts 字段保持服务端原值不动
-      earnings: (d.flows || []).map((f) => ({ ...f, yuan: f.yuan, text: f.status === 'balance' ? '已到账' : '待到账（过退货期）', timeText: time.formatTime(f.ts) })),
+      earnings: (d.flows || []).map((f) => ({ ...f, yuan: f.yuan, text: f.status === 'balance' ? '已到账' : '待结算', timeText: time.formatTime(f.ts) })),
     }));
     // 小程序码：服务端已配置 AppID/Secret 时返回真实码（url + base64），否则 devMode 占位
     this.setData({ qrLoading: true });

@@ -33,10 +33,12 @@ function request(method, path, data) {
       success: (res) => {
         if (res.statusCode >= 200 && res.statusCode < 300) resolve(res.data);
         else if (res.statusCode === 401) {
-          // 登录失效：整组清除商家会话并回登录页（分包路径；redirectTo 保留顾客端页面栈，不 reLaunch）
+          // 登录失效/近期登录校验：先明确提示原因再回登录页（拒审根因修复：不再无声踢回）
+          const reauth = res.data && res.data.code === 'REAUTH_REQUIRED';
+          wx.showToast({ title: reauth ? '为保障资金安全，请重新登录后提现' : '登录已过期，请重新登录', icon: 'none', duration: 1500 });
           clearMerchantSession();
-          wx.redirectTo({ url: '/subpkg-merchant/pages/login/login' });
-          reject(new Error('登录已失效，请重新登录'));
+          setTimeout(() => wx.redirectTo({ url: '/subpkg-merchant/pages/login/login' }), 900);
+          reject(new Error(reauth ? '登录已过期，请重新登录后重试' : '登录已失效，请重新登录'));
         } else if (res.statusCode === 403 && res.data && res.data.code === 'PASSWORD_CHANGE_REQUIRED') {
           // 初始密码未改：服务端已拒绝经营接口，统一送到强制改密页（避免重复跳转）。
           let route = '';

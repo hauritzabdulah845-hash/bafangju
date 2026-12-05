@@ -29,6 +29,7 @@ Page({
       requests: s.requests.map((r) => ({ ...r, yuan: api.fen2yuan(r.fen), remain: api.fen2yuan(r.remainingFen), timeText: formatTime(r.appliedAt) })),
       transfers: s.transfers.map((t) => ({ ...t, yuan: api.fen2yuan(t.fen), timeText: formatTime(t.issuedAt) })),
       balanceYuan: api.fen2yuan(s.balanceFen),
+      receiver: s.receiver || null,
     })).catch((e) => wx.showToast({ title: e.message, icon: 'none' }));
   },
   inputAmount(e) { this.setData({ amount: e.detail.value }); },

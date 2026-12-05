@@ -2,16 +2,17 @@ const api = require('../../utils/api');
 const { formatTime } = require('../../utils/time');
 
 const STATUS_TEXT = {
-  pending_review: '处理中',
+  pending_review: '发放中',
   approved: '发放中',
-  issuing: '发放中（分几笔到账）',
+  issuing: '发放中',
   done: '发放完成',
-  rejected: '已驳回',
+  rejected: '已退回',
 };
 const TX_TEXT = {
   transferred_pending_confirm: '已转账 · 待确认收款',
   confirmed: '已到账',
   expired_refunded: '超时未确认 · 已退回重发',
+  submit_failed: '打款失败',
 };
 
 Page({
@@ -65,6 +66,11 @@ Page({
     const merchantId = getApp().globalData.merchantId;
     const fen = Math.round(parseFloat(this.data.amount || '0') * 100);
     if (!fen) { wx.showToast({ title: '请输入金额', icon: 'none' }); return; }
+    // 未绑收款微信先拦截引导（服务端同口径校验兜底）
+    if (!this.data.receiver || !this.data.receiver.bound) {
+      wx.showModal({ title: '请先绑定收款微信', content: '提现前需先绑定收款微信，钱会转到这个微信的零钱。', showCancel: false });
+      return;
+    }
     try {
       await api.post('/api/merchant/withdraw/apply', { userId: merchantId, fen, idempotencyKey: 'w' + Date.now() });
       wx.showToast({ title: '提现已发起', icon: 'success' });

@@ -158,6 +158,16 @@
 .ws-paid { background: #DCFCE7; color: #15803D; }
 .ws-rejected, .ws-failed { background: #FEE2E2; color: #B91C1C; }
 .ws-approved { background: #E0E7FF; color: #4338CA; }
+.ws-pending_confirm { background: #FEF3C7; color: #B45309; }
+.wd-confirm {
+  font-size: 24rpx;
+  font-weight: 600;
+  padding: 10rpx 22rpx;
+  border-radius: 999rpx;
+  flex-shrink: 0;
+  background: #B02A30;
+  color: #FFFFFF;
+}
 .wd-delta { font-size: 30rpx; font-weight: 700; color: #B02A30; flex-shrink: 0; }
 .wd-out { color: #6B7280; }
 
