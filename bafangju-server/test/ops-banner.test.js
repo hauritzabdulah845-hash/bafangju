@@ -115,11 +115,13 @@ test('纯图帧在后台可编辑（有图时标题允许为空）', () => {
   assert.throws(() => ops.createOpsSlide(db, { action: 'returns', tone: 1, title: '' }), /标题/);
 });
 
-test('小程序端：兜底帧与 shade 逻辑同步（三帧纯图、不压暗、不被过滤）', () => {
+test('小程序端：兜底帧与 shade 逻辑同步（自营两帧纯图、不压暗、不被过滤）', () => {
   const idx = fs.readFileSync(path.join(USER, 'pages/index/index.js'), 'utf8');
-  for (const name of ['banner_ladder', 'banner_invite', 'banner_nearby']) {
+  for (const name of ['banner_ladder', 'banner_invite']) {
     assert.match(idx, new RegExp(name + '\\.jpg'), `前端兜底帧应包含 ${name}.jpg`);
   }
+  // 致命-8：未注册页 merchants 已删除，附近商家帧随之移除，不得再出现
+  assert.ok(!/banner_nearby\.jpg/.test(idx), '自营模式不应再包含附近商家帧');
   assert.ok(!/title: '买得越多 付得越少'.{0,120}image: api\.BASE_URL \+ '\/img\/products\/p_oil\.png'/.test(idx),
     '前端不得再以 p_oil 方图 + 叠字渲染首帧');
   assert.ok(!/邀请好友 一起省钱/.test(idx), '兜底帧已换成成品图，不应再保留文字叠层');
