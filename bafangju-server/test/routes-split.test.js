@@ -143,6 +143,7 @@ POST /api/admin/users/update
 POST /api/admin/users/reset-password
 POST /api/admin/users/delete
 POST /api/admin/commission/settle
+POST /api/admin/earnings/debt-writeoff
 POST /api/admin/jobs/activity-snapshot
 POST /api/admin/jobs/daily-dividend
 POST /api/admin/jobs/expire-transfers
@@ -298,7 +299,7 @@ function indexOfMiddleware(fnName) {
   return -1;
 }
 
-test('路由清单与拆分前基线完全一致（230 条）', () => {
+test('路由清单与拆分前基线完全一致（235 条）', () => {
   const actual = collectRoutes();
   assert.strictEqual(actual.length, EXPECTED_ROUTES.length, `路由总数应为 ${EXPECTED_ROUTES.length}，实际 ${actual.length}`);
   const missing = EXPECTED_ROUTES.filter((r) => !actual.includes(r));

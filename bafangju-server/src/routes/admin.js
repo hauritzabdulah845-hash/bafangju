@@ -16,7 +16,7 @@ const path = require('node:path');
 module.exports = function register(app, ctx) {
   const {
     db, audit, svc, adminAuth, loginLimiter, bizdate, wxmp, risk, coupon, ad, ladder, quarter, dividend,
-    commission, transfer, merchant, fulfillment, orderIndex, orderArchive, withdraw, levelDomain, catalog, ops, content,
+    commission, earningLedger, transfer, merchant, fulfillment, orderIndex, orderArchive, withdraw, levelDomain, catalog, ops, content,
     fenToYuan, ensureWxRefund, PRIVATE_UPLOAD_DIR, UPLOAD_DIR, upload, adReward, adCenter, adminUsers,
     refund, applyRefundResult, syncRefundOrder, contentSecurity, wxShipping, config,
   } = ctx;
@@ -1026,6 +1026,17 @@ module.exports = function register(app, ctx) {
     const results = (req.body.orderIds || []).map((orderId) => ({ orderId, settled: !!commission.settleOrder(db, orderId) }));
     audit(db, 'admin', 'commission.settle', { count: results.filter((r) => r.settled).length });
     res.json({ ok: true, results });
+  });
+
+  // 挂账人工核销（中-11）：运营确认无需追偿时核销（可部分），归零自动解封，域内留审计+流水。
+  // 路径未归入子管理员模块权限（permsRequired 默认仅总账号），避免子账号单方免债。
+  app.post('/api/admin/earnings/debt-writeoff', (req, res) => {
+    try {
+      const result = earningLedger.writeOffDebt(db, {
+        userId: req.body.userId, fen: req.body.fen, operator: req.admin.username, note: req.body.note,
+      });
+      res.json({ ok: true, ...result });
+    } catch (e) { res.status(400).json({ error: e.message }); }
   });
 
   // 分佣到期自动结算跑批（V3.4）：支付满 settleAfterHours 小时且未退款的订单，冻结 -> 余额

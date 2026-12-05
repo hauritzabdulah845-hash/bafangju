@@ -7,6 +7,7 @@
  * - 分红资格三门槛（业绩/活跃/广告贡献）同时达标；权重 = 业绩60% + 活跃25% + 广告贡献15%，× 规模系数（封顶 3 倍）。
  */
 const { splitByWeights } = require('./money');
+const ledger = require('./earningLedger');
 
 /** 储备专户划入（平台真实收益，仅限来源白名单） */
 const RESERVE_SOURCES = ['trade_service_fee', 'ad_revenue', 'other_approved'];
@@ -96,8 +97,8 @@ function quarterPayoutInner(db, { quarter, poolFen, weights, scaleCoefficients, 
   const payouts = ids.map((userId, i) => ({ userId, fen: amounts[i] }));
   for (const p of payouts) {
     if (p.fen > 0) {
-      const acc = db.earnings.get(p.userId) || db.earnings.insert({ id: p.userId, balanceFen: 0, frozenFen: 0, dividendBalanceFen: 0 });
-      acc.dividendBalanceFen += p.fen; // 季度分红默认入消费余额、不可提现（待确认 5）
+      // 中-11/中-14：入消费余额先冲抵挂账并写 earningFlows（统一账本口径，余额数值口径不变）
+      ledger.creditDividend(db, { userId: p.userId, fen: p.fen, status: 'dividend_quarter', ref: `quarter:${quarter}` });
       db.dividendPayouts.insert({ userId: p.userId, quarter, fen: p.fen, status: 'paid', kind: 'quarter' });
     }
   }

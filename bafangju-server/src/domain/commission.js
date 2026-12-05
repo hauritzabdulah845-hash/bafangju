@@ -8,6 +8,7 @@
  */
 const { splitByWeights } = require('./money');
 const { audit } = require('../store');
+const ledger = require('./earningLedger');
 
 /**
  * 计算某单分佣拆分（分）。基数 <= 0 时全为 0。
@@ -77,12 +78,15 @@ function bookCommission(db, { orderId, baseFen, plan, indirectEnabled, directUse
 }
 
 function addEarning(db, userId, fen, status, ref) {
-  let acc = db.earnings.get(userId);
-  if (!acc) acc = db.earnings.insert({ id: userId, balanceFen: 0, frozenFen: 0 });
-  if (status === 'frozen') acc.frozenFen += fen;
-  else if (status === 'balance') acc.balanceFen += fen;
-  else throw new Error('unknown earning status ' + status);
-  db.earningFlows.insert({ userId, fen, status, ref, ts: new Date().toISOString() });
+  if (status === 'balance') {
+    // 中-11：入余额先冲抵挂账、归零自动解封（统一账本口径）
+    ledger.creditBalance(db, { userId, fen, status: 'balance', ref });
+    return;
+  }
+  if (status !== 'frozen') throw new Error('unknown earning status ' + status);
+  const acc = ledger.ensureEarningAccount(db, userId);
+  acc.frozenFen += fen;
+  ledger.recordFlow(db, { userId, fen, status, ref });
 }
 
 /** 售后期结束：冻结 -> 余额（结算跑批按单调用） */
@@ -96,12 +100,12 @@ function settleOrder(db, orderId) {
     if (!acc) {
       // 高-6 兜底：收益账户缺失（存量坏数据/误删）不再空指针中断整批结算——
       // 按分佣记录义务建账入账并告警留痕，冻结无从扣起按下限 0 处理（不产生负冻结）
-      acc = db.earnings.insert({ id: userId, balanceFen: 0, frozenFen: 0 });
+      acc = ledger.ensureEarningAccount(db, userId);
       audit(db, 'system', 'commission.settle_missing_account', { orderId, userId, fen });
     }
     acc.frozenFen = Math.max(0, (acc.frozenFen || 0) - fen);
-    acc.balanceFen = (acc.balanceFen || 0) + fen;
-    db.earningFlows.insert({ userId, fen, status: 'settle', ref: `order:${orderId}`, ts: new Date().toISOString() });
+    // 中-11：结算入余额先冲抵挂账、归零自动解封（统一账本口径，流水 status 仍为 settle）
+    ledger.creditBalance(db, { userId, fen, status: 'settle', ref: `order:${orderId}` });
   };
   move(rec.directUserId, s.direct);
   move(rec.indirectUserId, s.indirect);

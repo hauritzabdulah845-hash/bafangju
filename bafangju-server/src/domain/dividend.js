@@ -8,6 +8,7 @@
  * - 分红入消费余额（dividendBalanceFen），默认不可提现。
  */
 const { splitEven } = require('./money');
+const ledger = require('./earningLedger');
 
 /**
  * 完成返还周期 -> 发放队位（按完成时间入队）
@@ -113,8 +114,9 @@ function dailyPayoutInner(db, { date, poolBalanceFen, dailyRatio, maxSeats, isUs
   eligible.forEach((slot, i) => {
     const fen = amounts[i];
     db.queueSlots.update(slot.id, { status: 'paid', paidDate: date });
-    const acc = ensureUser(db, slot.userId);
-    acc.dividendBalanceFen += fen; // 消费余额，默认不可提现
+    // 中-11/中-14：入消费余额先冲抵挂账并写 earningFlows（统一账本口径，余额数值口径不变）
+    if (fen > 0) ledger.creditDividend(db, { userId: slot.userId, fen, status: 'dividend_daily', ref: `dividend:${date}:${slot.id}` });
+    else ensureUser(db, slot.userId);
     db.dividendPayouts.insert({ userId: slot.userId, slotId: slot.id, date, fen, status: 'paid' });
     db.messages.insert({
       userId: slot.userId, type: 'dividend_paid', title: '分红已发放',
