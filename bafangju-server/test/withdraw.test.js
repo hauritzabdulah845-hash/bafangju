@@ -48,7 +48,10 @@ test('单笔拆笔 + 单日限额：6000 元 → 当日 4 笔（2000 元封顶�
   txs = db.withdrawTransfers.where((t) => t.requestId === request.id);
   assert.strictEqual(txs.length, 12);
   assert.strictEqual(db.earnings.get('u1').balanceFen, 0);
-  assert.strictEqual(db.earnings.get('u1').withdrawFrozenFen, 0); // 全部发放，冻结释放
+  // 高-4 按笔释放口径：全部发放但未确认收款，冻结仍含在途 600000；逐笔确认后归零
+  assert.strictEqual(db.earnings.get('u1').withdrawFrozenFen, 600000);
+  for (const t of txs) withdraw.confirmTransfer(db, { transferId: t.id });
+  assert.strictEqual(db.earnings.get('u1').withdrawFrozenFen, 0);
 });
 
 test('单日 2000 元上限：3000 元申请 → 当日 2000 元发放，1000 元顺延', () => {
@@ -75,9 +78,9 @@ test('待确认收款超时：退回余额并自动重发（受日限额约束�
   const { request } = withdraw.applyWithdraw(db, { userId: 'u1', fen: 150000, idempotencyKey: 'a5' });
   withdraw.approveWithdraw(db, { requestId: request.id, date: '2026-10-24' });
   const acc = db.earnings.get('u1');
-  // 发放后冻结释放（在途资金由待确认转账承载）；150000 = 3 笔 ×500 元
+  // 高-4 按笔释放口径：发放后冻结仍含在途待确认 150000（3 笔 ×500 元），确认后逐笔释放
   assert.strictEqual(acc.balanceFen, 0);
-  assert.strictEqual(acc.withdrawFrozenFen, 0);
+  assert.strictEqual(acc.withdrawFrozenFen, 150000);
   assert.strictEqual(db.withdrawTransfers.where((t) => t.status === 'transferred_pending_confirm').length, 3);
   // 超时退回
   const now = Date.now() + 73 * 3600 * 1000;
@@ -93,7 +96,7 @@ test('待确认收款超时：退回余额并自动重发（受日限额约束�
   assert.strictEqual(acc.withdrawFrozenFen, 0);
 });
 
-test('资金守恒：申请-退回-重发全程 余额+冻结+已发 = 初始', () => {
+test('资金守恒：申请-退回-重发全程 余额+冻结+已确认 = 初始', () => {
   const db = createStore();
   db.switches.set('withdrawEnabled', true);
   fundUser(db, 'u1', 80000);
@@ -102,8 +105,9 @@ test('资金守恒：申请-退回-重发全程 余额+冻结+已发 = 初始', 
   withdraw.approveWithdraw(db, { requestId: request.id, date: '2026-10-24' });
   withdraw.expireStaleTransfers(db, { now: Date.now() + 100 * 3600 * 1000, date: '2026-10-28' });
   const acc = db.earnings.get('u1');
-  const issued = db.withdrawTransfers.where((t) => t.userId === 'u1' && t.status !== 'expired_refunded').reduce((s, t) => s + t.fen, 0);
-  assert.strictEqual(acc.balanceFen + acc.withdrawFrozenFen + issued, init);
+  // 高-4 按笔释放口径：冻结已含在途待确认笔，守恒式为 余额+冻结+已确认 = 初始
+  const confirmed = db.withdrawTransfers.where((t) => t.userId === 'u1' && t.status === 'confirmed').reduce((s, t) => s + t.fen, 0);
+  assert.strictEqual(acc.balanceFen + acc.withdrawFrozenFen + confirmed, init);
 });
 
 test('管理员驳回：未发放部分退回余额，已发笔不受影响，资金守恒', () => {
@@ -118,9 +122,10 @@ test('管理员驳回：未发放部分退回余额，已发笔不受影响，�
   assert.strictEqual(r.refundFen, 100000);
   assert.strictEqual(r.request.status, 'rejected');
   assert.strictEqual(acc.balanceFen, 100000); // 未发放部分退回
-  assert.strictEqual(acc.withdrawFrozenFen, 0); // 冻结全额释放
-  const issued = db.withdrawTransfers.where((t) => t.userId === 'u1' && t.status !== 'expired_refunded').reduce((s, t) => s + t.fen, 0);
-  assert.strictEqual(acc.balanceFen + acc.withdrawFrozenFen + issued, 300000);
+  // 高-4 按笔释放口径：驳回只释放未发放部分冻结，已发在途 200000 仍冻结待确认
+  assert.strictEqual(acc.withdrawFrozenFen, 200000);
+  const confirmed = db.withdrawTransfers.where((t) => t.userId === 'u1' && t.status === 'confirmed').reduce((s, t) => s + t.fen, 0);
+  assert.strictEqual(acc.balanceFen + acc.withdrawFrozenFen + confirmed, 300000);
   // 已驳回不可再发放/再驳回
   assert.throws(() => withdraw.approveWithdraw(db, { requestId: request.id }), /已驳回/);
   assert.throws(() => withdraw.rejectWithdraw(db, { requestId: request.id, note: 'x' }), /不可驳回/);
