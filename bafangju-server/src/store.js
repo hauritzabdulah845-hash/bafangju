@@ -152,6 +152,126 @@ class SqliteTable extends Table {
   }
 }
 
+/**
+ * 事务快照/恢复（高-6）：双驱动共用。
+ * - SQLite 驱动：事务边界由 BEGIN/COMMIT/ROLLBACK（嵌套 SAVEPOINT）保证落盘原子性，
+ *   但行对象是内存 Proxy，ROLLBACK 只回滚磁盘，内存对象必须同步恢复，否则内存与磁盘不一致；
+ * - 内存驱动：无落盘，靠快照恢复实现等价语义（执行前快照、抛错恢复）。
+ * 恢复时对仍存在的行做原地字段覆写（保留对象/Proxy 身份，调用方已持有的引用不失效），
+ * 事务内新增行删除、被删行补回。开关/审计/幂等键一并快照（SQLite 侧磁盘已回滚，
+ * 内存侧用 Map 原型方法绕过落盘写入，避免恢复动作本身再写库）。
+ */
+function cloneData(v) {
+  return v === undefined ? undefined : structuredClone(v);
+}
+
+function snapshotTable(t) {
+  if (t instanceof SqliteTable) {
+    const raw = new Map();
+    for (const [id, row] of t._raw) raw.set(id, cloneData(row));
+    return { sqlite: true, raw, seq: t._seq, ver: t._ver };
+  }
+  const rows = new Map();
+  for (const [id, row] of t.rows) rows.set(id, cloneData(row));
+  return { sqlite: false, rows, seq: t._seq, ver: t._ver };
+}
+
+function restoreRowInPlace(cur, saved) {
+  for (const k of Object.keys(cur)) if (!(k in saved)) delete cur[k];
+  Object.assign(cur, cloneData(saved));
+}
+
+function restoreTable(t, snap) {
+  if (snap.sqlite) {
+    for (const id of [...t._raw.keys()]) {
+      if (!snap.raw.has(id)) { t._raw.delete(id); t._proxies.delete(id); t.rows.delete(id); }
+    }
+    for (const [id, saved] of snap.raw) {
+      const cur = t._raw.get(id);
+      if (cur) restoreRowInPlace(cur, saved);
+      else { t._raw.set(id, cloneData(saved)); t._proxies.delete(id); t.rows.delete(id); }
+    }
+  } else {
+    for (const id of [...t.rows.keys()]) if (!snap.rows.has(id)) t.rows.delete(id);
+    for (const [id, saved] of snap.rows) {
+      const cur = t.rows.get(id);
+      if (cur) restoreRowInPlace(cur, saved);
+      else t.rows.set(id, cloneData(saved));
+    }
+  }
+  t._seq = snap.seq;
+  t._ver = snap.ver + 1; // 推进版本号并清缓存，确保聚合缓存失效
+  t._allCache = null;
+  t._allCacheVer = -1;
+}
+
+function snapshotDb(db) {
+  const tables = new Map();
+  for (const [name, v] of Object.entries(db)) {
+    if (v instanceof Table) tables.set(name, snapshotTable(v));
+  }
+  return {
+    tables,
+    switches: new Map([...db.switches.entries()].map(([k, v]) => [k, cloneData(v)])),
+    auditItems: db.auditLogs.items.slice(),
+    // 幂等值可能是活行对象（如下单回放的订单行）：浅拷贝 Map 即可，行本身由表恢复原地覆写
+    idemKeys: new Map(db.idempotency.keys),
+  };
+}
+
+function restoreDb(db, snap) {
+  for (const [name, s] of snap.tables) restoreTable(db[name], s);
+  const sw = db.switches;
+  for (const k of [...sw.keys()]) if (!snap.switches.has(k)) Map.prototype.delete.call(sw, k);
+  for (const [k, v] of snap.switches) Map.prototype.set.call(sw, k, cloneData(v));
+  db.auditLogs.items.length = 0;
+  db.auditLogs.items.push(...snap.auditItems);
+  db.idempotency.keys.clear();
+  for (const [k, v] of snap.idemKeys) db.idempotency.keys.set(k, v);
+}
+
+/**
+ * db.transaction(fn)：多表写原子化（高-6）。
+ * 外层 BEGIN/COMMIT/ROLLBACK，嵌套用 SAVEPOINT（内层失败只回滚内层，外层可捕获后继续）；
+ * 内存驱动无落盘事务，靠同一套快照恢复实现等价语义。fn 必须同步执行（全仓域逻辑均为同步）。
+ */
+function makeTransaction(db, sqlite) {
+  let depth = 0;
+  let spSeq = 0;
+  return function transaction(fn) {
+    const snap = snapshotDb(db);
+    const isOuter = depth === 0;
+    const sp = isOuter ? null : `sp_${++spSeq}`;
+    if (sqlite) sqlite.exec(isOuter ? 'BEGIN' : `SAVEPOINT ${sp}`);
+    depth += 1;
+    let result;
+    try {
+      result = fn();
+    } catch (e) {
+      depth -= 1;
+      if (sqlite) {
+        try {
+          sqlite.exec(isOuter ? 'ROLLBACK' : `ROLLBACK TO SAVEPOINT ${sp}`);
+          if (!isOuter) sqlite.exec(`RELEASE SAVEPOINT ${sp}`);
+        } catch (_) { /* 连接已回滚等极端情况：内存恢复仍要执行 */ }
+      }
+      restoreDb(db, snap);
+      throw e;
+    }
+    depth -= 1;
+    if (sqlite) {
+      try {
+        sqlite.exec(isOuter ? 'COMMIT' : `RELEASE SAVEPOINT ${sp}`);
+      } catch (e) {
+        try { sqlite.exec(isOuter ? 'ROLLBACK' : `ROLLBACK TO SAVEPOINT ${sp}`); } catch (_) { /* 同上 */ }
+        restoreDb(db, snap);
+        throw e;
+      }
+    }
+    return result;
+  };
+}
+
 /** 开关持久化：Map 行为一致，set/delete 同步落盘 */
 class SwitchMap extends Map {
   constructor(db) {
@@ -323,6 +443,8 @@ function createStore(options = {}) {
       if (!db.switches.has(k)) db.switches.set(k, v);
     }
   }
+  // 事务 API（高-6）：双驱动同语义，见 makeTransaction 注释
+  db.transaction = makeTransaction(db, sqlite);
   return db;
 }
 
