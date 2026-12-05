@@ -68,9 +68,10 @@ test('未配置平台证书/APIv3 密钥时 verifyNotify 明确拒绝', async ()
 test('转账通道：未配置自动 mock；wechat provider 缺 openid 拒绝、请求体结构正确', async () => {
   assert.strictEqual(transfer.getTransferProvider({}).name, 'mock');
   assert.strictEqual(transfer.wxTransferConfigFromEnv({ WX_MCHID: 'm' }), null);
-  // 生产未配齐 → unconfigured（绝不假装发放）；显式 WX_TRANSFER_MOCK=1 才 mock
+  // 生产未配齐 → unconfigured（绝不假装发放）；高-8：生产显式 WX_TRANSFER_MOCK=1 也不得 mock（启动守卫拒绝）
   assert.strictEqual(transfer.getTransferProvider({ NODE_ENV: 'production' }).name, 'unconfigured');
-  assert.strictEqual(transfer.getTransferProvider({ NODE_ENV: 'production', WX_TRANSFER_MOCK: '1' }).name, 'mock');
+  assert.strictEqual(transfer.getTransferProvider({ NODE_ENV: 'production', WX_TRANSFER_MOCK: '1' }).name, 'unconfigured');
+  assert.throws(() => transfer.assertProductionTransferConfig({ NODE_ENV: 'production', WX_TRANSFER_MOCK: '1' }), /模拟转账/);
   assert.strictEqual(transfer.transferChannelStatus({ NODE_ENV: 'production' }).mode, 'unconfigured');
 
   const { privateKey } = crypto.generateKeyPairSync('rsa', { modulusLength: 2048 });
