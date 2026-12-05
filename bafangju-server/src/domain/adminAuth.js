@@ -12,8 +12,8 @@
 const crypto = require('crypto');
 const { audit } = require('../store');
 
-/** 管理员口令强度基线：长度下限（至少 8 位） */
-const PASSWORD_MIN_LENGTH = 8;
+/** 管理员口令强度基线：长度下限（大于 10 位，即至少 11 位；与全仓规格一致） */
+const PASSWORD_MIN_LENGTH = 11;
 
 /** scrypt 摘要：salt:hash（均 hex） */
 function hashPassword(password, salt = crypto.randomBytes(16).toString('hex')) {
