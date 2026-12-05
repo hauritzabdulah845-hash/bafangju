@@ -60,14 +60,14 @@ const DEFAULTS = {
     { users: 1000000, coefficient: 3 },
   ],
   scaleCoefficients: {}, // 可选：按 userId 覆盖规模系数（人工调整，留审计）
-  // 提现（商家转账）总开关：上线初期关闭（商户入驻满 90 天方可开通，V3.3 §6/待确认 19）
-  withdrawEnabled: false,
-  // 商家转账限额（分销返佣场景）：单笔 500 元、单日单用户 2000 元
-  withdrawMinFen: 100,
+  // 提现（商家转账）总开关：默认开启（申请后自动打款）；关闭时前端显示「提现通道维护中」
+  withdrawEnabled: true,
+  // 商家转账限额（分销返佣场景）：最低 ¥0.30（微信零钱最低限额口径，无额外门槛）、单笔 500 元、单日单用户 2000 元
+  withdrawMinFen: 30,
   withdrawPerTxnLimitFen: 50000,
   withdrawDailyLimitFen: 200000,
-  // 转账"待用户确认收款"超时时长（小时），超时退回余额并自动重发
-  transferConfirmTimeoutHours: 72,
+  // 转账"待用户确认收款"超时时长（小时）：微信商家转账新规官方确认时效 24 小时，超时自动退回并重发
+  transferConfirmTimeoutHours: 24,
   // 团队长辅导分红池：辅导贡献系数（V3.3 §4.8-11，默认 1.0，后台可配置）
   leaderPoolCoefficient: 1.0,
   // 任务体系（V3.3 §8.2 / §4.8-3）：奖励值后台可配（贡献值，只记权重、不兑付）
@@ -77,11 +77,11 @@ const DEFAULTS = {
   // 广告任务开关：微信流量主开通后再打开；未开通时仅站内任务
   adTaskEnabled: false,
   // ===== 广告激励（V4.0 §方案稿 V1.2：视频广告 + 完播奖励 + 余额提现）=====
-  adRewardEnabled: false,           // 总开关：首期关闭，不开放新增现金提现；存量待审走线下打款复核
+  adRewardEnabled: true,            // 总开关：默认开启，现金余额提现申请后自动打款（存量人工复核通道保留）
   adRewardShareRate: 0.4,           // 用户奖励 = 单 IP 费用 × 分成比例
   adRewardWithdrawMinFen: 30,       // 提现门槛：微信零钱最低限额 ¥0.30 起提（无额外门槛）
   adRewardWithdrawMaxFen: 200000,   // 单次提现上限 ¥2000
-  adRewardWithdrawMonthlyLimit: 31, // 每自然月提现次数上限（支持每日 1 次）
+  adRewardWithdrawMonthlyLimit: 0,  // 每自然月提现次数上限（0 = 不限次数，防刷靠单次上限 + 风控）
   adRewardDailyLimit: 10,           // 每用户每日领取次数上限（全站合计）
   adRewardIpDailyTotal: 5,          // 同 IP 全站每日领取总数上限（防 IP 池轮换）
   adRewardNewUserCooldownHours: 24, // 新注册用户冷却期（24h 后才可领奖）

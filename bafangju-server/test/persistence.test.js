@@ -60,7 +60,7 @@ test('重启恢复：业务数据、自增序列、开关、幂等键、审计�
   // 开关删除也持久化
   db2.switches.delete('withdrawEnabled');
   const db3 = createStore({ sqlitePath: dbPath });
-  assert.strictEqual(db3.switches.get('withdrawEnabled'), false); // 回落默认值
+  assert.strictEqual(db3.switches.get('withdrawEnabled'), true); // 回落默认值（提现默认开启）
 });
 
 test('重启后完整业务链路可继续（周期收口跨重启）', () => {

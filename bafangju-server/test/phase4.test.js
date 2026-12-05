@@ -68,6 +68,10 @@ test('未配置平台证书/APIv3 密钥时 verifyNotify 明确拒绝', async ()
 test('转账通道：未配置自动 mock；wechat provider 缺 openid 拒绝、请求体结构正确', async () => {
   assert.strictEqual(transfer.getTransferProvider({}).name, 'mock');
   assert.strictEqual(transfer.wxTransferConfigFromEnv({ WX_MCHID: 'm' }), null);
+  // 生产未配齐 → unconfigured（绝不假装发放）；显式 WX_TRANSFER_MOCK=1 才 mock
+  assert.strictEqual(transfer.getTransferProvider({ NODE_ENV: 'production' }).name, 'unconfigured');
+  assert.strictEqual(transfer.getTransferProvider({ NODE_ENV: 'production', WX_TRANSFER_MOCK: '1' }).name, 'mock');
+  assert.strictEqual(transfer.transferChannelStatus({ NODE_ENV: 'production' }).mode, 'unconfigured');
 
   const { privateKey } = crypto.generateKeyPairSync('rsa', { modulusLength: 2048 });
   const env = {
@@ -80,16 +84,19 @@ test('转账通道：未配置自动 mock；wechat provider 缺 openid 拒绝、
   let captured = null;
   const p = transfer.wechatTransferProvider(transfer.wxTransferConfigFromEnv(env), async (url, opts) => {
     captured = { url, opts };
-    return { json: async () => ({ batch_id: 'batch1', detail_id: 'd1' }) };
+    return { json: async () => ({ transfer_bill_no: 'BILL1', out_bill_no: 'TX1', state: 'WAIT_USER_CONFIRM', package_info: 'PKG1' }) };
   });
   await assert.rejects(p.submitTransfer({ transferNo: 'TX1', amountFen: 100 }), /openid/);
   const r = await p.submitTransfer({ transferNo: 'TX1', openid: 'oABC', amountFen: 100, remark: '收益提现' });
   assert.strictEqual(r.provider, 'wechat');
-  assert.strictEqual(r.batchId, 'batch1');
+  assert.strictEqual(r.transferBillNo, 'BILL1');
+  assert.strictEqual(r.packageInfo, 'PKG1');
   const body = JSON.parse(captured.opts.body);
-  assert.strictEqual(body.out_batch_no, 'TX1');
-  assert.strictEqual(body.transfer_detail_list[0].transfer_amount, 100);
-  assert.ok(captured.url.endsWith('/v3/transfer/batches'));
+  assert.strictEqual(body.out_bill_no, 'TX1');
+  assert.strictEqual(body.transfer_amount, 100);
+  assert.strictEqual(body.openid, 'oABC');
+  assert.ok(body.transfer_scene_id, '新版接口须带转账场景 ID');
+  assert.ok(captured.url.endsWith('/v3/fund-app/mch-transfer/transfer-bills'));
 });
 
 test('转账通道挂接：提交失败标记 submit_failed 且不阻塞记账', async () => {

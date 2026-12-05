@@ -105,7 +105,15 @@ seed(db, { demo: DEMO_DATA }); // 幂等种子：持久化库已有数据时跳�
 // ---------- 应用上下文：领域模块 + 会话/鉴权中间件 + 跨域辅助函数 ----------
 const ctx = buildContext({ db, UPLOAD_DIR, PRIVATE_UPLOAD_DIR });
 // 商家转账真实通道：配置 WX_MCHID/WX_PRIVATE_KEY 等环境变量后自动挂接（未配置保持 mock 行为）
-ctx.transfer.attachIfConfigured(db, process.env);
+const transferProvider = ctx.transfer.attachIfConfigured(db, process.env);
+{
+  const st = ctx.transfer.transferChannelStatus(process.env);
+  if (st.mode === 'unconfigured') {
+    console.error('[bafangju-server] ⚠️ 生产环境商家转账未配置（缺 ' + st.missing.join(', ') + '）：提现转账将标记 submit_failed，不会假装发放。请配齐商户材料并在商户平台开通商家转账。');
+  } else {
+    console.log(`[bafangju-server] 商家转账通道：${st.mode}${st.mode === 'mock' ? '（记账模拟，不动真钱）' : ''}`);
+  }
+}
 
 // ---------- 管理后台账号初始化（生产环境缺强口令 → 拒绝启动，不允许带默认口令 admin/admin123 上线） ----------
 try {

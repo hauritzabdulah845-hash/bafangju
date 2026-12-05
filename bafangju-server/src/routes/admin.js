@@ -774,6 +774,22 @@ module.exports = function register(app, ctx) {
     res.json([...db.withdrawTransfers.all()].sort((a, b) => (a.issuedAt < b.issuedAt ? 1 : -1)).slice(0, 200));
   });
 
+  // 提现通道与开关核对（生产上线前自查：真实通道/mock/未配置 + 关键开关当前值）
+  app.get('/api/admin/withdraw/channel-status', (req, res) => {
+    res.json({
+      channel: transfer.transferChannelStatus(process.env),
+      switches: {
+        withdrawEnabled: db.switches.get('withdrawEnabled') === true,
+        adRewardEnabled: db.switches.get('adRewardEnabled') === true,
+        withdrawMinFen: db.switches.get('withdrawMinFen'),
+        withdrawPerTxnLimitFen: db.switches.get('withdrawPerTxnLimitFen'),
+        withdrawDailyLimitFen: db.switches.get('withdrawDailyLimitFen'),
+        transferConfirmTimeoutHours: db.switches.get('transferConfirmTimeoutHours'),
+        adRewardWithdrawMonthlyLimit: db.switches.get('adRewardWithdrawMonthlyLimit'),
+      },
+    });
+  });
+
   app.post('/api/admin/withdraw/approve', (req, res) => {
     try {
       const result = withdraw.approveWithdraw(db, { requestId: req.body.requestId, operator: req.body.operator || 'admin' });

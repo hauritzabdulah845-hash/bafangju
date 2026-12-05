@@ -61,7 +61,20 @@ curl -I http://127.0.0.1:3000/admin.html   # 应返回 200，并弹出登录框
 | `WX_APIV3_KEY` | APIv3 密钥（32 字节） | 回调解密 + 商家转账 |
 | `WX_PLATFORM_CERT` | 微信支付平台证书（PEM 内容或路径） | 回调验签（未配置时 notify-wx 明确拒绝） |
 
-### 3.4 存储（可选）
+### 3.4 商家转账（提现打款，生产必填）
+
+前置（商户平台操作，代码已就绪）：开通「商家转账」新版产品 → 申请转账场景（佣金报酬）→ 开通运营账户、IP 白名单、场景报备。商户材料与 3.3 共用（`WX_MCHID`/`WX_APPID`/`WX_MERCHANT_SERIAL`/`WX_PRIVATE_KEY`/`WX_APIV3_KEY`）。
+
+| 变量 | 说明 |
+| ---- | ---- |
+| `WX_TRANSFER_SCENE_ID` | 转账场景 ID（默认 `1002` 佣金报酬，以商户平台开通的场景为准） |
+| `WX_TRANSFER_NOTIFY_URL` | 转账结果回调地址（可选） |
+| `WX_TRANSFER_SCENE_REPORT_INFOS` | 场景报备信息 JSON 数组（可选，以场景报备要求为准） |
+| `WX_TRANSFER_MOCK` | 仅本地联调：`=1` 时记账模拟不真打款；**生产严禁开启** |
+
+生产未配齐商户材料时通道为 `unconfigured`：提现转账标记 `submit_failed`（不会假装发放），启动日志会告警；可用 `GET /api/admin/withdraw/channel-status` 核对通道与开关状态。提现开关 `withdrawEnabled`/`adRewardEnabled` 代码默认开启，存量生产库需在后台「系统设置」确认已开启。
+
+### 3.5 存储（可选）
 
 | 变量 | 默认 | 说明 |
 | ---- | ---- | ---- |
@@ -167,9 +180,9 @@ server {
 - [ ] nginx `client_max_body_size` ≥ 40m（24MB 视频 base64 后约 32MB）且透传 `X-Forwarded-Proto`、`X-Forwarded-For`，服务端 `TRUST_PROXY=1`（否则大文件上传被 413 拦掉、HTTPS 识别及上传限流失效）
 - [ ] `data/uploads-private`（入驻证照私有目录）权限最小化（非 web 进程用户可读即可），磁盘容量已纳入监控
 - [ ] SQLite 数据文件路径已纳入备份计划
-- [ ] 管理后台确认：合规开关全部为默认关闭态（间推/免单退款/提现/降级）
+- [ ] 管理后台确认：合规开关状态符合预期（间推/免单退款/降级默认关闭；提现 `withdrawEnabled`/`adRewardEnabled` 默认开启）
 - [ ] 甲方确认事项 12（利润率口径）、13（十元区 r 目标）已定，生产参数已录入（类目 r 值、商品标价/成本）
-- [ ] 提现通道（`withdrawEnabled`）保持关闭，待商户入驻满 90 天评估后开启（待确认 19）
+- [ ] 提现通道：商户平台商家转账已开通（场景/运营账户/IP 白名单/场景报备），`WX_TRANSFER_SCENE_ID` 已核对；`GET /api/admin/withdraw/channel-status` 显示 `mode=wechat`；后台开关 `withdrawEnabled`/`adRewardEnabled` 已开启；带余额测试账号实测提现实时到账（小程序提审前必做）
 - [ ] 微信审核预案：分批提审，先用户端基础购物链路；降级开关 `auditDowngrade` 可一键隐藏分红/团队入口
 
 ## 八、从 GitHub 一键更新（方式二：手动确认式部署）

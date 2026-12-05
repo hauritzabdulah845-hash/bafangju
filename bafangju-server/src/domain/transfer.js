@@ -1,28 +1,33 @@
 'use strict';
 /**
- * 商家转账适配层（提现发放通道，V3.3 §6 / 待确认 19）—— 可插拔设计：
- * - mockTransferProvider：当前开发行为（记账即视为发放成功，进入"待确认收款"，等待确认或超时退回）；
- * - wechatTransferProvider：微信商家转账 API v3 骨架（配置 WX_TRANSFER_APPID / WX_MCHID /
- *   WX_MERCHANT_SERIAL / WX_PRIVATE_KEY / WX_APIV3_KEY 后启用；商户号材料到位即可接入）。
+ * 商家转账适配层（提现发放通道）—— 可插拔设计：
+ * - wechatTransferProvider：微信商家转账新版 API（2025-01-15 上线，旧 /v3/transfer/batches 已逐步下线）；
+ *   接口 POST /v3/fund-app/mch-transfer/transfer-bills，用户确认收款模式：返回 package_info，
+ *   小程序端 wx.requestMerchantTransfer 拉起微信官方确认页（24 小时内确认，逾期自动关单退款）；
+ * - mockTransferProvider：开发/测试用（记账即视为受理，不动真钱），仅在非生产或 WX_TRANSFER_MOCK=1 时使用；
+ * - unconfiguredTransferProvider：生产环境未配齐商户材料时使用，提交直接抛错（转账标 submit_failed），
+ *   绝不假装发放成功——生产默认真实通道，mock 必须显式开启（WX_TRANSFER_MOCK=1）。
  *
- * 接入商户号后的启用步骤：
- *  1) 配置上述环境变量（服务器启动时 attachIfConfigured 自动挂接，无需改代码）；
- *  2) 提现收款人需 openid：withdrawTransfers 行补充 receiverOpenid（商家绑定时收集），
- *     缺失时转账进入 submit_failed，由 /api/admin/jobs/retry-transfers 补齐后重试；
- *  3) 真实"确认收款/超时退回"以微信回执驱动：回调查询批次单后调用 withdraw.confirmTransfer /
- *     withdraw.expireStaleTransfers 对应记账（本层只提交与记录回执，不改记账口径）。
+ * 启用真实通道需 Niat 在商户平台完成（代码就绪，配置待填）：
+ *  1) 商户平台开通「商家转账」产品，申请转账场景（佣金报酬），开通运营账户、IP 白名单、场景报备；
+ *  2) 服务器 env 配齐 WX_MCHID / WX_APPID（或 WX_TRANSFER_APPID）/ WX_MERCHANT_SERIAL /
+ *     WX_PRIVATE_KEY / WX_APIV3_KEY，可选 WX_TRANSFER_SCENE_ID（默认 1002 佣金报酬，以商户平台为准）、
+ *     WX_TRANSFER_NOTIFY_URL、WX_TRANSFER_SCENE_REPORT_INFOS（JSON 数组，以场景报备要求为准）；
+ *  3) 启动时 attachIfConfigured 自动挂接；可用 GET /api/admin/withdraw/channel-status 核对通道状态。
  * 合规：单笔/单日限额与拆笔仍在 withdraw.js 记账层执行；本模块不做任何资金拆分。
  */
 const crypto = require('crypto');
 const fs = require('fs');
 const pay = require('./pay');
 
-/** 读取转账通道配置，未配置完整参数返回 null（自动降级 mock） */
+const REQUIRED_ENV = ['WX_MCHID', 'WX_MERCHANT_SERIAL', 'WX_PRIVATE_KEY', 'WX_APIV3_KEY'];
+
+/** 读取转账通道配置，未配置完整参数返回 null */
 function wxTransferConfigFromEnv(env = process.env) {
   const appid = env.WX_TRANSFER_APPID || env.WX_APPID;
   const mchid = env.WX_MCHID;
   const serial = env.WX_MERCHANT_SERIAL;
-  // 路径不存在时按未配置处理（证书未放好不应导致服务启动崩溃，自动降级 mock）
+  // 路径不存在时按未配置处理（证书未放好不应导致服务启动崩溃）
   const privateKey = env.WX_PRIVATE_KEY
     ? (env.WX_PRIVATE_KEY.includes('PRIVATE KEY')
         ? env.WX_PRIVATE_KEY
@@ -30,35 +35,74 @@ function wxTransferConfigFromEnv(env = process.env) {
     : null;
   const apiV3Key = env.WX_APIV3_KEY;
   if (!appid || !mchid || !serial || !privateKey || !apiV3Key) return null;
-  return { appid, mchid, serial, privateKey, apiV3Key };
+  // 转账场景 ID：默认 1002（佣金报酬），以商户平台开通的场景为准，可用 WX_TRANSFER_SCENE_ID 覆盖
+  const sceneId = env.WX_TRANSFER_SCENE_ID || '1002';
+  // 场景报备信息：以商户平台场景报备要求为准，可用 WX_TRANSFER_SCENE_REPORT_INFOS（JSON 数组）覆盖
+  let sceneReportInfos = [
+    { info_type: '岗位类型', info_content: '推广服务' },
+    { info_type: '报酬说明', info_content: '推广佣金' },
+  ];
+  if (env.WX_TRANSFER_SCENE_REPORT_INFOS) {
+    try {
+      const parsed = JSON.parse(env.WX_TRANSFER_SCENE_REPORT_INFOS);
+      if (Array.isArray(parsed)) sceneReportInfos = parsed;
+    } catch (_) { /* 配置非法时保留默认，提交时由微信侧报错提示 */ }
+  }
+  return {
+    appid, mchid, serial, privateKey, apiV3Key, sceneId, sceneReportInfos,
+    notifyUrl: env.WX_TRANSFER_NOTIFY_URL || '',
+  };
 }
 
-/** 微信商家转账 v3 provider（fetchImpl 可注入用于测试） */
+/** 通道状态（后台核对用）：mode = wechat（真实）/ mock（显式或开发默认）/ unconfigured（生产未配齐） */
+function transferChannelStatus(env = process.env) {
+  const cfg = wxTransferConfigFromEnv(env);
+  const isProd = String(env.NODE_ENV || '').toLowerCase() === 'production';
+  const mockExplicit = env.WX_TRANSFER_MOCK === '1';
+  const missing = [];
+  if (!(env.WX_TRANSFER_APPID || env.WX_APPID)) missing.push('WX_APPID');
+  for (const k of REQUIRED_ENV) if (!env[k]) missing.push(k);
+  const mode = mockExplicit ? 'mock' : (cfg ? 'wechat' : (isProd ? 'unconfigured' : 'mock'));
+  return {
+    mode,
+    configured: !!cfg,
+    isProd,
+    mockExplicit,
+    missing: cfg ? [] : missing,
+    sceneId: cfg ? cfg.sceneId : (env.WX_TRANSFER_SCENE_ID || '1002'),
+    api: '/v3/fund-app/mch-transfer/transfer-bills',
+  };
+}
+
+/** 微信商家转账新版 provider（fetchImpl 可注入用于测试） */
 function wechatTransferProvider(cfg, fetchImpl) {
   const f = fetchImpl || fetch;
   const BASE = 'https://api.mch.weixin.qq.com';
   return {
     name: 'wechat',
     /**
-     * 提交一笔转账（商家转账到零钱，单笔 ≤500 元限额由记账层保证）。
-     * @returns {Promise<{provider:'wechat', batchId, detailId, state}>}
+     * 提交一笔转账（商家转账·用户确认收款模式）。
+     * 返回 packageInfo 供小程序端 wx.requestMerchantTransfer 拉起微信官方确认页（24h 内确认）。
+     * @returns {Promise<{provider:'wechat', transferBillNo, outBillNo, state, packageInfo}>}
      */
-    async submitTransfer({ transferNo, openid, amountFen, remark }) {
+    async submitTransfer({ transferNo, openid, amountFen, remark, userName }) {
       if (!openid) throw new Error('缺少收款人 openid（商家需先绑定收款微信）');
       if (!Number.isInteger(amountFen) || amountFen <= 0) throw new Error('金额非法（整数分）');
-      const urlPath = '/v3/transfer/batches';
-      const body = JSON.stringify({
+      const urlPath = '/v3/fund-app/mch-transfer/transfer-bills';
+      const bodyObj = {
         appid: cfg.appid,
-        out_batch_no: String(transferNo), // 商家单号幂等
-        batch_name: '八方聚收益提现',
-        batch_remark: (remark || '收益提现').slice(0, 32),
-        transfer_detail_list: [{
-          out_detail_no: String(transferNo),
-          transfer_amount: amountFen,
-          transfer_remark: (remark || '收益提现').slice(0, 32),
-          openid,
-        }],
-      });
+        out_bill_no: String(transferNo), // 商户单号幂等
+        transfer_scene_id: cfg.sceneId,
+        openid,
+        transfer_amount: amountFen,
+        transfer_remark: (remark || '收益提现').slice(0, 32),
+        user_recv_perception: (remark || '收益提现').slice(0, 32),
+        transfer_scene_report_infos: cfg.sceneReportInfos,
+      };
+      // 单笔 ≥2000 元微信要求传收款人姓名并与微信实名一致；本系统单笔上限 500 元，一般不触发
+      if (userName) bodyObj.user_name = userName;
+      if (cfg.notifyUrl) bodyObj.notify_url = cfg.notifyUrl;
+      const body = JSON.stringify(bodyObj);
       const res = await f(BASE + urlPath, {
         method: 'POST',
         headers: {
@@ -71,49 +115,84 @@ function wechatTransferProvider(cfg, fetchImpl) {
       });
       const data = await res.json();
       if (data.code) throw new Error(`微信转账提交失败：${data.code} ${data.message}`);
-      return { provider: 'wechat', batchId: data.batch_id, detailId: data.detail_id, state: data.state || 'ACCEPTED' };
+      return {
+        provider: 'wechat',
+        transferBillNo: data.transfer_bill_no,
+        outBillNo: data.out_bill_no,
+        state: data.state || 'ACCEPTED',
+        packageInfo: data.package_info || null,
+      };
     },
-    /** 查询批次单（回执驱动：确认收款/失败退回以此为准） */
-    async queryBatch({ batchId }) {
-      const urlPath = `/v3/transfer/batches/batch-id/${batchId}`;
+    /** 按商户单号查单（回执驱动：确认收款/失败退回以此为准） */
+    async queryBill({ outBillNo }) {
+      const urlPath = `/v3/fund-app/mch-transfer/transfer-bills/out-bill-no/${encodeURIComponent(outBillNo)}`;
       const res = await f(BASE + urlPath, { headers: { Authorization: pay.buildAuthHeader(cfg, 'GET', urlPath, '') } });
       return res.json();
     },
+    /** 兼容旧调用名 */
+    async queryBatch({ batchId }) { return this.queryBill({ outBillNo: batchId }); },
   };
 }
 
-/** 开发/测试 provider：不提交真实资金 */
+/** 开发/测试 provider：不提交真实资金（流水号带 RTMOCK 前缀，广告提现侧会拒绝记为已打款） */
 function mockTransferProvider() {
   return {
     name: 'mock',
     async submitTransfer({ transferNo }) {
-      return { provider: 'mock', batchId: `mock_${transferNo}`, detailId: null, state: 'ACCEPTED' };
+      return {
+        provider: 'mock',
+        transferBillNo: `RTMOCK${transferNo}`,
+        outBillNo: String(transferNo),
+        state: 'ACCEPTED',
+        packageInfo: null,
+      };
     },
+    async queryBill() { return { provider: 'mock' }; },
     async queryBatch() { return { provider: 'mock' }; },
   };
 }
 
+/** 生产未配置 provider：提交直接失败，绝不假装发放 */
+function unconfiguredTransferProvider() {
+  return {
+    name: 'unconfigured',
+    async submitTransfer() {
+      throw new Error('商家转账未配置（缺少 WX_MCHID/WX_MERCHANT_SERIAL/WX_PRIVATE_KEY/WX_APIV3_KEY 等商户材料）');
+    },
+    async queryBill() { throw new Error('商家转账未配置'); },
+    async queryBatch() { throw new Error('商家转账未配置'); },
+  };
+}
+
 function getTransferProvider(env = process.env, fetchImpl) {
+  if (env.WX_TRANSFER_MOCK === '1') return mockTransferProvider();
   const cfg = wxTransferConfigFromEnv(env);
-  return cfg ? wechatTransferProvider(cfg, fetchImpl) : mockTransferProvider();
+  if (cfg) return wechatTransferProvider(cfg, fetchImpl);
+  const isProd = String(env.NODE_ENV || '').toLowerCase() === 'production';
+  return isProd ? unconfiguredTransferProvider() : mockTransferProvider();
 }
 
 /**
  * 将 provider 挂接到存储层：发放记账后自动提交转账。
- * 提交失败 → 转账标记 submit_failed（不阻塞记账），由 retry-transfers 跑批重试。
+ * - wechat：真实提交，回填微信转账单号与 package_info（前端拉起官方确认页用）；
+ * - unconfigured（生产未配齐）：挂接抛错 hook，转账标 submit_failed 可见，不假装发放；
+ * - mock（开发/显式）：不挂接，保持记账即发放的开发行为。
+ * 同时为广告奖励提现挂接 _rewardTransferHook（仅真实通道；mock 的 RTMOCK 流水号会被 adReward 拒绝）。
  */
 function attachIfConfigured(db, env = process.env) {
   const provider = getTransferProvider(env);
-  if (provider.name !== 'wechat') return provider; // 开发态不挂接，保持现行为
+  if (provider.name === 'mock') return provider; // 开发态不挂接，保持现行为
   db._transferHook = (transferRow) => {
     provider.submitTransfer({
       transferNo: transferRow.transferNo,
       openid: transferRow.receiverOpenid,
       amountFen: transferRow.fen,
       remark: '收益提现',
+      userName: transferRow.receiverName || undefined,
     }).then((r) => {
-      transferRow.remoteBatchId = r.batchId;
+      transferRow.remoteBillNo = r.transferBillNo;
       transferRow.remoteState = r.state;
+      transferRow.packageInfo = r.packageInfo || null;
     }).catch((e) => {
       transferRow.status = 'submit_failed';
       transferRow.submitError = String(e.message || e);
@@ -122,6 +201,20 @@ function attachIfConfigured(db, env = process.env) {
       }
     });
   };
+  if (provider.name === 'wechat') {
+    db._rewardTransferHook = async (t) => {
+      const u = db.users.get(t.userId) || {};
+      const acc = db.earnings.get(t.userId) || {};
+      const r = await provider.submitTransfer({
+        transferNo: `RW${t.withdrawalId}`,
+        openid: u.openid || acc.receiverOpenid,
+        amountFen: t.fen,
+        remark: '广告奖励提现',
+        userName: t.receiverName || undefined,
+      });
+      return { transferNo: r.transferBillNo, packageInfo: r.packageInfo, state: r.state };
+    };
+  }
   return provider;
 }
 
@@ -144,4 +237,7 @@ function retryFailedTransfers(db) {
   return results;
 }
 
-module.exports = { getTransferProvider, wechatTransferProvider, mockTransferProvider, wxTransferConfigFromEnv, attachIfConfigured, retryFailedTransfers };
+module.exports = {
+  getTransferProvider, wechatTransferProvider, mockTransferProvider, unconfiguredTransferProvider,
+  wxTransferConfigFromEnv, transferChannelStatus, attachIfConfigured, retryFailedTransfers,
+};
