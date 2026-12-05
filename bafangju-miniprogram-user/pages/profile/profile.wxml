@@ -20,6 +20,8 @@
             <input class="nick-input" type="nickname" value="{{nickname}}" placeholder="点击填入微信昵称" maxlength="20" bindblur="onNicknameBlur" bindconfirm="onNicknameBlur" />
             <text class="nick-edit-hint">改名</text>
           </view>
+          <!-- 占位昵称引导：点昵称可一键填入微信昵称，团队列表里好友才能认出本人 -->
+          <view wx:if="{{showNickGuide}}" style="margin-top:6rpx;font-size:22rpx;color:#8F1F26">点上方昵称填入微信昵称，好友在团队里就能认出你</view>
           <view style="margin-top:6rpx;display:flex;align-items:center" catchtap="copyId">
             <text style="font-size:22rpx;color:#666666">ID: {{userId || '登录中…'}}</text>
             <text style="font-size:20rpx;color:#8F1F26;margin-left:10rpx">复制</text>

@@ -95,4 +95,4 @@ async function loginWithCode(db, { code, nickname, appid, secret, devSeed, legac
   return { userId, created, claimed: false, openid: session.openid, devMode: session.devMode }; // sessionKey 不下发
 }
 
-module.exports = { deriveDevOpenid, code2session, loginOrRegister, loginWithCode };
+module.exports = { deriveDevOpenid, code2session, loginOrRegister, loginWithCode, isPlaceholderNickname };

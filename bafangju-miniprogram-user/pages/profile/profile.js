@@ -6,6 +6,10 @@ const content = require('../../utils/content');
 const mode = require('../../utils/mode');
 const app = getApp();
 
+// 系统占位昵称（「用户」+4 位派生码，与服务端 auth.isPlaceholderNickname 同一规则）：
+// 命中时在昵称下方显示填入微信昵称的引导
+const PLACEHOLDER_NICK = /^用户[0-9A-Za-z]{4}$/;
+
 const MENU_DEFAULTS = {
   returns: '阶梯优惠与进度',
   rebuy: '常买商品（一键再买）',
@@ -46,6 +50,7 @@ Page({
     downgrade: false,
     userId: '',
     nickname: '',
+    showNickGuide: false, // 占位昵称引导（点昵称填入微信昵称）
     avatarUrl: '',
     unread: 0,
     level: null,
@@ -65,6 +70,7 @@ Page({
       downgrade: app.globalData.downgrade,
       userId: app.globalData.userId,
       nickname: app.globalData.nickname || '未登录',
+      showNickGuide: !!app.globalData.userId && PLACEHOLDER_NICK.test(app.globalData.nickname || ''),
       avatarUrl: app.globalData.avatarUrl || wx.getStorageSync('avatarUrl') || '',
       isMerchant: !!(wx.getStorageSync('merchantId') && wx.getStorageSync('merchant_token')),
     });
@@ -193,7 +199,7 @@ Page({
         const next = (p && p.nickname) || val;
         app.globalData.nickname = next;
         try { wx.setStorageSync('nickname', next); } catch (err) { /* ignore */ }
-        this.setData({ nickname: next });
+        this.setData({ nickname: next, showNickGuide: PLACEHOLDER_NICK.test(next) });
         wx.showToast({ title: '昵称已更新', icon: 'success' });
       })
       .catch((err) => {
@@ -216,7 +222,7 @@ Page({
     app.globalData.nickname = '';
     app.globalData.avatarUrl = '';
     app.globalData.token = '';
-    this.setData({ userId: '', nickname: '未登录', avatarUrl: '' });
+    this.setData({ userId: '', nickname: '未登录', showNickGuide: false, avatarUrl: '' });
   },
   logout() {
     wx.showModal({

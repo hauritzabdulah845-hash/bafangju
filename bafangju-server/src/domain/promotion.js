@@ -6,6 +6,7 @@ const crypto = require('node:crypto');
 const { audit } = require('../store');
 const { fenToYuan } = require('./money');
 const bizdate = require('./bizdate');
+const { isPlaceholderNickname } = require('./auth');
 
 // 6 位去混淆字母数字邀请码（去掉 0/O/1/I，32^6 > 10 亿容量），持久化到 user.inviteCode
 const INVITE_ALPHABET = '23456789ABCDEFGHJKLMNPQRSTUVWXYZ';
@@ -88,6 +89,23 @@ function referralProfile(db, userId) {
   };
 }
 
+/** 实名脱敏展示：只保留首字，其余以 * 代替。注意 realnameMasked 存的是脱敏身份证号，
+ *  不能当姓名展示；全名 realnameName 绝不下发前端。 */
+function maskRealName(name) {
+  const chars = Array.from(String(name || '').trim());
+  if (!chars.length) return '';
+  if (chars.length === 1) return '*';
+  return chars[0] + '*'.repeat(chars.length - 1);
+}
+
+/** 团队列表展示名：实名脱敏 > 用户真实昵称 > 系统占位昵称（「用户+4位派生码」） */
+function displayNameOf(u) {
+  const masked = maskRealName(u.realnameName);
+  if (masked) return masked;
+  if (!isPlaceholderNickname(u.nickname)) return u.nickname;
+  return u.nickname || '用户';
+}
+
 /** 我的团队：直推成员列表（含其累计订单数，仅汇总不下单明细，保护隐私） */
 function teamMembers(db, userId) {
   return db.users.where((u) => u.directUserId === String(userId))
@@ -96,6 +114,7 @@ function teamMembers(db, userId) {
       return {
         id: u.id,
         nickname: u.nickname,
+        displayName: displayNameOf(u),
         joinedAt: u.createdAt,
         orderCount: orders.length,
         paidTotalYuan: fenToYuan(orders.reduce((s, o) => s + (o.paidFen || 0), 0)),
