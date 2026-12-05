@@ -518,12 +518,14 @@ module.exports = function register(app, ctx) {
     } catch (e) { res.status(400).json({ error: e.message }); }
   });
 
-  app.post('/api/user/reward-withdraw', requireUser, (req, res) => {
+  app.post('/api/user/reward-withdraw', requireUser, async (req, res) => {
     try {
       const r = adReward.applyRewardWithdraw(db, {
         userId: req.user.id, fen: req.body?.fen, idempotencyKey: req.body?.idempotencyKey,
       });
-      res.json({ ok: true, replay: r.replay, withdrawalId: r.withdrawal.id, status: r.withdrawal.status });
+      // 申请后系统自动打款（无人工审核前置）；重放请求不重复打款
+      const w = r.replay ? r.withdrawal : await adReward.autoPayRewardWithdraw(db, { withdrawalId: r.withdrawal.id });
+      res.json({ ok: true, replay: r.replay, withdrawalId: w.id, status: w.status });
     } catch (e) { res.status(400).json({ error: e.message }); }
   });
 

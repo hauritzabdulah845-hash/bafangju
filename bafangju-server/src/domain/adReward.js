@@ -292,6 +292,7 @@ function cashInfo(db, userId, now = Date.now()) {
   const month = bizdate.monthOf(now);
   const monthUsed = db.rewardWithdrawals.where((w) => w.userId === uid
     && bizdate.monthOfIso(w.appliedAt) === month && w.status !== 'rejected').length;
+  const monthlyLimit = switchVal(db, 'adRewardWithdrawMonthlyLimit');
   return {
     balanceFen,
     frozenFen,
@@ -300,9 +301,10 @@ function cashInfo(db, userId, now = Date.now()) {
     thresholdFen: minFen,
     canWithdraw: withdrawableFen >= minFen,
     gapToFen: Math.max(0, minFen - withdrawableFen),
-    monthlyLimit: switchVal(db, 'adRewardWithdrawMonthlyLimit'),
+    monthlyLimit,
     monthlyUsed: monthUsed,
-    monthlyLeft: Math.max(0, switchVal(db, 'adRewardWithdrawMonthlyLimit') - monthUsed),
+    // monthlyLimit<=0 表示不限次数（monthlyLeft=null，前端按不限处理）
+    monthlyLeft: monthlyLimit > 0 ? Math.max(0, monthlyLimit - monthUsed) : null,
     perWithdrawMaxFen: switchVal(db, 'adRewardWithdrawMaxFen'),
     realnamed: !!u.realnameHash,
     realnameName: u.realnameName || '',
@@ -361,17 +363,22 @@ function taxFenFor(db, userId, grossFen) {
   return Math.max(0, cumTaxFen(prev + grossFen) - cumTaxFen(prev));
 }
 
-/** 申请提现（默认全额可提余额，可指定金额）；校验：门槛/实名/月次数/单次上限/T+1 */
+/** 申请提现（默认全额可提余额，可指定金额）；校验：开关/实名（前置）/门槛/单次上限/月次数（0=不限）/T+1 */
 function applyRewardWithdraw(db, { userId, fen, idempotencyKey }) {
   const uid = String(userId);
-  if (switchVal(db, 'adRewardEnabled') !== true) throw new Error('功能维护中，请稍后再试');
+  if (switchVal(db, 'adRewardEnabled') !== true) throw new Error('提现通道维护中，请稍后再试');
+  // 实名前置到申请环节（规则明示：首次提现前需完成实名认证，姓名与微信实名一致）
+  const applicant = db.users.get(uid);
+  if (!applicant || !applicant.realnameHash) {
+    throw new Error('首次提现前需完成实名认证（姓名与微信实名一致）');
+  }
   const info = cashInfo(db, uid);
   const amount = fen != null ? Number(fen) : info.withdrawableFen;
   if (!Number.isInteger(amount)) throw new Error('提现金额须为整数分');
   if (amount < info.thresholdFen) throw new Error(`提现金额须满 ¥${(info.thresholdFen / 100).toFixed(2)}`);
   if (amount > info.perWithdrawMaxFen) throw new Error(`单次提现不超过 ¥${(info.perWithdrawMaxFen / 100).toFixed(0)}`);
   if (amount > info.withdrawableFen) throw new Error('可提现余额不足');
-  if (info.monthlyLeft <= 0) throw new Error('本月提现次数已达上限');
+  if (info.monthlyLeft != null && info.monthlyLeft <= 0) throw new Error('本月提现次数已达上限');
   // 幂等：客户端提供 idempotencyKey 时按键去重；未提供时每次调用都是新请求（键必须唯一）
   const autoKey = idempotencyKey
     ? `rewardwd:${idempotencyKey}`
@@ -390,6 +397,74 @@ function applyRewardWithdraw(db, { userId, fen, idempotencyKey }) {
     return w;
   });
   return { withdrawal: req, replay };
+}
+
+/**
+ * 自动打款（申请后由系统立即执行，无人工审核前置）：
+ * - 通道已挂接且返回有效流水号 → paid（写终态流水 + 通知）；
+ * - 通道未挂接 / 通道抛错 → failed 并退回余额（用户可重新申请，不卡「审核中」）；
+ * - 通道未返回有效流水号 → 置 approved（reviewStage=auto）保留可重试，不退款防重复出款，
+ *   管理员可用 payRewardWithdraw 复核重试（发起人为 system:auto，独立性校验照常）。
+ */
+async function autoPayRewardWithdraw(db, { withdrawalId }) {
+  const w = db.rewardWithdrawals.get(String(withdrawalId));
+  if (!w) throw new Error('提现单不存在');
+  if (w.status !== 'pending_review') return db.rewardWithdrawals.get(w.id);
+  const { paidFen } = payableOf(db, w);
+  w.reviewStage = 'auto';
+  w.reviewedBy = 'system:auto';
+  w.reviewedById = 'system';
+  w.reviewedAt = nowISO();
+  w.lastPayBy = 'system:auto';
+  w.lastPayById = 'system';
+  w.lastPayAttemptAt = nowISO();
+  w.lastPayAttempts = (w.lastPayAttempts || 0) + 1;
+  const failRefund = (reason, auditReason) => {
+    w.status = 'failed'; w.failReason = String(reason).slice(0, 200);
+    moveCash(db, w.userId, w.fen, 'withdraw_fail_refund', `rewardWithdraw:${w.id}`);
+    pushMsg(db, w.userId, 'reward_withdraw_result', '提现打款失败',
+      `打款失败：${w.failReason}，资金已退回余额，请稍后重试。`);
+    audit(db, actorRef('system', 'system:auto'), 'adReward.withdraw_auto_pay_failed', {
+      withdrawalId: w.id, status: w.status, failReason: w.failReason, reason: auditReason, refunded: true,
+    });
+    return db.rewardWithdrawals.get(w.id);
+  };
+  if (typeof db._rewardTransferHook !== 'function') {
+    return failRefund('提现通道未就绪，请稍后重试', 'no_channel');
+  }
+  const t = {
+    withdrawalId: w.id, userId: w.userId, fen: paidFen,
+    receiverName: w.realnameName,
+  };
+  let r;
+  try {
+    r = await db._rewardTransferHook(t); // 支持同步/异步通道
+  } catch (e) {
+    return failRefund(String(e.message || e), 'channel_error');
+  }
+  const transferNo = r && r.transferNo ? String(r.transferNo).trim() : '';
+  if (!transferNo || /^RTMOCK/i.test(transferNo)) {
+    w.status = 'approved';
+    w.lastPayError = '转账通道未返回有效流水号，未标记为已打款';
+    w.lastPayFailedAt = nowISO();
+    audit(db, actorRef('system', 'system:auto'), 'adReward.withdraw_auto_pay_failed', {
+      withdrawalId: w.id, status: 'approved', reason: 'invalid_transfer_no',
+      transferNo: transferNo || null, retryable: true,
+    });
+    return db.rewardWithdrawals.get(w.id);
+  }
+  w.transferNo = transferNo;
+  w.status = 'paid'; w.reviewStage = 'paid'; w.paidAt = nowISO(); w.paidFen = paidFen;
+  w.paidBy = 'system:auto';
+  w.paidById = 'system';
+  w.lastPayError = '';
+  db.cashLedger.insert({ userId: w.userId, delta: 0, bizType: 'withdraw_paid', refId: `rewardWithdraw:${w.id}`, ts: nowISO() });
+  pushMsg(db, w.userId, 'reward_withdraw_result', '提现已打款',
+    `¥${(paidFen / 100).toFixed(2)} 已通过商家转账到账（单号 ${transferNo}），请注意查收。`);
+  audit(db, actorRef('system', 'system:auto'), 'adReward.withdraw_auto_pay', {
+    withdrawalId: w.id, status: w.status, transferNo, paidFen,
+  });
+  return db.rewardWithdrawals.get(w.id);
 }
 
 /**
@@ -503,8 +578,9 @@ async function payRewardWithdraw(db, { withdrawalId, operator = 'admin', operato
   }
   const w = db.rewardWithdrawals.get(String(withdrawalId));
   if (!w || w.status !== 'approved') throw new Error('仅「初审通过」的提现单可复核打款');
-  // 历史数据保护：旧流程的 approved 可能已调用过通道但未落流水，禁止新流程直接再打一次
-  if (w.reviewStage !== 'first') {
+  // 历史数据保护：旧流程的 approved 可能已调用过通道但未落流水，禁止新流程直接再打一次；
+  // auto 为自动打款未拿到有效流水号的保留单，允许管理员复核重试
+  if (!['first', 'auto'].includes(w.reviewStage)) {
     throw new Error('该单为历史「已通过」数据，可能已出款且流水未知，禁止直接复核打款；请人工核对后处理');
   }
   assertIndependentReviewer(db, {
@@ -688,7 +764,7 @@ module.exports = {
   derivePricing, createVideo, reviewVideo, offlineVideo, listVideosAdmin, adminVideoView,
   listVideosForUser, productOfVideo, startWatch, reward, ipOf,
   cashInfo, grantCash, moveCash, submitRealname, validIdCard,
-  applyRewardWithdraw, approveRewardWithdraw, payRewardWithdraw, rejectRewardWithdraw,
+  applyRewardWithdraw, autoPayRewardWithdraw, approveRewardWithdraw, payRewardWithdraw, rejectRewardWithdraw,
   markOfflinePayout, confirmOfflinePayout,
   listRewardWithdrawals, myRewardWithdrawals, taxFenFor, cumTaxFen,
 };

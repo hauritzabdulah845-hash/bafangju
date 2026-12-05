@@ -141,10 +141,11 @@ describe('提现状态机', () => {
     db.cashLedger.all().forEach((l) => { l.ts = new Date(Date.now() - 25 * HOUR).toISOString(); });
     return db.users.get(id);
   }
-  test('未满门槛拒绝；取消实名门槛后未实名也可提现', () => {
+  test('未满门槛拒绝；未实名申请即拒（实名前置）', () => {
     const db = setup(); mkUser(db, 'w3');
-    assert.throws(() => adReward.applyRewardWithdraw(db, { userId: 'w3' }), /满/); // 余额 0 < ¥0.30
     adReward.grantCash(db, 'w3', 100, 'seed'); // ¥1，未实名
+    assert.throws(() => adReward.applyRewardWithdraw(db, { userId: 'w3', fen: 100 }), /实名/);
+    adReward.submitRealname(db, { userId: 'w3', name: '李四', idCard: '110101199001011237' });
     assert.doesNotThrow(() => adReward.applyRewardWithdraw(db, { userId: 'w3', fen: 100 }));
     richUser(db, 20, 'w2'); // ¥0.20 < ¥0.30（默认提现门槛已降至 ¥0.30）
     assert.throws(() => adReward.applyRewardWithdraw(db, { userId: 'w2' }), /满/);
@@ -255,26 +256,73 @@ describe('提现状态机', () => {
     assert.strictEqual(r.status, 'rejected');
     assert.strictEqual(db.users.get('w1').cashBalanceFen, 15000);
   });
-  test('每月次数上限', () => {
+  test('自动打款：通道就绪时申请后直接 paid（无人工审核）', async () => {
+    const db = setup();
+    richUser(db, 15000);
+    db._rewardTransferHook = async () => ({ transferNo: 'WX202611150001' });
+    const w = adReward.applyRewardWithdraw(db, { userId: 'w1', fen: 12000 });
+    const paid = await adReward.autoPayRewardWithdraw(db, { withdrawalId: w.withdrawal.id });
+    assert.strictEqual(paid.status, 'paid');
+    assert.strictEqual(paid.transferNo, 'WX202611150001');
+    assert.strictEqual(paid.paidFen, paid.fen - paid.taxFen);
+    assert.strictEqual(db.users.get('w1').cashBalanceFen, 3000);
+    const ledger = db.cashLedger.where((l) => l.refId === `rewardWithdraw:${w.withdrawal.id}`);
+    assert.deepStrictEqual(ledger.map((l) => [l.bizType, l.delta]), [
+      ['withdraw_freeze', -12000], ['withdraw_paid', 0],
+    ]);
+    assert.ok(db.auditLogs.items.some((x) => x.action === 'adReward.withdraw_auto_pay'));
+    // 重复调用幂等：已 paid 不再打款
+    const again = await adReward.autoPayRewardWithdraw(db, { withdrawalId: w.withdrawal.id });
+    assert.strictEqual(again.status, 'paid');
+  });
+  test('自动打款：通道未挂接 → failed 并退回余额（不卡审核中）', async () => {
+    const db = setup();
+    richUser(db, 15000);
+    const w = adReward.applyRewardWithdraw(db, { userId: 'w1', fen: 12000 });
+    const after = await adReward.autoPayRewardWithdraw(db, { withdrawalId: w.withdrawal.id });
+    assert.strictEqual(after.status, 'failed');
+    assert.strictEqual(db.users.get('w1').cashBalanceFen, 15000);
+    assert.ok(db.auditLogs.items.some((x) => x.action === 'adReward.withdraw_auto_pay_failed' && /no_channel/.test(x.detail)));
+  });
+  test('自动打款：通道返回 RTMOCK → 置 approved 可由管理员复核重试', async () => {
+    const db = setup();
+    richUser(db, 15000);
+    db._rewardTransferHook = () => ({ transferNo: 'RTMOCK999' });
+    const w = adReward.applyRewardWithdraw(db, { userId: 'w1', fen: 12000 });
+    const after = await adReward.autoPayRewardWithdraw(db, { withdrawalId: w.withdrawal.id });
+    assert.strictEqual(after.status, 'approved');
+    assert.strictEqual(after.reviewStage, 'auto');
+    assert.strictEqual(db.users.get('w1').cashBalanceFen, 3000, '未核实不退款');
+    db._rewardTransferHook = async () => ({ transferNo: 'WX202611150002' });
+    const paid = await adReward.payRewardWithdraw(db, {
+      withdrawalId: w.withdrawal.id, operator: 'admin_b', operatorId: 'uid_b',
+    });
+    assert.strictEqual(paid.status, 'paid');
+    assert.strictEqual(paid.transferNo, 'WX202611150002');
+  });
+  test('不限提现次数（月上限默认 0=不限）', () => {
     const db = setup();
     richUser(db, 50000);
-    // 月度上限已调至 31 次（支持每日 1 次）：前 31 次允许，第 32 次拒绝
-    for (let i = 0; i < 31; i++) adReward.applyRewardWithdraw(db, { userId: 'w1', fen: 100 });
-    assert.throws(() => adReward.applyRewardWithdraw(db, { userId: 'w1', fen: 100 }), /次数已达上限/);
+    for (let i = 0; i < 35; i++) adReward.applyRewardWithdraw(db, { userId: 'w1', fen: 100 });
+    const info = adReward.cashInfo(db, 'w1');
+    assert.strictEqual(info.monthlyLimit, 0);
+    assert.strictEqual(info.monthlyLeft, null);
   });
   test('单次上限 ¥2000', () => {
     const db = setup();
     richUser(db, 300000);
     assert.throws(() => adReward.applyRewardWithdraw(db, { userId: 'w1', fen: 250000 }), /不超过/);
   });
-  test('首期默认关闭：不开放新增现金提现申请', () => {
+  test('默认开启；显式关闭时申请拒绝（维护中）', () => {
     const db = createStore({});
     mkUser(db, 'd1');
     adReward.submitRealname(db, { userId: 'd1', name: '张三', idCard: '11010519491231002X' });
     adReward.grantCash(db, 'd1', 20000, 'seed');
     db.cashLedger.all().forEach((l) => { l.ts = new Date(Date.now() - 25 * HOUR).toISOString(); });
-    assert.strictEqual(db.switches.get('adRewardEnabled'), false, '默认应为关闭');
-    assert.throws(() => adReward.applyRewardWithdraw(db, { userId: 'd1' }), /维护/);
+    assert.strictEqual(db.switches.get('adRewardEnabled'), true, '默认应为开启');
+    assert.doesNotThrow(() => adReward.applyRewardWithdraw(db, { userId: 'd1', fen: 100 }));
+    db.switches.set('adRewardEnabled', false);
+    assert.throws(() => adReward.applyRewardWithdraw(db, { userId: 'd1', fen: 100 }), /维护/);
   });
   test('线下打款：登记 → 第二管理员复核 → 已发放；登记阶段不动资金、不写终态流水', () => {
     const db = setup();
