@@ -35,6 +35,18 @@
     </view>
   </view>
 
+  <!-- 实名认证（未实名时展示；提交前单独弹窗同意，见 cash.js） -->
+  <view class="card" wx:if="{{showRealname}}">
+    <view class="card-h">
+      <view class="ct">实名认证</view>
+      <text class="c-count">首次提现前完成</text>
+    </view>
+    <view class="c-weak">姓名须与微信实名一致；身份证号仅保存加盐摘要与脱敏展示，不保存完整证号原文。</view>
+    <input class="c-input" placeholder="真实姓名" placeholder-class="c-ph" value="{{rnName}}" bindinput="onNameInput" maxlength="20" />
+    <input class="c-input" placeholder="18 位身份证号" placeholder-class="c-ph" value="{{rnId}}" bindinput="onIdInput" maxlength="18" />
+    <view class="c-btn" bindtap="submitRealname">{{rnSubmitting ? '提交中…' : '提交实名'}}</view>
+  </view>
+
   <!-- 提现记录 -->
   <view class="card" wx:if="{{withdrawals.length}}">
     <view class="card-h">
