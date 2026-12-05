@@ -12,7 +12,6 @@
       <text class="ch-yen">¥</text>
       <text class="ch-val">{{cash.balanceFen / 100}}</text>
     </view>
-    <view class="ch-sub" wx:if="{{cash.recentGrantFen > 0}}">含 ¥{{cash.recentGrantFen / 100}} 新发放奖励（次日 T+1 起可提）</view>
 
     <view class="ch-stats">
       <view class="ch-stat">
@@ -21,7 +20,7 @@
       </view>
       <view class="ch-stat-line"></view>
       <view class="ch-stat">
-        <view class="ch-stat-v">1 次/日</view>
+        <view class="ch-stat-v">不限次数</view>
         <view class="ch-stat-k">提现次数</view>
       </view>
       <view class="ch-stat-line"></view>
@@ -31,8 +30,8 @@
       </view>
     </view>
 
-    <view class="ch-btn {{cash.canWithdraw && cash.monthlyLeft > 0 ? '' : 'ch-btn-dis'}}" bindtap="applyWithdraw">
-      {{cash.canWithdraw ? (cash.monthlyLeft > 0 ? '立即提现（实时到账微信零钱）' : '今日提现次数已用完') : '满 ¥' + ((cash.thresholdFen || 30) / 100) + ' 即可立即提现'}}
+    <view class="ch-btn {{cash.canWithdraw && (cash.monthlyLeft == null || cash.monthlyLeft > 0) ? '' : 'ch-btn-dis'}}" bindtap="applyWithdraw">
+      {{cash.canWithdraw ? (cash.monthlyLeft == null || cash.monthlyLeft > 0 ? '立即提现（实时到账微信零钱）' : '本月提现次数已用完') : '满 ¥' + ((cash.thresholdFen || 30) / 100) + ' 即可立即提现'}}
     </view>
   </view>
 
@@ -48,7 +47,7 @@
         <view class="wd-meta">{{item.appliedAt}}{{item.transferNo ? ' · 单号 ' + item.transferNo : ''}}{{item.voucherNo ? ' · 凭证 ' + item.voucherNo : ''}}{{item.reviewNote ? ' · ' + item.reviewNote : ''}}</view>
       </view>
       <view class="wd-status ws-{{item.status}}">
-        {{item.status === 'pending_review' ? '审核中' : item.status === 'pending_offline' ? '待线下打款' : item.status === 'paid' ? '已到账' : item.status === 'rejected' ? '已驳回' : item.status === 'failed' ? '打款失败' : '处理中'}}
+        {{item.status === 'pending_review' ? '处理中' : item.status === 'pending_offline' ? '待线下打款' : item.status === 'paid' ? '已到账' : item.status === 'rejected' ? '已驳回' : item.status === 'failed' ? '打款失败' : '处理中'}}
       </view>
     </view>
   </view>
@@ -81,7 +80,7 @@
       </view>
       <view class="rule-item">
         <text class="rule-k">提现次数</text>
-        <text class="rule-v">每日可提现 1 次。</text>
+        <text class="rule-v">不限次数（受单次提现上限约束）。</text>
       </view>
       <view class="rule-item">
         <text class="rule-k">提现时间</text>
@@ -89,11 +88,27 @@
       </view>
       <view class="rule-item">
         <text class="rule-k">到账时间</text>
-        <text class="rule-v">提交后即时处理，打款至本人微信零钱（预计实时到账，如遇系统繁忙最晚 24 小时内到账）。</text>
+        <text class="rule-v">提交后系统自动打款至本人微信零钱，预计实时到账；如需确认收款，请在微信官方页面 24 小时内确认，超时自动退回余额可重新提现。</text>
+      </view>
+      <view class="rule-item">
+        <text class="rule-k">实名要求</text>
+        <text class="rule-v">首次提现前需完成实名认证（姓名与微信实名一致）。</text>
       </view>
       <view class="rule-item">
         <text class="rule-k">税费及说明</text>
-        <text class="rule-v">平台不收取提现手续费，按国家规定依法代扣代缴相关税费；奖励仅限本人提现，不可转赠。</text>
+        <text class="rule-v">平台不收取提现手续费，按国家规定依法代扣代缴相关税费（提现记录中展示扣税金额）。</text>
+      </view>
+      <view class="rule-item">
+        <text class="rule-k">提现账户</text>
+        <text class="rule-v">仅限提现至本人微信零钱，不可转赠、不可提现至他人账户。</text>
+      </view>
+      <view class="rule-item">
+        <text class="rule-k">失败处理</text>
+        <text class="rule-v">打款失败或被驳回，金额自动退回可提现余额，可重新申请。</text>
+      </view>
+      <view class="rule-item">
+        <text class="rule-k">客服</text>
+        <text class="rule-v">提现问题请联系客服（电话/微信：【待填】，工作时间：【待填】）。</text>
       </view>
     </view>
   </view>

@@ -61,7 +61,7 @@ Page({
     if (!c.canWithdraw) {
       return wx.showToast({ title: `满 ¥${((c.thresholdFen || 30) / 100).toFixed(2)} 即可提现`, icon: 'none' });
     }
-    if (c.monthlyLeft <= 0) return wx.showToast({ title: '今日提现次数已用完', icon: 'none' });
+    if (c.monthlyLeft != null && c.monthlyLeft <= 0) return wx.showToast({ title: '本月提现次数已用完', icon: 'none' });
     wx.showModal({
       title: '确认提现',
       content: `本次提现 ¥${(c.withdrawableFen / 100).toFixed(2)} 至本人微信零钱，确认立即提现？`,

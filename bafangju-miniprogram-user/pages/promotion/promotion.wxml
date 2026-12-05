@@ -93,10 +93,10 @@
         <view class="t3 t-accent" bindtap="goWithdraw">提现详情 ›</view>
       </view>
       <view class="promo-rules">
-        <view class="pr-row"><text class="pr-k">可提现额度</text><text class="pr-v">无额外门槛，满 ¥0.30（微信零钱最低限额）即可申请提现；单笔最高 ¥200，每日累计最高 ¥2000。</text></view>
-        <view class="pr-row"><text class="pr-k">每日次数</text><text class="pr-v">每日最多可申请提现 1 次。</text></view>
-        <view class="pr-row"><text class="pr-k">提现时间</text><text class="pr-v">全天 24 小时随时可提交，奖励入账可提现余额后即可立即申请。</text></view>
-        <view class="pr-row"><text class="pr-k">到账时间</text><text class="pr-v">提交后即时处理，打款至本人微信零钱（预计实时到账，系统繁忙最晚 24 小时内到账）；平台不收手续费。</text></view>
+        <view class="pr-row"><text class="pr-k">可提现额度</text><text class="pr-v">无额外门槛，满 ¥0.30（微信零钱最低限额）即可提现；单笔最高 ¥500（超限自动拆笔发放），每日累计最高 ¥2000（超出部分次日自动发放）。</text></view>
+        <view class="pr-row"><text class="pr-k">提现次数</text><text class="pr-v">不限次数（受单笔与每日累计上限约束）。</text></view>
+        <view class="pr-row"><text class="pr-k">提现时间</text><text class="pr-v">全天 24 小时随时可提交，佣金结算入账后即可提现。</text></view>
+        <view class="pr-row"><text class="pr-k">到账时间</text><text class="pr-v">提交后系统自动打款至本人微信零钱，预计实时到账；如需确认收款，请在微信官方页面 24 小时内确认。平台不收手续费，打款失败自动退回余额。完整规则见提现页。</text></view>
       </view>
     </view>
 

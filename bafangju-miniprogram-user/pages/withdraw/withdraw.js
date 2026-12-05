@@ -24,7 +24,7 @@ Page({
     const userId = app.globalData.userId;
     api.get('/api/user/withdraw/status?userId=' + userId).then((s) => this.setData({
       withdrawEnabled: s.withdrawEnabled,
-      downNote: s.withdrawEnabled ? '' : '提现通道尚未开通（开通后此处可提现分佣收益；分红默认进消费余额不可提现）',
+      downNote: s.withdrawEnabled ? '' : '提现通道维护中，请稍后再试',
       limits: s.limits ? { perTxn: api.fen2yuan(s.limits.perTxnFen), daily: api.fen2yuan(s.limits.dailyFen), min: api.fen2yuan(s.limits.minFen) } : null,
       requests: s.requests.map((r) => ({ ...r, yuan: api.fen2yuan(r.fen), remain: api.fen2yuan(r.remainingFen), timeText: formatTime(r.appliedAt) })),
       transfers: s.transfers.map((t) => ({ ...t, yuan: api.fen2yuan(t.fen), timeText: formatTime(t.issuedAt) })),
@@ -40,14 +40,25 @@ Page({
       fen: Math.round(yuan * 100),
       idempotencyKey: 'u' + app.globalData.userId + '-' + Date.now(),
     }).then(() => {
-      wx.showToast({ title: '申请已提交', icon: 'success' });
+      wx.showToast({ title: '提现已发起', icon: 'success' });
       this.setData({ amount: '' });
       this.refresh();
     }).catch((e) => wx.showToast({ title: e.message, icon: 'none' }));
   },
   confirm(e) {
-    api.post('/api/user/withdraw/confirm', { userId: app.globalData.userId, transferId: e.currentTarget.dataset.id })
+    const { id, package: packageInfo } = e.currentTarget.dataset;
+    const syncConfirm = () => api.post('/api/user/withdraw/confirm', { userId: app.globalData.userId, transferId: id })
       .then(() => { wx.showToast({ title: '已确认收款', icon: 'success' }); this.refresh(); })
       .catch((err) => wx.showToast({ title: err.message, icon: 'none' }));
+    // 真实通道：拉起微信官方确认收款页（24 小时内确认）；无 package_info（开发/mock）时直接同步记账
+    if (packageInfo && wx.requestMerchantTransfer) {
+      wx.requestMerchantTransfer({
+        packageInfo,
+        success: () => syncConfirm(),
+        fail: () => wx.showToast({ title: '未完成确认，可稍后在转账明细中确认', icon: 'none' }),
+      });
+    } else {
+      syncConfirm();
+    }
   },
 });

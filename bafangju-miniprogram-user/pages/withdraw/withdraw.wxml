@@ -1,45 +1,48 @@
 <view class="card">
-  <view class="sum-row"><text>可提现余额（只有推广佣金能提）</text><text class="amount">¥{{balanceYuan}}</text></view>
-  <view class="muted" wx:if="{{downNote}}">{{ct['withdraw.closed'] || downNote}}</view>
-  <block wx:if="{{withdrawEnabled}}">
-    <input class="ipt" type="digit" placeholder="提现金额（元）" value="{{amount}}" bindinput="inputAmount" />
-    <view class="muted" wx:if="{{limits}}">单笔上限 ¥{{limits.perTxn}} · 日累计上限 ¥{{limits.daily}} · 最低 ¥{{limits.min}}；72 小时内需确认收款，超时自动退回</view>
-    <view class="btn-primary" bindtap="apply">提交申请（平台审核后转账到账）</view>
-  </block>
+<view class="sum-row"><text>可提现余额（只有推广佣金能提）</text><text class="amount">¥{{balanceYuan}}</text></view>
+<view class="muted" wx:if="{{downNote}}">{{ct['withdraw.closed'] || downNote}}</view>
+<block wx:if="{{withdrawEnabled}}">
+<input class="ipt" type="digit" placeholder="提现金额（元）" value="{{amount}}" bindinput="inputAmount" />
+<view class="muted" wx:if="{{limits}}">满 ¥{{limits.min}} 即可提现 · 单笔最高 ¥{{limits.perTxn}}（超限自动拆笔发放）· 每日累计最高 ¥{{limits.daily}}</view>
+<view class="btn-primary" bindtap="apply">立即提现</view>
+</block>
 </view>
 
 <view class="card" wx:if="{{requests.length}}">
-  <view class="title">提现记录</view>
-  <view class="rec-item" wx:for="{{requests}}" wx:key="id">
-    <view class="row">
-      <text>¥{{item.yuan}}（还有 ¥{{item.remain}} 没发完）</text>
-      <text class="tag {{item.status === 'done' ? 'ok' : ''}}">{{item.status === 'pending_review' ? '待审核' : item.status === 'approved' ? '发放中' : item.status === 'done' ? '已完成' : item.status === 'rejected' ? '已驳回' : item.status}}</text>
-    </view>
-    <view class="rec-time">{{item.timeText}} 申请</view>
-  </view>
+<view class="title">提现记录</view>
+<view class="rec-item" wx:for="{{requests}}" wx:key="id">
+<view class="row">
+<text>¥{{item.yuan}}（还有 ¥{{item.remain}} 没发完）</text>
+<text class="tag {{item.status === 'done'? 'ok': ''}}">{{item.status === 'pending_review'? '处理中': item.status === 'approved' || item.status === 'issuing'? '发放中': item.status === 'done'? '已完成': item.status === 'rejected'? '已驳回': item.status}}</text>
+</view>
+<view class="rec-time">{{item.timeText}} 申请</view>
+</view>
 </view>
 
 <view class="card" wx:if="{{transfers.length}}">
-  <view class="title">转账明细</view>
-  <view class="rec-item" wx:for="{{transfers}}" wx:key="id">
-    <view class="row">
-      <text>¥{{item.yuan}}</text>
-      <view>
-        <text class="tag {{item.status === 'confirmed' ? 'ok' : ''}}">{{item.status === 'transferred_pending_confirm' ? '待确认收款' : item.status === 'confirmed' ? '已到账' : item.status === 'expired_refunded' ? '超时退回' : item.status === 'submit_failed' ? '提交失败' : item.status}}</text>
-        <text wx:if="{{item.status === 'transferred_pending_confirm'}}" class="link" data-id="{{item.id}}" bindtap="confirm">确认收款</text>
-      </view>
-    </view>
-    <view class="rec-time">{{item.timeText}} 发放</view>
-  </view>
+<view class="title">转账明细</view>
+<view class="rec-item" wx:for="{{transfers}}" wx:key="id">
+<view class="row">
+<text>¥{{item.yuan}}</text>
+<view>
+<text class="tag {{item.status === 'confirmed'? 'ok': ''}}">{{item.status === 'transferred_pending_confirm'? '待确认收款': item.status === 'confirmed'? '已到账': item.status === 'expired_refunded'? '超时退回': item.status === 'submit_failed'? '提交失败': item.status}}</text>
+<text wx:if="{{item.status === 'transferred_pending_confirm'}}" class="link" data-id="{{item.id}}" data-package="{{item.packageInfo}}" bindtap="confirm">确认收款</text>
+</view>
+</view>
+<view class="rec-time">{{item.timeText}} 发放</view>
+</view>
 </view>
 
 <view class="card">
-  <view class="title">提现规则</view>
-  <view class="wd-rules">
-    <view class="wr-row"><text class="wr-k">可提现额度</text><text class="wr-v">无额外门槛，满 ¥{{limits ? limits.min : '0.30'}} 起即可提现；单笔上限 ¥{{limits ? limits.perTxn : '200'}}，每日累计上限 ¥{{limits ? limits.daily : '2000'}}。</text></view>
-    <view class="wr-row"><text class="wr-k">每日次数</text><text class="wr-v">每日最多可申请提现 1 次。</text></view>
-    <view class="wr-row"><text class="wr-k">提现时间</text><text class="wr-v">全天 24 小时均可提交申请，奖励入账可提现余额后即可立即申请。</text></view>
-    <view class="wr-row"><text class="wr-k">到账时间</text><text class="wr-v">提交后即时处理，打款至本人微信零钱（预计实时到账，系统繁忙最晚 24 小时内到账）；需在 72 小时内确认收款，超时自动退回余额。</text></view>
-    <view class="wr-row"><text class="wr-k">手续费说明</text><text class="wr-v">平台不收取提现手续费；仅限本人微信零钱提现，不可转赠。</text></view>
-  </view>
+<view class="title">提现规则</view>
+<view class="wd-rules">
+<view class="wr-row"><text class="wr-k">可提现额度</text><text class="wr-v">推广佣金满 ¥{{limits? limits.min: '0.30'}} 即可提现（微信零钱最低限额，无额外门槛）；单笔最高 ¥{{limits? limits.perTxn: '500'}}，超过自动拆笔发放；每日累计最高 ¥{{limits? limits.daily: '2000'}}，超出部分次日自动发放。</text></view>
+<view class="wr-row"><text class="wr-k">提现次数</text><text class="wr-v">不限次数（受单笔与每日累计上限约束）。</text></view>
+<view class="wr-row"><text class="wr-k">提现时间</text><text class="wr-v">全天 24 小时均可提现，佣金结算入账后即可提现（结算周期：订单确认收货并过售后期后入账，见佣金规则）。</text></view>
+<view class="wr-row"><text class="wr-k">到账时间</text><text class="wr-v">提交后系统自动打款至本人微信零钱，预计实时到账；如需确认收款，请在微信官方页面 24 小时内确认，超时自动退回余额可重新提现。异常订单（退款扣回/挂账）转人工复核，复核时限 24 小时内，复核结果站内消息通知。</text></view>
+<view class="wr-row"><text class="wr-k">手续费说明</text><text class="wr-v">平台不收取提现手续费；按国家规定依法代扣代缴相关税费（如适用，提现记录中展示扣税金额）。</text></view>
+<view class="wr-row"><text class="wr-k">提现账户</text><text class="wr-v">仅限提现至本人微信零钱，不可转赠、不可提现至他人账户。</text></view>
+<view class="wr-row"><text class="wr-k">失败处理</text><text class="wr-v">打款失败或被驳回，金额自动退回可提现余额，可重新申请。</text></view>
+<view class="wr-row"><text class="wr-k">客服</text><text class="wr-v">提现问题请联系客服（电话/微信：，工作时间：）。</text></view>
+</view>
 </view>

@@ -2,7 +2,7 @@ const api = require('../../utils/api');
 const { formatTime } = require('../../utils/time');
 
 const STATUS_TEXT = {
-  pending_review: '待平台审核',
+  pending_review: '处理中',
   approved: '发放中',
   issuing: '发放中（分几笔到账）',
   done: '发放完成',
@@ -67,17 +67,29 @@ Page({
     if (!fen) { wx.showToast({ title: '请输入金额', icon: 'none' }); return; }
     try {
       await api.post('/api/merchant/withdraw/apply', { userId: merchantId, fen, idempotencyKey: 'w' + Date.now() });
-      wx.showToast({ title: '申请已提交', icon: 'success' });
+      wx.showToast({ title: '提现已发起', icon: 'success' });
       this.setData({ amount: '' });
       this.refresh();
     } catch (e) { wx.showModal({ title: '申请失败', content: e.message, showCancel: false }); }
   },
   async confirm(e) {
-    const { id } = e.currentTarget.dataset;
-    try {
+    const { id, package: packageInfo } = e.currentTarget.dataset;
+    const syncConfirm = async () => {
       await api.post('/api/merchant/withdraw/confirm', { transferId: id });
       wx.showToast({ title: '已确认收款', icon: 'success' });
       this.refresh();
+    };
+    try {
+      // 真实通道：拉起微信官方确认收款页（24 小时内确认）；无 package_info（开发/mock）时直接同步记账
+      if (packageInfo && wx.requestMerchantTransfer) {
+        wx.requestMerchantTransfer({
+          packageInfo,
+          success: () => { syncConfirm().catch((err) => wx.showToast({ title: err.message, icon: 'none' })); },
+          fail: () => wx.showToast({ title: '未完成确认，可稍后在转账明细中确认', icon: 'none' }),
+        });
+      } else {
+        await syncConfirm();
+      }
     } catch (err) { wx.showToast({ title: err.message, icon: 'none' }); }
   },
 });
