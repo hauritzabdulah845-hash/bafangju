@@ -6,7 +6,6 @@ const app = getApp();
 
 Page({
   data: {
-    showEntry: mode.MERCHANT_ENTRIES_ENABLED,
     merchantName: '',
     merchantId: '',
     balanceYuan: '0.00',
@@ -33,7 +32,6 @@ Page({
   },
   go(e) {
     const url = e.currentTarget.dataset.url || '';
-    if (!mode.MERCHANT_ENTRIES_ENABLED && url.indexOf('entry/entry') >= 0) return;
     wx.navigateTo({ url });
   },
   goAgreement(e) {

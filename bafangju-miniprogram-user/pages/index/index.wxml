@@ -156,25 +156,6 @@
       <view class="pull" wx:if="{{products.length}}">上拉 · 发现更多好物</view>
     </view>
 
-    <!-- 附近商家：横滑一行紧凑卡，放在商品流之后。
-         冷启动阶段 5km 内商家密度低，不再抢占首屏商品流上方的黄金位置；
-         横滑一行既保留到店领券入口，又不把商品流挤出视口。 -->
-    <view class="sec-block" wx:if="{{showMerchantNearby && nearby.length}}">
-      <view class="sec-head">
-        <view class="sec-h2">附近商家 · 联盟门店</view>
-        <view class="t-weak" bindtap="goMerchants">查看全部 ›</view>
-      </view>
-      <scroll-view class="m-scroll" scroll-x enhanced show-scrollbar="{{false}}">
-        <view class="card merchant m-h" wx:for="{{nearby}}" wx:key="id" data-id="{{item.id}}" bindtap="goMerchantDetail">
-          <view class="m-avatar"><image class="m-avatar-img" src="{{item.icon}}" mode="aspectFit" /></view>
-          <view class="m-info">
-            <view class="m-name">{{item.name}}</view>
-            <view class="m-meta">{{item.distanceText}} · {{item.couponCount}} 张券可领</view>
-          </view>
-        </view>
-      </scroll-view>
-    </view>
-
     <!-- 底部合规说明 -->
     <view class="notice" style="margin:8rpx 24rpx 24rpx"><text wx:if="{{ct['home.notice']}}">{{ct['home.notice']}}</text><text wx:else>阶梯优惠按你自己的购买进度累计，规则透明可查，详见购买页与订单页。</text></view>
 

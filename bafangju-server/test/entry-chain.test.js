@@ -69,36 +69,31 @@ test('商家资料接口：只读白名单，不下发证照地址与登录凭�
     '不得把摘要或证照 URL 返回给小程序');
 });
 
-test('商家「入驻资料」页（分包 subpkg-merchant）：登录态分流、绑定方法齐全、协议不再承诺可更新', () => {
-  // V4.0 合并后商家端为用户端小程序分包，测试指向分包内真实代码
+test('致命-8：未注册入驻页已删除，商家协议不再承诺可更新', () => {
+  // 提审呈现为单商家自营：entry 页（分包+独立包）已随批次 C 删除，不得残留文件或导航引用
   const root = path.join(__dirname, '../../bafangju-miniprogram-user/subpkg-merchant/pages');
-  const js = fs.readFileSync(path.join(root, 'entry/entry.js'), 'utf8');
-  const wxml = fs.readFileSync(path.join(root, 'entry/entry.wxml'), 'utf8');
-  assert.match(js, /isMember/, '需要按登录态区分申请表单与只读资料');
-  assert.match(js, /api\.get\('\/api\/merchant\/profile'\)/, '已入驻商家应读取自身资料');
-  assert.match(wxml, /wx:if="\{\{isMember\}\}"/);
-  assert.match(wxml, /<block wx:else>/, '未登录访客仍需保留入驻申请表单');
-  const binds = [...wxml.matchAll(/(?:bind|catch)(?:tap|input)="([A-Za-z_]\w*)"/g)].map((m) => m[1]);
-  for (const fn of new Set(binds)) {
-    assert.ok(new RegExp('(^|\\n)\\s*' + fn + '\\(').test(js), 'entry.js 缺少页面绑定的方法：' + fn);
-  }
+  assert.ok(!fs.existsSync(path.join(root, 'entry/entry.js')), '分包 entry 页应已删除');
+  assert.ok(!fs.existsSync(path.join(root, 'entry/entry.wxml')), '分包 entry 页应已删除');
   const agreement = fs.readFileSync(path.join(root, 'agreement/agreement.wxml'), 'utf8');
   assert.ok(!/查看与更新店铺信息|我的 → 客服/.test(agreement), '协议不得再承诺页面内自助更新或不存在的客服入口');
 });
 
-test('入驻申请表单：本地预校验与后端同规则，提交成功不 reLaunch 清顾客页面栈', () => {
-  const root = path.join(__dirname, '../../bafangju-miniprogram-user/subpkg-merchant/pages');
-  const js = fs.readFileSync(path.join(root, 'entry/entry.js'), 'utf8');
-  // 本地预校验（与服务端 submitEntryApplication 规则一致）
-  assert.match(js, /至少 2 字/, '名称长度预校验');
-  assert.match(js, /\/\^1\\d\{10\}\$\//, '手机号格式预校验');
-  assert.match(js, /licenseImgUrl/, '执照必传预校验');
-  // 提交成功 navigateBack 返回来源页；reLaunch 会清掉顾客端 tab 栈（申请人是顾客）
-  assert.match(js, /wx\.navigateBack\(\{ delta: 1 \}\)/, '提交成功应返回来源页');
-  assert.ok(!js.includes('wx.reLaunch('), '入驻页不得使用 reLaunch（会清顾客端页面栈）');
+test('致命-8：入驻前端入口已移除，后端入驻申请域函数仍保留供线下开通', () => {
+  const userRoot = path.join(__dirname, '../../bafangju-miniprogram-user');
+  for (const rel of ['pages/profile/profile.wxml', 'pages/profile/profile.js',
+    'subpkg-merchant/pages/profile/profile.wxml', 'subpkg-merchant/pages/login/login.js',
+    'pages/index/index.js', 'pages/index/index.wxml']) {
+    const src = fs.readFileSync(path.join(userRoot, rel), 'utf8');
+    assert.ok(!src.includes('entry/entry'), rel + ' 不得再引用已删除的 entry 页');
+    assert.ok(!src.includes('goMerchants') && !src.includes('goMerchantDetail'), rel + ' 不得保留已删除页面的 handler');
+  }
+  assert.ok(!fs.existsSync(path.join(userRoot, 'pages/merchants/merchants.js')), 'merchants 页应已删除');
+  assert.ok(!fs.existsSync(path.join(userRoot, 'pages/merchant-detail/merchant-detail.js')), 'merchant-detail 页应已删除');
+  // 后端域函数保留（管理员线下开通/审核链路不变），仅前端自助入口下线
+  assert.strictEqual(typeof merchant.submitEntryApplication, 'function');
 });
 
-test('入驻进度自助查询：接口双因子匹配且信息收窄，前端有查询入口', () => {
+test('入驻进度自助查询接口：双因子匹配且信息收窄（前端入口已下线，接口保留）', () => {
   // 服务端：名称+手机号双因子，只回状态/时间/驳回原因，不回证照与申请内容
   const pub = fs.readFileSync(path.join(__dirname, '../src/routes/public.js'), 'utf8');
   const from = pub.indexOf("app.get('/api/merchant-entry/status'");
@@ -106,14 +101,4 @@ test('入驻进度自助查询：接口双因子匹配且信息收窄，前端�
   const body = pub.slice(from, from + 1200);
   assert.match(body, /a\.name === name && a\.phone === phone/, '必须名称+手机号双因子匹配');
   assert.ok(!/licenseImgUrl|shopImgUrl|contact/.test(body), '进度查询不得返回证照地址或联系人信息');
-  // 前端：查询入口、双因子表单、结果三态
-  const root = path.join(__dirname, '../../bafangju-miniprogram-user/subpkg-merchant/pages');
-  const js = fs.readFileSync(path.join(root, 'entry/entry.js'), 'utf8');
-  const wxml = fs.readFileSync(path.join(root, 'entry/entry.wxml'), 'utf8');
-  assert.match(js, /queryProgress/, '缺少查询方法');
-  assert.match(js, /entry_last/, '提交成功应记住名称+手机号供查询预填');
-  assert.match(wxml, /查询审核进度/, '表单视图须有进度查询入口');
-  for (const s of ['pending_review', 'approved', 'rejected']) {
-    assert.ok(new RegExp('[\'"]?' + s + '[\'"]?\\s*:\\s*\\{').test(js), '查询结果须覆盖状态：' + s);
-  }
 });

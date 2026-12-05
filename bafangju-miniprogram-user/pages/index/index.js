@@ -7,7 +7,7 @@ const mode = require('../../utils/mode');
 const app = getApp();
 
 Page({
-  data: { categories: [], kingkong: [], products: [], allProducts: [], activeCat: '', keyword: '', downgrade: false, loadError: false, progressCard: null, ads: [], slides: [], slideIndex: 0, locName: '天河区', nearby: [], devMode: false, showMerchantNearby: mode.MERCHANT_ENTRIES_ENABLED, ct: {}, unreadMsg: 0, searchPh: '搜你想要的好物' },
+  data: { categories: [], kingkong: [], products: [], allProducts: [], activeCat: '', keyword: '', downgrade: false, loadError: false, progressCard: null, ads: [], slides: [], slideIndex: 0, locName: '天河区', devMode: false, ct: {}, unreadMsg: 0, searchPh: '搜你想要的好物' },
   // 平台运营帧：无任何商家投放时由它们兜底，保证首屏轮播永不空窗
   // 三帧均为成品 banner（5:2，1120×448，文字已做进图）→ 不再给 title/sub/btn，避免与图上文字重叠
   OPS_SLIDES: [
@@ -15,8 +15,6 @@ Page({
       image: api.BASE_URL + '/img/products/banner_ladder.jpg' },
     { key: 'ops-invite', type: 'ops', tone: 2, action: 'promotion',
       image: api.BASE_URL + '/img/products/banner_invite.jpg' },
-    { key: 'ops-nearby', type: 'ops', tone: 3, action: 'merchants',
-      image: api.BASE_URL + '/img/products/banner_nearby.jpg' },
   ],
   // 金刚区定制图标（assets/icons 内置，AI 定制红金风格，本地优先于后端 iconImage 与线性 SVG）
   ICON_IMG: {
@@ -82,7 +80,6 @@ Page({
     loc.pick(app, (l) => {
       this.cur = l;
       this.setData({ locName: l.name });
-      this.loadNearby(); // 附近商家按新位置刷新
     });
   },
   // 转发好友时携带邀请码，建立直推关系
@@ -124,18 +121,6 @@ Page({
       wx.showToast({ title: '首页数据加载失败，请稍后重试', icon: 'none', duration: 3500 });
     });
     this.loadProducts('');
-    this.loadNearby();
-  },
-  // 附近商家（首页横向预览）：自营模式下不加载；失败静默，不影响主页其它内容
-  loadNearby() {
-    if (!mode.MERCHANT_ENTRIES_ENABLED) { this.setData({ nearby: [] }); return; }
-    const cur = loc.current(app);
-    api.get('/api/merchants/nearby?lat=' + cur.lat + '&lng=' + cur.lng + '&radius=5000')
-      .then((r) => {
-        const list = (r.merchants || []).slice(0, 8).map((m) => ({ ...m, icon: this.merchantIcon(m.category) }));
-        this.setData({ nearby: list });
-      })
-      .catch(() => {});
   },
   // 类目名 → 金刚区线性图标 key（与 index.wxss 的 .ic-* 一一对应）
   matchIconKey(name) {
@@ -158,16 +143,6 @@ Page({
       if (rules[i][0].split('|').some((k) => n.indexOf(k) > -1)) return rules[i][1];
     }
     return 'all';
-  },
-  // 经营类目 → 门店头像图标（复用金刚区定制红金图标，与附近商家页一致）
-  merchantIcon(category) {
-    const map = {
-      餐饮美食: '/assets/icons/cat-food.png', 甜点饮品: '/assets/icons/cat-drink.png', 生鲜果蔬: '/assets/icons/cat-veg.png',
-      超市便利: '/assets/icons/cat-shop.png', 休闲玩乐: '/assets/icons/cat-fun.png', 丽人美发: '/assets/icons/cat-beauty.png',
-      健康养生: '/assets/icons/cat-health.png', 酒店旅行: '/assets/icons/cat-hotel.png', 亲子乐园: '/assets/icons/cat-baby.png',
-      家政服务: '/assets/icons/cat-clean.png', 粮油食品: '/assets/icons/cat-grain.png', 百货家居: '/assets/icons/cat-home.png',
-    };
-    return map[category] || '/assets/icons/cat-shop.png';
   },
   // 轮播帧组装：付费商家广告在前（曝光优先），平台运营帧兜底
   // 运营帧优先取后台配置（/api/home 下发），后台未配置时用内置 3 条兜底，保证首屏永不空窗
@@ -381,7 +356,4 @@ Page({
   goProduct(e) {
     wx.navigateTo({ url: '/pages/product/product?id=' + e.currentTarget.dataset.id });
   },
-  // 自营模式下商家列表/详情页面已移除，保留空 handler 避免旧模板绑定报错
-  goMerchants() {},
-  goMerchantDetail() {},
 });

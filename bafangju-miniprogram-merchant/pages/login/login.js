@@ -3,7 +3,7 @@ const api = require('../../utils/api');
 const mode = require('../../utils/mode');
 
 Page({
-  data: { username: '', password: '', showPwd: false, loading: false, showEntry: mode.MERCHANT_ENTRIES_ENABLED },
+  data: { username: '', password: '', showPwd: false, loading: false },
   onUsername(e) { this.setData({ username: e.detail.value }); },
   onPassword(e) { this.setData({ password: e.detail.value }); },
   togglePwd() { this.setData({ showPwd: !this.data.showPwd }); },
@@ -34,7 +34,6 @@ Page({
       this.setData({ loading: false });
     }
   },
-  goEntry() { if (mode.MERCHANT_ENTRIES_ENABLED) wx.navigateTo({ url: '/pages/entry/entry' }); },
   onShow() {
     // 自动跳回工作台必须同时具备 merchantId 与 token：
     // 只看 merchantId 会与 401 兜底形成互跳死循环（token 已被服务端轮换/重置时）

@@ -79,7 +79,7 @@ test('mtab 伪底栏：4 个主页面注册并挂载，组件用 redirectTo 平�
 test('角色并存：用户「我的」有商家工作台入口，按登录态分流；app.js 恢复商家身份', () => {
   const wxml = read(path.join(USER, 'pages/profile/profile.wxml'));
   assert.match(wxml, /goMerchant/, '我的页缺少商家工作台入口');
-  assert.match(wxml, /\/subpkg-merchant\/pages\/entry\/entry/, '我的页应保留商家入驻申请入口');
+  assert.ok(!wxml.includes('entry/entry'), '致命-8：我的页不得再引用已删除的入驻页（自营提审呈现）');
   const js = read(path.join(USER, 'pages/profile/profile.js'));
   assert.match(js, /isMerchant/, '需要按商家登录态分流');
   assert.match(js, /\/subpkg-merchant\/pages\/index\/index/, '已登录商家应直达工作台');

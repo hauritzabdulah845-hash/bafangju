@@ -129,10 +129,6 @@
         <text class="menu-name">{{isMerchant ? '商家工作台（已登录）' : '商家工作台'}}</text>
         <text class="menu-arrow">›</text>
       </view>
-      <view class="menu" wx:if="{{showMerchantEntry}}" bindtap="goPage" data-url="/subpkg-merchant/pages/entry/entry">
-        <text class="menu-name">商家入驻申请</text>
-        <text class="menu-arrow">›</text>
-      </view>
     </view>
 
     <!-- 账号安全：退出只清用户身份；注销会吊销全部会话并删除/匿名化资料 -->

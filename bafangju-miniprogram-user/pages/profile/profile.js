@@ -61,7 +61,6 @@ Page({
     // 自营工作台（商品上传/维护）是正常经营能力：自营模式下仍保留入口；
     // 只有「入驻申请 / 附近商家 / 店铺街」等平台化入口才受 MERCHANT_ENTRIES_ENABLED 控制。
     showMerchantServices: mode.MERCHANT_WORKBENCH_ENABLED,
-    showMerchantEntry: mode.MERCHANT_ENTRIES_ENABLED,
     filing: { icp: null, police: null }, // 备案信息（公安联网备案 / ICP），未配置则隐藏
   },
   onShow() {
@@ -142,7 +141,6 @@ Page({
   },
   goPage(e) {
     const url = e.currentTarget.dataset.url || '';
-    if (!mode.MERCHANT_ENTRIES_ENABLED && url.indexOf('entry/entry') >= 0) return;
     if (!mode.MERCHANT_WORKBENCH_ENABLED && url.indexOf('/subpkg-merchant/') === 0) return;
     wx.navigateTo({ url });
   },
