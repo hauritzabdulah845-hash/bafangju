@@ -385,7 +385,9 @@ module.exports = function register(app, ctx) {
   // ---------- 提现 ----------
   app.post('/api/merchant/withdraw/apply', (req, res) => {
     try {
-      const { request, replay } = withdraw.applyWithdraw(db, { ...req.body, userId: req.merchant.id });
+      const { request, replay } = withdraw.applyWithdraw(db, {
+        userId: req.merchant.id, fen: req.body?.fen, idempotencyKey: req.body?.idempotencyKey,
+      });
       // 申请后系统自动发放（无人工审核前置）
       const issue = replay ? null : withdraw.approveWithdraw(db, { requestId: request.id, operator: 'system:auto' });
       res.json({ ok: true, replay, request, issue });

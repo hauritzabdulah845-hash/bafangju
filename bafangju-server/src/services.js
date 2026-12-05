@@ -35,11 +35,39 @@ function ensureProgress(db, userId, category, n) {
 }
 
 /**
+ * 分佣归属服务端推导（致命-3：禁止客户端指定归属防盗佣）。
+ * 直推 = 买家绑定的邀请人；间推 = 邀请人的邀请人；团队长 = 绑定链上距买家最近的
+ * 在册团队长（等级 ≥ V2「团队推广」，含辅导权益）。无绑定则全部为 null（份额归平台留存）。
+ */
+function deriveAttribution(db, userId) {
+  const buyer = db.users.get(String(userId)) || {};
+  const directUserId = buyer.directUserId || null;
+  let indirectUserId = null;
+  let leaderUserId = null;
+  if (directUserId) {
+    const direct = db.users.get(String(directUserId)) || {};
+    indirectUserId = direct.directUserId || null;
+    const seen = new Set([String(userId)]);
+    let cur = String(directUserId);
+    for (let hop = 0; hop < 32 && cur && !seen.has(cur); hop++) {
+      seen.add(cur);
+      const lv = levelProfile(db, cur).level;
+      if (['V2', 'V3', 'V4', 'V5', 'V6'].includes(lv)) { leaderUserId = cur; break; }
+      cur = (db.users.get(cur) || {}).directUserId || null;
+    }
+  }
+  return { directUserId, indirectUserId, leaderUserId };
+}
+
+/**
  * 创建订单（预占步位，15 分钟未支付自动释放由外部定时任务调用 releaseOrder）。
  * 返回应付金额（分）；步位范围 1..m+4（全价段 m 单 + 让利段 4 单），无免单步位。
+ * 幂等键必填且按用户隔离（致命-2）；分佣归属一律服务端推导（致命-3），不接受客户端传参。
  */
-function createOrder(db, { userId, productId, addressId, idempotencyKey, directUserId, indirectUserId, leaderUserId }) {
-  const { value: order, replay } = db.idempotency.run(`create:${idempotencyKey}`, () => {
+function createOrder(db, { userId, productId, addressId, idempotencyKey }) {
+  const key = String(idempotencyKey == null ? '' : idempotencyKey).trim();
+  if (!key) throw new Error('idempotencyKey 必填（下单幂等键，缺失不受理）');
+  const { value: order, replay } = db.idempotency.run(`create:${String(userId)}:${key}`, () => {
     const product = db.products.get(productId);
     if (!product || product.status !== 'on_sale') throw new Error('商品不可售');
     const category = db.categories.get(product.categoryId);
@@ -81,10 +109,8 @@ function createOrder(db, { userId, productId, addressId, idempotencyKey, directU
       step,
       snapshotId: snap.id,
       periodId: null,
-      // 直推归属：显式传参优先，否则取用户绑定的邀请关系（一次性绑定不可更改）
-      directUserId: directUserId || (db.users.get(userId) || {}).directUserId || null,
-      indirectUserId: indirectUserId || null,
-      leaderUserId: leaderUserId || null, // 距订单最近的在册团队长（下单时归属，V3.3 §4.8-11）
+      // 分佣归属：服务端按绑定关系链推导（致命-3，客户端传参一律忽略）
+      ...deriveAttribution(db, userId),
       // 成本快照（下单时点）：分佣基数 = 实付 - 成本 - 税费通道费 - 运营成本，防成本变动追溯
       costFen,
       taxFeeRate: Number.isFinite(taxFeeRate) ? taxFeeRate : 0,

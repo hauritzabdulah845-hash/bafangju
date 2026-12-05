@@ -197,7 +197,13 @@ module.exports = function register(app, ctx) {
     try {
       // 首次下单前必须确认当前版本规则（V3.3 §5.2-1），未确认返回 RULES_NOT_CONFIRMED 供前端引导
       svc.assertRulesConfirmed(db, req.user.id);
-      const { order, replay } = svc.createOrder(db, { ...req.body, userId: req.user.id });
+      // 只接受商品/地址/幂等键（致命-3：分佣归属一律服务端推导，客户端传参忽略）
+      const { order, replay } = svc.createOrder(db, {
+        userId: req.user.id,
+        productId: req.body?.productId,
+        addressId: req.body?.addressId,
+        idempotencyKey: req.body?.idempotencyKey,
+      });
       // 广告归因：从视频观看页跳商品后下单，带上 sourceVideoId 记一条 order 事件
       const src = String((req.body || {}).sourceVideoId || '');
       if (src) {
@@ -285,7 +291,9 @@ module.exports = function register(app, ctx) {
   });
   app.post('/api/user/withdraw/apply', requireUser, (req, res) => {
     try {
-      const { request, replay } = withdraw.applyWithdraw(db, { ...req.body, userId: req.user.id });
+      const { request, replay } = withdraw.applyWithdraw(db, {
+        userId: req.user.id, fen: req.body?.fen, idempotencyKey: req.body?.idempotencyKey,
+      });
       audit(db, `user:${req.user.id}`, 'withdraw.apply', { fen: request.fen });
       // 申请后系统自动发放（无人工审核前置）：拆笔同日发完，超日限额部分次日自动发放
       const issue = replay ? null : withdraw.approveWithdraw(db, { requestId: request.id, operator: 'system:auto' });

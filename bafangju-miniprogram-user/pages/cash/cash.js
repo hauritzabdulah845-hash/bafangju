@@ -68,7 +68,7 @@ Page({
       success: (r) => {
         if (!r.confirm) return;
         this.setData({ withdrawing: true });
-        api.post('/api/user/reward-withdraw', {})
+        api.post('/api/user/reward-withdraw', { idempotencyKey: 'rw' + Date.now() })
           .then(() => {
             wx.showToast({ title: '提现已提交', icon: 'success' });
             this.setData({ withdrawing: false });

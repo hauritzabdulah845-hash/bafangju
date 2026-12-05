@@ -59,15 +59,17 @@ function dailyIssuedFen(db, userId, date) {
     .reduce((s, t) => s + t.fen, 0);
 }
 
-/** 申请提现：余额扣减 → 生成提现单（待发放，路由层随即自动发放）。幂等。 */
+/** 申请提现：余额扣减 → 生成提现单（待发放，路由层随即自动发放）。幂等键必填且按用户隔离（致命-2）。 */
 function applyWithdraw(db, { userId, fen, idempotencyKey }) {
   if (switchVal(db, 'withdrawEnabled') !== true) {
     throw new Error('提现通道维护中，请稍后再试');
   }
+  const key = String(idempotencyKey == null ? '' : idempotencyKey).trim();
+  if (!key) throw new Error('idempotencyKey 必填（提现幂等键，缺失不受理）');
   if (!Number.isInteger(fen) || fen < switchVal(db, 'withdrawMinFen')) {
     throw new Error(`提现金额须为整数分且不低于最低限额（${switchVal(db, 'withdrawMinFen')} 分）`);
   }
-  const { value: request, replay } = db.idempotency.run(`withdraw:${idempotencyKey}`, () => {
+  const { value: request, replay } = db.idempotency.run(`withdraw:${String(userId)}:${key}`, () => {
     const acc = db.earnings.get(userId);
     if (!acc || acc.balanceFen < fen) throw new Error('收益账户余额不足');
     if (acc.withdrawBlocked || (acc.debtFen || 0) > 0) throw new Error('账户存在挂账，暂不可提现（请联系客服处理）');

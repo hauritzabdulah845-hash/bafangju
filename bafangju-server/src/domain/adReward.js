@@ -379,9 +379,9 @@ function applyRewardWithdraw(db, { userId, fen, idempotencyKey }) {
   if (amount > info.perWithdrawMaxFen) throw new Error(`单次提现不超过 ¥${(info.perWithdrawMaxFen / 100).toFixed(0)}`);
   if (amount > info.withdrawableFen) throw new Error('可提现余额不足');
   if (info.monthlyLeft != null && info.monthlyLeft <= 0) throw new Error('本月提现次数已达上限');
-  // 幂等：客户端提供 idempotencyKey 时按键去重；未提供时每次调用都是新请求（键必须唯一）
+  // 幂等（致命-2）：客户端提供 idempotencyKey 时按用户隔离去重；未提供时服务端生成唯一键（不去重，每次调用都是新请求）
   const autoKey = idempotencyKey
-    ? `rewardwd:${idempotencyKey}`
+    ? `rewardwd:${uid}:${idempotencyKey}`
     : `rewardwd:auto:${uid}:${nowISO()}:${crypto.randomUUID()}`;
   const { value: req, replay } = db.idempotency.run(autoKey, () => {
     // 先落提现单再冻结：流水 ref 精确指向本单（rewardWithdraw:<id>），便于按单对账
