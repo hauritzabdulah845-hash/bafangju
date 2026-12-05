@@ -220,6 +220,14 @@ function distributeLeaderPoolJob(db, { batchKey, coefficient = 1.0, operator = '
   if (done.length > 0) {
     return { ok: true, replay: true, paidFen: done.reduce((s, f) => s + f.fen, 0), paidCount: done.length, note: `批次 ${key} 已分配，跳过` };
   }
+  // 提审前合规守卫（2026-12-05）：方案 A 团队长比例为 0 时池分配整体关闭——
+  // 不发放、不写出账流水；存量池余额原样保留在池中（不并入其他池），待后续决策处置。
+  // 守卫读当前开关值：后台把 leader 改回 >0 后分配自动恢复，生产存量开关须部署后核对。
+  const plan = db.switches && typeof db.switches.get === 'function' ? db.switches.get('commissionPlanA') : null;
+  if (!plan || !(Number(plan.leader) > 0)) {
+    audit(db, operator, 'leader_dividend.disabled', { batchKey: key, leaderRatio: plan ? plan.leader : null, poolFen: leaderPoolBalanceFen(db) });
+    return { ok: true, replay: false, paidFen: 0, paidCount: 0, note: '团队长比例为 0，池分配已关闭；存量池余额保留不发' };
+  }
   const { value, replay } = db.idempotency.run(`leaderDividend:${key}`, () => {
     const pool = leaderPoolBalanceFen(db);
     if (pool < 0) {

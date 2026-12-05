@@ -117,6 +117,9 @@ test('转账通道挂接：提交失败标记 submit_failed 且不阻塞记账',
 
 test('团队长池分配跑批：按贡献权重发放至收益余额，池守恒、幂等', () => {
   const db = createStore();
+  // 新口径（2026-12-05）：默认 commissionPlanA.leader=0 时池分配被守卫关闭；
+  // 本用例测启用态的分配机制，显式把开关设回含团队长比例的方案
+  db.switches.set('commissionPlanA', PLAN);
   commission.bookCommission(db, { orderId: 'o1', baseFen: 10000, plan: PLAN, indirectEnabled: false, directUserId: 'u1', leaderUserId: 'L1' });
   commission.bookCommission(db, { orderId: 'o2', baseFen: 10000, plan: PLAN, indirectEnabled: false, directUserId: 'u2', leaderUserId: 'L2' });
   const noLeader = commission.bookCommission(db, { orderId: 'o3', baseFen: 5000, plan: PLAN, indirectEnabled: false, directUserId: 'u3', leaderUserId: null });

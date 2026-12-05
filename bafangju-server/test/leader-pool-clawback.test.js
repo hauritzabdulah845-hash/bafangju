@@ -14,6 +14,9 @@ const svc = require('../src/services');
 const PLAN = { platform: 0.02, leader: 0.08, direct: 0.70, indirect: 0.20 };
 
 function setupOrder(db) {
+  // 新口径（2026-12-05）：默认 commissionPlanA.leader=0，池分配被守卫关闭；
+  // 本文件测的是「团队长池启用时」的分配/扣回机制，须显式把开关设回含团队长比例的方案
+  db.switches.set('commissionPlanA', PLAN);
   db.users.insert({ id: 'buyer', nickname: 'buyer' });
   db.users.insert({ id: 'L1', nickname: 'L1' });
   const order = db.orders.insert({
@@ -65,6 +68,7 @@ test('高-9：池未分配时退款只退池、不动团队长账户', () => {
 
 test('高-9：负池时 distributeLeaderPoolJob 跳过并留审计告警', () => {
   const db = createStore();
+  db.switches.set('commissionPlanA', PLAN); // 同上：启用团队长池后才走负池分支（默认 leader=0 时先被关闭守卫拦截）
   db.leaderPoolFlows.insert({ direction: 'out', leaderId: 'L1', fen: 100, ref: 'legacy', ts: new Date().toISOString() });
   const r = commission.distributeLeaderPoolJob(db, { batchKey: 'b2' });
   assert.strictEqual(r.paidFen, 0);

@@ -57,10 +57,12 @@ test('分佣基数不超过周期可分配收益（平台不亏）', () => {
   assert.ok(svc.platformBalanceFen(db) >= 0);
 });
 
-test('无推广人：直推 70% 与团队长 8% 归平台留存，不再消失/沉淀', () => {
+test('无推广人：直推 70% 归平台留存，不再消失/沉淀（新口径：团队长默认 0）', () => {
   const db = setup();
   runCycle(db);
   const recs = db.commissionRecords.all();
+  // 新口径（2026-12-05）：默认方案 leader=0、platform=10%，每单团队长份额恒为 0
+  assert.ok(recs.every((r) => r.splitFen.leader === 0), '默认方案下团队长份额应恒为 0');
   assert.ok(recs.filter((r) => r.baseFen > 0).every((r) => r.unattributedFen > 0), '无推广人时份额应计入未归属');
   assert.ok(svc.platformBalanceFen(db) > 0);
   // 不再产生 leaderId 为空的团队长池流水（原实现会永久沉淀）

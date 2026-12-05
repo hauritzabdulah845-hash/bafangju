@@ -20,7 +20,11 @@ const DEFAULTS = {
   queueDividendDailyRatio: 0.05,
   queueDividendDailySeats: 100,
   // 分佣比例（方案 A，V3.3 §4.5）
-  commissionPlanA: { platform: 0.02, leader: 0.08, direct: 0.70, indirect: 0.20 },
+  // 提审前合规决策（2026-12-05）：团队长池按链上 V2+ 分配属微信「团队计酬」风险且文案未披露，
+  // 默认关闭——leader 改 0、差额并入 platform（平台 10% / 直推 70% / 间推 20% / 团队长 0%，和=1）。
+  // ⚠️ 生产 DB 已有旧开关值时代码默认不生效（库内值优先）：部署后须调 GET /api/admin/switches
+  // 核对 commissionPlanA，仍为旧值则 POST /api/admin/switches 改为此口径。
+  commissionPlanA: { platform: 0.10, leader: 0, direct: 0.70, indirect: 0.20 },
   // 方案 B：异业联盟商家服务分佣（V3.6，券核销/次卡服务）
   commissionPlanB: { platform: 0.10, leader: 0.10, direct: 0.70, indirect: 0.10 },
   // 联盟券计费（V4.5 改为默认免费）：

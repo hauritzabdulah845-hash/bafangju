@@ -55,6 +55,7 @@ const AUDIT_META = {
   'dividend.clawback': ['warn', '分红回拨', 'pay'],
   'leader_dividend.paid': ['warn', '领导分红发放', 'pay'],
   'leader_dividend.negative_pool': ['alert', '团队长池为负告警', 'pay'],
+  'leader_dividend.disabled': ['warn', '团队长池分配已关闭（比例为0，存量保留）', 'pay'],
   'leader_pool.clawback': ['alert', '团队长分红退款扣回', 'pay'],
   'merchant.login_locked': ['alert', '商家登录被限流锁定', 'account'],
   'merchant.login_lock_triggered': ['alert', '商家登录触发锁定', 'account'],
