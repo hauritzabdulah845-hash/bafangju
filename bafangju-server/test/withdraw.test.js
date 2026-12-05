@@ -1,9 +1,9 @@
 'use strict';
 /**
  * 提现与结算合规测试：
- * 1) 未开通提现时拒绝；2) 挂账账户禁止提现；3) 单笔拆笔 ≤500 元；
+ * 1) 通道关闭时拒绝；2) 挂账账户禁止提现；3) 单笔拆笔 ≤500 元；
  * 4) 单日单用户 ≤2000 元，超出顺延次日；5) 待确认收款超时退回并自动重发；
- * 6) 全程资金守恒（余额+冻结+已发 = 初始）。
+ * 6) 全程资金守恒（余额+冻结+已发 = 初始）；7) 管理员驳回退回未发放部分。
  */
 const test = require('node:test');
 const assert = require('node:assert');
@@ -14,10 +14,11 @@ function fundUser(db, userId, balanceFen) {
   db.earnings.insert({ id: userId, balanceFen, frozenFen: 0 });
 }
 
-test('提现通道未开通时拒绝（上线初期合规默认）', () => {
+test('提现通道关闭时拒绝（维护中）', () => {
   const db = createStore();
+  db.switches.set('withdrawEnabled', false);
   fundUser(db, 'u1', 100000);
-  assert.throws(() => withdraw.applyWithdraw(db, { userId: 'u1', fen: 5000, idempotencyKey: 'a1' }), /尚未开通/);
+  assert.throws(() => withdraw.applyWithdraw(db, { userId: 'u1', fen: 5000, idempotencyKey: 'a1' }), /维护中/);
 });
 
 test('挂账/风控账户禁止提现', () => {
@@ -103,4 +104,36 @@ test('资金守恒：申请-退回-重发全程 余额+冻结+已发 = 初始', 
   const acc = db.earnings.get('u1');
   const issued = db.withdrawTransfers.where((t) => t.userId === 'u1' && t.status !== 'expired_refunded').reduce((s, t) => s + t.fen, 0);
   assert.strictEqual(acc.balanceFen + acc.withdrawFrozenFen + issued, init);
+});
+
+test('管理员驳回：未发放部分退回余额，已发笔不受影响，资金守恒', () => {
+  const db = createStore();
+  db.switches.set('withdrawEnabled', true);
+  fundUser(db, 'u1', 300000);
+  const { request } = withdraw.applyWithdraw(db, { userId: 'u1', fen: 300000, idempotencyKey: 'a7' });
+  withdraw.approveWithdraw(db, { requestId: request.id, date: '2026-10-24' }); // 当日发 200000，剩 100000
+  const acc = db.earnings.get('u1');
+  assert.strictEqual(acc.balanceFen, 0);
+  const r = withdraw.rejectWithdraw(db, { requestId: request.id, note: '风控复核不通过', operator: 'admin' });
+  assert.strictEqual(r.refundFen, 100000);
+  assert.strictEqual(r.request.status, 'rejected');
+  assert.strictEqual(acc.balanceFen, 100000); // 未发放部分退回
+  assert.strictEqual(acc.withdrawFrozenFen, 0); // 冻结全额释放
+  const issued = db.withdrawTransfers.where((t) => t.userId === 'u1' && t.status !== 'expired_refunded').reduce((s, t) => s + t.fen, 0);
+  assert.strictEqual(acc.balanceFen + acc.withdrawFrozenFen + issued, 300000);
+  // 已驳回不可再发放/再驳回
+  assert.throws(() => withdraw.approveWithdraw(db, { requestId: request.id }), /已驳回/);
+  assert.throws(() => withdraw.rejectWithdraw(db, { requestId: request.id, note: 'x' }), /不可驳回/);
+});
+
+test('驳回待发放单：全额退回；驳回必须填原因', () => {
+  const db = createStore();
+  db.switches.set('withdrawEnabled', true);
+  fundUser(db, 'u1', 50000);
+  const { request } = withdraw.applyWithdraw(db, { userId: 'u1', fen: 50000, idempotencyKey: 'a8' });
+  assert.throws(() => withdraw.rejectWithdraw(db, { requestId: request.id, note: '' }), /原因/);
+  const r = withdraw.rejectWithdraw(db, { requestId: request.id, note: '异常订单复核' });
+  assert.strictEqual(r.refundFen, 50000);
+  assert.strictEqual(db.earnings.get('u1').balanceFen, 50000);
+  assert.strictEqual(db.earnings.get('u1').withdrawFrozenFen, 0);
 });

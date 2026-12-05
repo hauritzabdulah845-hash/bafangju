@@ -797,6 +797,16 @@ module.exports = function register(app, ctx) {
     } catch (e) { res.status(400).json({ error: e.message }); }
   });
 
+  // 驳回提现单（异常处理）：未发放部分退回可提现余额
+  app.post('/api/admin/withdraw/reject', (req, res) => {
+    try {
+      const result = withdraw.rejectWithdraw(db, {
+        requestId: req.body.requestId, note: req.body.note, operator: req.body.operator || 'admin',
+      });
+      res.json({ ok: true, refundFen: result.refundFen, request: result.request });
+    } catch (e) { res.status(400).json({ error: e.message }); }
+  });
+
   app.post('/api/admin/jobs/issue-queued', (req, res) => {
     // 每日跑批：对所有"发放中"提现单尝试补发（顺延部分）
     const date = req.body.date || bizdate.today();

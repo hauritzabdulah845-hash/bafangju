@@ -287,7 +287,9 @@ module.exports = function register(app, ctx) {
     try {
       const { request, replay } = withdraw.applyWithdraw(db, { ...req.body, userId: req.user.id });
       audit(db, `user:${req.user.id}`, 'withdraw.apply', { fen: request.fen });
-      res.json({ ok: true, replay, request });
+      // 申请后系统自动发放（无人工审核前置）：拆笔同日发完，超日限额部分次日自动发放
+      const issue = replay ? null : withdraw.approveWithdraw(db, { requestId: request.id, operator: 'system:auto' });
+      res.json({ ok: true, replay, request, issue });
     } catch (e) { res.status(400).json({ error: e.message }); }
   });
   app.post('/api/user/withdraw/confirm', requireUser, (req, res) => {

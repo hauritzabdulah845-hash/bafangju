@@ -1,9 +1,10 @@
 'use strict';
 /**
- * 提现与结算（商家转账记账模拟，V3.3 §4.5/§6/待确认 19）—— 合规要点：
- * - 分佣不入微信分账，累计在收益账户余额；提现走"商家转账"通道（生产替换真实 API，本层只做记账与限额）；
- * - 单笔上限（默认 500 元）、单日单用户上限（默认 2000 元）：超限自动拆笔/顺延次日发放；
- * - 每笔转账后进入"待用户确认收款"状态，超时未确认 → 退回余额并自动重发；
+ * 提现与结算（商家转账，V3.3 §4.5/§6/待确认 19）—— 合规要点：
+ * - 分佣不入微信分账，累计在收益账户余额；提现走"商家转账"通道（真实 API 见 transfer.js，本层做记账与限额）；
+ * - 申请后系统自动发放（无人工审核前置）：单笔上限（默认 500 元）自动拆笔同日发完，
+ *   单日单用户上限（默认 2000 元）超出部分次日自动发放；异常单（挂账等）申请时拦截，管理员可驳回退回；
+ * - 每笔转账后进入"待用户确认收款"状态（微信官方确认页，24 小时），超时未确认 → 退回余额并自动重发；
  * - 有挂账（debtFen>0 / withdrawBlocked）的账户禁止提现（§4.7 退款扣回护栏）；
  * - 全链路幂等 + 审计，账实分离：本模块只改记账余额，真实资金变动由转账回执驱动。
  */
@@ -58,10 +59,10 @@ function dailyIssuedFen(db, userId, date) {
     .reduce((s, t) => s + t.fen, 0);
 }
 
-/** 申请提现：余额扣减 → 生成提现单（待审核）。幂等。 */
+/** 申请提现：余额扣减 → 生成提现单（待发放，路由层随即自动发放）。幂等。 */
 function applyWithdraw(db, { userId, fen, idempotencyKey }) {
   if (switchVal(db, 'withdrawEnabled') !== true) {
-    throw new Error('提现通道尚未开通（商户入驻满 90 天后开放，敬请关注公告）');
+    throw new Error('提现通道维护中，请稍后再试');
   }
   if (!Number.isInteger(fen) || fen < switchVal(db, 'withdrawMinFen')) {
     throw new Error(`提现金额须为整数分且不低于最低限额（${switchVal(db, 'withdrawMinFen')} 分）`);
@@ -84,13 +85,53 @@ function applyWithdraw(db, { userId, fen, idempotencyKey }) {
   return { request, replay };
 }
 
-/** 审核通过：按单笔/单日限额拆笔发放；当日额度不足的部分留在单内顺延（由 jobs/issue-queued 次日再发）。 */
+/**
+ * 发放提现单：按单笔/单日限额拆笔发放；当日额度不足的部分留在单内次日自动发放
+ * （由 jobs/issue-queued 次日再发）。申请后由系统自动调用（无人工审核前置）；
+ * 管理员对历史 pending_review 单亦可手动调用。已完成单重复调用幂等返回。
+ */
 function approveWithdraw(db, { requestId, operator = 'admin', date }) {
   const req = db.withdrawRequests.get(requestId);
-  if (!req || req.status !== 'pending_review') throw new Error('提现单状态不可审核');
-  req.status = 'approved';
-  audit(db, operator, 'withdraw.approve', { requestId });
+  if (!req) throw new Error('提现单不存在');
+  if (req.status === 'done') return { issuedFen: 0, deferredFen: 0, done: true };
+  if (req.status === 'rejected') throw new Error('提现单已驳回，不可发放');
+  if (req.status === 'pending_review') {
+    req.status = 'approved';
+    audit(db, operator, 'withdraw.approve', { requestId });
+  }
   return issueQueuedWithdrawals(db, { requestId, date });
+}
+
+/**
+ * 驳回提现单（管理员异常处理）：未发放部分退回可提现余额并释放冻结，站内消息通知。
+ * 已发出的转账笔不受影响（仍可确认收款）；submit_failed 笔保留可重试（其金额未退回，不重复出款）。
+ */
+function rejectWithdraw(db, { requestId, note, operator = 'admin' }) {
+  const req = db.withdrawRequests.get(requestId);
+  if (!req) throw new Error('提现单不存在');
+  if (!['pending_review', 'approved', 'issuing'].includes(req.status)) {
+    throw new Error('提现单状态不可驳回');
+  }
+  if (!note) throw new Error('驳回必须填写原因');
+  const refundFen = req.remainingFen;
+  const acc = db.earnings.get(req.userId);
+  if (acc) {
+    acc.balanceFen += refundFen;
+    // 冻结释放口径：未发完的单冻结含全额；已发完后超时退回重入的单冻结只含退回部分
+    const frozenRelease = req.issuedAllAt ? refundFen : req.fen;
+    acc.withdrawFrozenFen = Math.max(0, (acc.withdrawFrozenFen || 0) - frozenRelease);
+  }
+  req.status = 'rejected';
+  req.remainingFen = 0;
+  req.rejectNote = String(note).slice(0, 200);
+  req.rejectedAt = new Date().toISOString();
+  if (refundFen > 0) {
+    db.earningFlows.insert({ userId: req.userId, fen: refundFen, status: 'withdraw_reject_refund', ref: `withdraw:${req.id}`, ts: new Date().toISOString() });
+  }
+  pushMsg(db, req.userId, 'withdraw_rejected', '提现申请未通过',
+    `原因：${req.rejectNote}。未发放金额 ${(refundFen / 100).toFixed(2)} 元已退回可提现余额。`);
+  audit(db, operator, 'withdraw.reject', { requestId, refundFen, note: req.rejectNote });
+  return { request: req, refundFen };
 }
 
 /**
@@ -134,11 +175,12 @@ function issueQueuedWithdrawals(db, { requestId, date }) {
   if (issuedFen > 0) {
     req.status = 'issuing';
     pushMsg(db, req.userId, 'withdraw_issued', '提现已发起',
-      `本期已发放 ${(issuedFen / 100).toFixed(2)} 元，请在 ${switchVal(db, 'transferConfirmTimeoutHours')} 小时内确认收款，超时自动退回并重发。`);
+      `本期已发放 ${(issuedFen / 100).toFixed(2)} 元至微信零钱，如需确认收款请在微信官方页面 ${switchVal(db, 'transferConfirmTimeoutHours')} 小时内确认，超时自动退回并重发。`);
     audit(db, 'system', 'withdraw.issue', { requestId, issueDate, issuedFen });
   }
   if (req.remainingFen === 0) {
     req.status = 'done';
+    req.issuedAllAt = new Date().toISOString();
     const acc = db.earnings.get(req.userId);
     acc.withdrawFrozenFen -= req.fen;
     audit(db, 'system', 'withdraw.done', { requestId, fen: req.fen });
@@ -167,11 +209,22 @@ function expireStaleTransfers(db, { now = Date.now(), date } = {}) {
   const affectedRequests = new Set();
   for (const t of stale) {
     t.status = 'expired_refunded';
+    const req = db.withdrawRequests.get(t.requestId);
+    if (req && req.status === 'rejected') {
+      // 已驳回单的在途转账超时：微信侧自动退回商户，记账直接退回用户可提现余额，不再重发
+      const acc = db.earnings.get(t.userId);
+      if (acc) acc.balanceFen += t.fen;
+      db.earningFlows.insert({ userId: t.userId, fen: t.fen, status: 'withdraw_expire_refund', ref: `withdraw:${t.requestId}`, ts: new Date().toISOString() });
+      expiredFen += t.fen;
+      pushMsg(db, t.userId, 'withdraw_expired', '转账超时已退回',
+        `${(t.fen / 100).toFixed(2)} 元转账超时未确认，已退回可提现余额。`);
+      audit(db, 'system', 'withdraw.expire_refund', { transferId: t.id, fen: t.fen, rejectedRequest: true });
+      continue;
+    }
     // 资金回到提现冻结（提现承诺未完成，不退回可支配余额，防止双计）
     const acc = db.earnings.get(t.userId);
     acc.withdrawFrozenFen += t.fen;
     expiredFen += t.fen;
-    const req = db.withdrawRequests.get(t.requestId);
     if (req) {
       req.status = 'approved'; // 重新进入发放流程
       req.remainingFen += t.fen;
@@ -209,4 +262,4 @@ function withdrawStatus(db, userId) {
   };
 }
 
-module.exports = { applyWithdraw, approveWithdraw, issueQueuedWithdrawals, confirmTransfer, expireStaleTransfers, dailyIssuedFen, withdrawStatus, bindReceiver, receiverOf };
+module.exports = { applyWithdraw, approveWithdraw, rejectWithdraw, issueQueuedWithdrawals, confirmTransfer, expireStaleTransfers, dailyIssuedFen, withdrawStatus, bindReceiver, receiverOf };

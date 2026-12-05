@@ -1,5 +1,4 @@
-// admin-withdraw.js —— 提现审核（提现单 / 转账笔 / 收款人绑定）
-// ==================== 提现审核 ====================
+// admin-withdraw.js —— 提现管理（提现单 / 转账笔 / 收款人绑定）；申请后系统自动发放，管理员仅处理异常单
 async function loadWithdraws() {
   const data = await authed('/api/admin/withdraw/requests').then((r) => r.json());
   const list = data.requests || data;
@@ -10,7 +9,7 @@ async function loadWithdraws() {
     const rec = receivers[r.userId];
     const bind = rec ? (rec.bound ? `<span class="tag green">已绑定</span> ${escHtml((rec.name || '') + ' ' + (rec.openid || '').slice(0, 8) + '…')}` : '<span class="tag danger">未绑定</span>') : '-';
     return `<tr><td class="muted">${r.id}</td><td>${escHtml(r.userId)}</td><td class="money">${yuan(r.fen)}</td><td><span class="tag ${c}">${t}</span></td><td>${yuan(r.remainingFen)}</td><td class="muted">${escHtml(r.appliedAt)}</td><td>${bind}</td>
-      <td>${r.status === 'pending_review' ? `<button class="sm" data-act="approve" data-id="${escHtml(r.id)}">通过</button>` : ''}</td></tr>`;
+      <td>${r.status === 'pending_review' ? `<button class="sm" data-act="approve" data-id="${escHtml(r.id)}">通过</button>` : ''}${['pending_review', 'approved', 'issuing'].includes(r.status) ? ` <button class="sm ghost" data-act="rejectWithdraw" data-id="${escHtml(r.id)}">驳回</button>` : ''}</td></tr>`;
   }).join('') || '<tr><td colspan="8"><div class="empty"><div class="e-icon">💰</div>暂无提现申请</div></td></tr>';
 }
 async function loadTransfers() {
@@ -45,6 +44,13 @@ async function retryTransfers() {
 async function approve(id) {
   const r = await post('/api/admin/withdraw/approve', { requestId: id });
   r.error ? toast('失败：' + r.error, 'err') : toast(`已通过：本次发 ${yuan(r.issuedFen)}，剩余 ${yuan(r.deferredFen)} 次日接着发`);
+  loadWithdraws(); loadOverview();
+}
+async function rejectWithdraw(id) {
+  const note = prompt('驳回原因（必填，未发放金额将退回用户可提现余额）：');
+  if (!note) return;
+  const r = await post('/api/admin/withdraw/reject', { requestId: id, note });
+  r.error ? toast('失败：' + r.error, 'err') : toast(`已驳回：退回 ${yuan(r.refundFen)}`);
   loadWithdraws(); loadOverview();
 }
 
