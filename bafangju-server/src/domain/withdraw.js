@@ -65,6 +65,11 @@ function applyWithdraw(db, { userId, fen, idempotencyKey }) {
   if (switchVal(db, 'withdrawEnabled') !== true) {
     throw new Error('提现通道维护中，请稍后再试');
   }
+  // 拒审根因修复（通道未配置假成功）：生产未配齐商家转账材料时申请直接报错，
+  // 不扣余额、不建单——避免「已完成但钱不到账」的假成功（mock/开发态 provider 不拦截）
+  if (db._transferProvider && db._transferProvider.name === 'unconfigured') {
+    throw new Error('提现通道未就绪，请稍后重试');
+  }
   const key = String(idempotencyKey == null ? '' : idempotencyKey).trim();
   if (!key) throw new Error('idempotencyKey 必填（提现幂等键，缺失不受理）');
   if (!Number.isInteger(fen) || fen < switchVal(db, 'withdrawMinFen')) {
@@ -160,13 +165,26 @@ function issueQueuedWithdrawalsInner(db, { requestId, date }) {
   const issueDate = date || bizdate.today();
   const perTxn = switchVal(db, 'withdrawPerTxnLimitFen');
   const dailyCap = switchVal(db, 'withdrawDailyLimitFen');
+  const minFen = switchVal(db, 'withdrawMinFen');
   // 高-5：非正限额会让拆笔循环 remaining 不减反增 → 死循环挂死进程，发放前抛错拦截
   if (!Number.isInteger(perTxn) || perTxn <= 0) throw new Error(`单笔提现限额非法（${perTxn}），须为正整数分`);
   if (!Number.isInteger(dailyCap) || dailyCap <= 0) throw new Error(`单日提现限额非法（${dailyCap}），须为正整数分`);
+  if (!Number.isInteger(minFen) || minFen <= 0) throw new Error(`最低提现限额非法（${minFen}），须为正整数分`);
   let quota = dailyCap - dailyIssuedFen(db, req.userId, issueDate);
   let issuedFen = 0;
-  while (req.remainingFen > 0 && quota >= Math.min(perTxn, req.remainingFen)) {
-    const fen = Math.min(perTxn, req.remainingFen, quota);
+  let okFen = 0; // 实际提交成功（未同步失败退回）的金额，用于「已发起」通知口径
+  // 拒审根因修复（拆笔尾巴）：旧条件 quota >= min(perTxn, remaining) 使当日剩余额度
+  // 不足一整笔时一分不发。改为额度内有多少发多少（尾笔按剩余额度发放），
+  // 仅当剩余额度 < 最低限额时才顺延；拆笔后尾巴 < 最低限额时并入本笔或整笔顺延。
+  while (req.remainingFen > 0 && quota >= minFen) {
+    let fen = Math.min(perTxn, req.remainingFen, quota);
+    if (req.remainingFen - fen > 0 && req.remainingFen - fen < minFen) {
+      const adjusted = req.remainingFen - minFen;
+      if (adjusted >= minFen && adjusted <= quota) fen = adjusted;
+      else if (req.remainingFen <= quota) fen = req.remainingFen;
+      else break; // 本笔发了会留 < 最低限额的尾巴且整笔超额度，整笔顺延次日
+    }
+    if (fen < minFen) break;
     // 收款人 openid 随单携带（真实转账通道必需；缺失时由 hook 标记 submit_failed，补录后重试）
     const recAcc = db.earnings.get(req.userId);
     const t = db.withdrawTransfers.insert({
@@ -184,6 +202,18 @@ function issueQueuedWithdrawalsInner(db, { requestId, date }) {
       try { db._transferHook(t); } catch (e) {
         t.status = 'submit_failed';
         t.submitError = String(e.message || e);
+        // 拒审根因修复：同步抛错 = 转账确定未提交微信（如通道未配置），金额自动退回
+        // 可提现余额并释放冻结，不卡「提交失败」；异步失败（已提交待回执）仍走重试/查单
+        const acc2 = db.earnings.get(req.userId);
+        if (acc2) {
+          acc2.balanceFen += fen;
+          acc2.withdrawFrozenFen = Math.max(0, (acc2.withdrawFrozenFen || 0) - fen);
+        }
+        t.refundedAt = new Date().toISOString();
+        db.earningFlows.insert({ userId: req.userId, fen, status: 'withdraw_submit_fail_refund', ref: `withdraw:${requestId}`, ts: new Date().toISOString() });
+        pushMsg(db, req.userId, 'withdraw_failed', '提现打款失败',
+          `${(fen / 100).toFixed(2)} 元打款失败，金额已自动退回可提现余额，可重新申请。`);
+        audit(db, 'system', 'withdraw.submit_fail_refund', { transferId: t.id, requestId, fen, error: t.submitError });
       }
     }
     // 中-14：发放补写 earningFlows（备忘流水：余额已在申请时 withdraw_freeze 扣减，
@@ -192,12 +222,13 @@ function issueQueuedWithdrawalsInner(db, { requestId, date }) {
     req.remainingFen -= fen;
     quota -= fen;
     issuedFen += fen;
+    if (t.status !== 'submit_failed') okFen += fen;
   }
-  if (issuedFen > 0) {
+  if (okFen > 0) {
     req.status = 'issuing';
     pushMsg(db, req.userId, 'withdraw_issued', '提现已发起',
-      `本期已发放 ${(issuedFen / 100).toFixed(2)} 元至微信零钱，如需确认收款请在微信官方页面 ${switchVal(db, 'transferConfirmTimeoutHours')} 小时内确认，超时自动退回并重发。`);
-    audit(db, 'system', 'withdraw.issue', { requestId, issueDate, issuedFen });
+      `本期已发放 ${(okFen / 100).toFixed(2)} 元至微信零钱，如需确认收款请在微信官方页面 ${switchVal(db, 'transferConfirmTimeoutHours')} 小时内确认，超时自动退回并重发。`);
+    audit(db, 'system', 'withdraw.issue', { requestId, issueDate, issuedFen: okFen });
   }
   if (req.remainingFen === 0) {
     req.status = 'done';
@@ -295,12 +326,15 @@ function withdrawStatus(db, userId) {
   const transfers = db.withdrawTransfers.where((t) => t.userId === userId)
     .sort((a, b) => (a.issuedAt < b.issuedAt ? 1 : -1));
   const acc = db.earnings.get(userId) || {};
+  const rec = receiverOf(db, userId);
   return {
     requests,
     transfers,
     balanceFen: acc.balanceFen || 0,
     withdrawFrozenFen: acc.withdrawFrozenFen || 0,
     withdrawEnabled: switchVal(db, 'withdrawEnabled') === true,
+    // 收款绑定状态（拒审根因修复：前端据此提示未绑定用户先绑定，避免申请后才失败）
+    receiver: { bound: rec.bound, name: rec.name },
     limits: {
       perTxnFen: switchVal(db, 'withdrawPerTxnLimitFen'),
       dailyFen: switchVal(db, 'withdrawDailyLimitFen'),

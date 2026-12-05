@@ -291,6 +291,17 @@ module.exports = function register(app, ctx) {
   });
   app.post('/api/user/withdraw/apply', requireUser, requireRecentAuth, (req, res) => {
     try {
+      // 拒审根因修复：收款微信未绑定（登录自动绑定失败）时先用登录 openid 现场补绑，
+      // 补绑仍失败才拦截并明确提示，不再受理后发放失败卡冻结
+      if (!withdraw.receiverOf(db, req.user.id).bound) {
+        const u = db.users.get(req.user.id) || {};
+        if (u.openid) {
+          try { withdraw.bindReceiver(db, { userId: req.user.id, openid: u.openid, operator: 'apply_auto' }); } catch (_) { /* 落入下方拦截 */ }
+        }
+        if (!withdraw.receiverOf(db, req.user.id).bound) {
+          return res.status(400).json({ error: '收款微信未绑定，请退出重新登录后重试' });
+        }
+      }
       const { request, replay } = withdraw.applyWithdraw(db, {
         userId: req.user.id, fen: req.body?.fen, idempotencyKey: req.body?.idempotencyKey,
       });

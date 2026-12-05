@@ -409,6 +409,10 @@ module.exports = function register(app, ctx) {
       if (!lastLogin || Date.now() - lastLogin > 24 * 3600 * 1000) {
         return res.status(401).json({ error: '登录已过期，请重新登录后重试', code: 'REAUTH_REQUIRED' });
       }
+      // 拒审根因修复：未绑定收款微信时申请前拦截并引导绑定，不再受理后发放失败卡冻结
+      if (!withdraw.receiverOf(db, req.merchant.id).bound) {
+        return res.status(400).json({ error: '请先绑定收款微信后再提现', code: 'RECEIVER_NOT_BOUND' });
+      }
       const { request, replay } = withdraw.applyWithdraw(db, {
         userId: req.merchant.id, fen: req.body?.fen, idempotencyKey: req.body?.idempotencyKey,
       });

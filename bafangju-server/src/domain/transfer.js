@@ -228,6 +228,14 @@ function attachIfConfigured(db, env = process.env) {
   const provider = getTransferProvider(env);
   db._transferProvider = provider; // 路由层查单确认据此判断是否走真实通道（高-8）
   if (provider.name === 'mock') return provider; // 开发态不挂接，保持现行为
+  if (provider.name === 'unconfigured') {
+    // 拒审根因修复：未配置时同步抛错（转账确定未提交），withdraw 层据此自动退回冻结，
+    // 不再异步标记 submit_failed 后卡钱；apply 层另有通道校验提前拦截
+    db._transferHook = () => {
+      throw new Error('商家转账未配置（缺少 WX_MCHID/WX_MERCHANT_SERIAL/WX_PRIVATE_KEY/WX_APIV3_KEY 等商户材料）');
+    };
+    return provider;
+  }
   db._transferHook = (transferRow) => {
     provider.submitTransfer({
       transferNo: transferRow.transferNo,
@@ -269,6 +277,8 @@ function retryFailedTransfers(db) {
   const failed = db.withdrawTransfers.where((t) => t.status === 'submit_failed');
   const results = [];
   for (const t of failed) {
+    // 已自动退回余额的失败笔不再重试（防重复出款），用户重新申请即可
+    if (t.refundedAt) { results.push({ transferId: t.id, retried: false, reason: '已自动退回余额，请重新申请' }); continue; }
     if (!db._transferHook) { results.push({ transferId: t.id, retried: false, reason: '未挂接真实转账通道' }); continue; }
     // 刷新收款绑定（补录后重试的关键步骤）
     const acc = db.earnings.get(t.userId);
