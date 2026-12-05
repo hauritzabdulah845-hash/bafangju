@@ -139,6 +139,7 @@ const AUDIT_META = {
   'job.settle_commission': ['info', '到期佣金解冻', 'job'],
   daily_jobs: ['info', '每日自动任务汇总', 'job'],
   'daily_jobs_error': ['alert', '每日自动任务失败', 'job'],
+  'daily_jobs_step_error': ['alert', '每日自动任务单步失败', 'job'],
   // 账号管理
   'admin.login': ['info', '管理员登录', 'account'],
   'admin.login_failed': ['alert', '管理员登录失败', 'account'],

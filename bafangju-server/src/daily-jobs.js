@@ -2,8 +2,8 @@
 /**
  * 每日跑批（开发版内置调度；生产替换为 crontab / 任务框架）。
  * 合规要点：
- * - 幂等：以自然日为键，同一自然日只执行一次；
- * - 单步异常只记审计不中断其余步骤，避免一个子任务失败导致当日全部资金动作停摆；
+ * - 幂等：以「自然日+子步」为键（中-26），同一自然日每子步只执行一次；
+ * - 单步异常只记审计不中断其余步骤，失败子步在下分钟调度时单独重试，避免整天资金动作停摆；
  * - 所有资金相关子任务（分红/提现/分佣结算/自动收货）均为域模块内的幂等实现，重复执行不会重复发放。
  */
 module.exports = function createDailyJobs(ctx) {
@@ -39,41 +39,75 @@ module.exports = function createDailyJobs(ctx) {
         .then(() => ctx.sweepProcessingRefunds({ operator: 'system:cron' }))
         .catch((e) => audit(db, 'system:cron', 'refund.sweep_error', { error: e.message }));
     }
-    if (state.lastDate === today) return;
-    // 同日幂等（S3）：幂等键随库持久化，进程重启后当天不会把资金类步骤再跑一遍
-    const { replay } = db.idempotency.run(`dailyJobs:${today}`, () => {
-      state.lastDate = today;
+    // 中-26：各子步独立 try + 独立幂等键——单步失败只记审计并在下一分钟调度时单独重试，
+    // 不再整批被幂等键缓存导致当日全部资金步骤跳过。已完成子步靠持久化幂等键回放（重启不重跑）。
+    state.lastDate = today;
+    const yesterday = bizdate.yesterday();
+    const results = {};
+    const runStep = (name, fn) => {
       try {
-        const yesterday = bizdate.yesterday();
-        const activeUsers = svc.snapshotActivity(db, yesterday);
-        // 30 天完成奖励（V3.15）：近 N 天有 N 个不同日期完成任务 → 奖励贡献值，每窗口只发一次
-        const streak = svc.runTaskStreakBonus(db, { date: today });
-        const div = dividend.dailyPayout(db, {
-          date: today,
-          poolBalanceFen: svc.poolBalanceFen(db),
-          dailyRatio: db.switches.get('queueDividendDailyRatio'),
-          maxSeats: db.switches.get('queueDividendDailySeats'),
-          isUserActive: (userId, d) => svc.isUserActive(db, userId, d),
-        });
-        withdraw.expireStaleTransfers(db, { date: today });
-        const queued = db.withdrawRequests.where((r) => ['approved', 'issuing'].includes(r.status))
-          .map((r) => withdraw.issueQueuedWithdrawals(db, { requestId: r.id, date: today }));
-        // 分佣到期结算（V3.4）：修掉"推广收益永远冻结"的问题
-        const settledCommission = commission.settleDue(db, { afterHours: db.switches.get('settleAfterHours') });
-        // 广告档期到期释放（V3.4）：修掉"广告位一次性投放后永久占用"
-        const releasedAds = merchant.releaseExpiredAdSlots(db);
-        // 自动收货（V3.5）：发货超时未确认 → 自动完成，售后期才起算
-        const autoReceived = fulfillment.autoReceiveShipped(db, { days: db.switches.get('autoReceiveDays') });
-        // 上传每日配额计数清理（P0-3）：只保留当天的计数，历史行不无限堆积
-        upload.purgeExpiredQuota(db);
-        audit(db, 'cron', 'daily_jobs', { date: today, yesterday, activeUsers, streakBonus: streak.awarded, dividendPaid: div.paidFen || 0, withdrawIssued: queued.length, commissionSettled: settledCommission.length, adsReleased: releasedAds.length, ordersAutoReceived: autoReceived.length });
-        return { date: today };
+        const { value, replay } = db.idempotency.run(`dailyJobs:${today}:${name}`, fn);
+        results[name] = { ok: true, replay, value };
       } catch (e) {
-        audit(db, 'cron', 'daily_jobs_error', { error: e.message });
-        return { date: today, error: e.message };
+        audit(db, 'cron', 'daily_jobs_step_error', { date: today, step: name, error: e.message });
+        results[name] = { ok: false, error: e.message };
       }
+      return results[name];
+    };
+    runStep('snapshotActivity', () => svc.snapshotActivity(db, yesterday));
+    // 30 天完成奖励（V3.15）：近 N 天有 N 个不同日期完成任务 → 奖励贡献值，每窗口只发一次
+    runStep('taskStreakBonus', () => svc.runTaskStreakBonus(db, { date: today }));
+    runStep('dailyPayout', () => dividend.dailyPayout(db, {
+      date: today,
+      poolBalanceFen: svc.poolBalanceFen(db),
+      dailyRatio: db.switches.get('queueDividendDailyRatio'),
+      maxSeats: db.switches.get('queueDividendDailySeats'),
+      isUserActive: (userId, d) => svc.isUserActive(db, userId, d),
+    }));
+    runStep('expireStaleTransfers', () => withdraw.expireStaleTransfers(db, { date: today }));
+    runStep('withdrawIssue', () => {
+      // 逐单隔离：一单发放失败不拖垮其余单；有失败则整步抛错，下分钟重试（已发单靠剩余额度幂等不重发）
+      const errors = [];
+      let issued = 0;
+      for (const r of db.withdrawRequests.where((x) => ['approved', 'issuing'].includes(x.status))) {
+        try {
+          withdraw.issueQueuedWithdrawals(db, { requestId: r.id, date: today });
+          issued += 1;
+        } catch (e) {
+          errors.push({ requestId: r.id, error: e.message });
+          audit(db, 'cron', 'daily_jobs_step_error', { date: today, step: 'withdrawIssue', requestId: r.id, error: e.message });
+        }
+      }
+      if (errors.length > 0) throw new Error(`提现补发 ${errors.length} 单失败：${errors.map((x) => x.requestId).join(',')}`);
+      return { issued };
     });
-    if (replay) state.lastDate = today;
+    // 分佣到期结算（V3.4）：修掉"推广收益永远冻结"的问题
+    runStep('settleDue', () => commission.settleDue(db, { afterHours: db.switches.get('settleAfterHours') }));
+    // 广告档期到期释放（V3.4）：修掉"广告位一次性投放后永久占用"
+    runStep('releaseExpiredAdSlots', () => merchant.releaseExpiredAdSlots(db));
+    // 自动收货（V3.5）：发货超时未确认 → 自动完成，售后期才起算
+    runStep('autoReceiveShipped', () => fulfillment.autoReceiveShipped(db, { days: db.switches.get('autoReceiveDays') }));
+    // 上传每日配额计数清理（P0-3）：只保留当天的计数，历史行不无限堆积
+    runStep('purgeExpiredQuota', () => upload.purgeExpiredQuota(db));
+
+    const failedSteps = Object.entries(results).filter(([, r]) => !r.ok).map(([name]) => name);
+    const val = (name) => (results[name] && results[name].ok ? results[name].value : undefined);
+    const len = (v) => (Array.isArray(v) ? v.length : 0);
+    audit(db, 'cron', 'daily_jobs', {
+      date: today, yesterday, ordersReleased,
+      activeUsers: val('snapshotActivity') || 0,
+      streakBonus: (val('taskStreakBonus') || {}).awarded || 0,
+      dividendPaid: (val('dailyPayout') || {}).paidFen || 0,
+      withdrawIssued: (val('withdrawIssue') || {}).issued || 0,
+      commissionSettled: len(val('settleDue')),
+      adsReleased: len(val('releaseExpiredAdSlots')),
+      ordersAutoReceived: len(val('autoReceiveShipped')),
+      failedSteps,
+    });
+    if (failedSteps.length > 0) {
+      audit(db, 'cron', 'daily_jobs_error', { date: today, failedSteps, error: failedSteps.map((s) => `${s}: ${results[s].error}`).join('；') });
+    }
+    return { date: today, failedSteps, results };
   }
 
   return { runDailyJobsOnce };
