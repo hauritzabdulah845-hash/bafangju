@@ -98,5 +98,6 @@
     "chooseLocation",
     "chooseAddress"
   ],
-  "sitemapLocation": "sitemap.json"
+  "sitemapLocation": "sitemap.json",
+  "__usePrivacyCheck__": true
 }

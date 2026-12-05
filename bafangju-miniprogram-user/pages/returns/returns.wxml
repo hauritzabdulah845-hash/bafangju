@@ -92,4 +92,5 @@
 
     <view class="notice">优惠已直接算在售价里，不形成兑付承诺；退款订单会按平台规则退回对应进度。</view>
   </view>
+  <privacy-popup />
 </view>

@@ -2,5 +2,8 @@
   "navigationBarTitleText": "八方聚",
   "navigationBarBackgroundColor": "#B02A30",
   "navigationBarTextStyle": "white",
-  "backgroundColor": "#F7F8FA"
+  "backgroundColor": "#F7F8FA",
+  "usingComponents": {
+    "privacy-popup": "/components/privacy-popup/privacy-popup"
+  }
 }

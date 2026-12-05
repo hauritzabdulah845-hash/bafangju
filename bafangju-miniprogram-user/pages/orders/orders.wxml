@@ -78,4 +78,5 @@
     </view>
     <view class="t-weak" style="text-align:center;padding:40rpx" wx:if="{{!visibleOrders.length && loading}}">加载中…</view>
   </view>
+  <privacy-popup />
 </view>

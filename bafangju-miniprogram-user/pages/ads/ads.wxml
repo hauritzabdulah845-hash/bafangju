@@ -146,4 +146,5 @@
       <view class="link" bindtap="goHome">回首页 ›</view>
     </view>
   </view>
+  <privacy-popup />
 </view>

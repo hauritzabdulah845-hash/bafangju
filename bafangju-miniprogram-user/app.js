@@ -5,7 +5,10 @@
 // 3. 贡献分单位参考价值仅作公示展示，无任何兑付/兑换入口。
 // 4. 单小程序双角色（V4.0）：商家端以分包 subpkg-merchant 并入本小程序，
 //    商家身份为独立账号体系（merchant_token），与用户微信身份互不干扰、可并存。
+// 5. 隐私授权（致命-5）：app.json 开 __usePrivacyCheck__，未同意隐私政策前
+//    不 wx.login、不调隐私接口；同意由 privacy-popup 组件显式点击完成。
 const api = require('./utils/api');
+const privacy = require('./utils/privacy');
 
 App({
   globalData: {
@@ -18,17 +21,39 @@ App({
     // 商家工作台（分包 subpkg-merchant）：登录态存 storage，App 层只做启动恢复
     merchantId: null,
     merchantName: null,
+    privacyPending: false, // 隐私未同意：tab 页弹窗组件据此展示，登录推迟到同意后
   },
   onLaunch() {
-    this.login();
+    // 隐私授权回调：保存 resolve，由 privacy-popup 组件完成同意/拒绝
+    if (typeof wx.onNeedPrivacyAuthorization === 'function') {
+      wx.onNeedPrivacyAuthorization((resolve) => privacy.onNeed(resolve));
+    }
     // 商家身份恢复：老板既是顾客也是商家，两套登录态并存互不覆盖
     const savedMerchantId = wx.getStorageSync('merchantId');
     if (savedMerchantId) {
       this.globalData.merchantId = savedMerchantId;
       this.globalData.merchantName = wx.getStorageSync('merchantName');
     }
+    // 未同意隐私政策前不登录：等用户在弹窗点「同意并继续」后由组件补调 login()
+    privacy.needAuthorization((need) => {
+      if (need) {
+        this.globalData.privacyPending = true;
+        return;
+      }
+      this.login();
+    });
   },
   login() {
+    // 双保险：隐私未同意时绝不走 wx.login（onNeed 回调 + 组件同意后会再调进来）。
+    // need=false（如基础库判定无需授权）时直接放行，避免 hasAgreed 标记缺失时递归。
+    if (!privacy.hasAgreed() && !this._privacyChecked) {
+      this._privacyChecked = true;
+      privacy.needAuthorization((need) => {
+        if (need) { this.globalData.privacyPending = true; return; }
+        this.login();
+      });
+      return;
+    }
     const cached = wx.getStorageSync('userId');
     const cachedToken = wx.getStorageSync('userToken');
     if (cached && cachedToken) {
@@ -76,6 +101,8 @@ App({
   /** 未登录/会话失效时静默重新登录（下单前调用，成功后执行回调） */
   ensureLogin(cb) {
     if (this.globalData.userId && this.globalData.token) { cb && cb(true); return; }
+    // 隐私未同意时不调 wx.login：等弹窗同意后由组件补调 login()
+    if (this.globalData.privacyPending && !privacy.hasAgreed()) { cb && cb(false); return; }
     this.doLogin(cb);
   },
   loadConfig() {

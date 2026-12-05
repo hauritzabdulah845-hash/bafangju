@@ -131,7 +131,7 @@
 
       <view class="sec">
         <view class="h">十、生效</view>
-        <view class="p">你开始使用本服务即视为已阅读并同意本协议与隐私政策。</view>
+        <view class="p">本协议与隐私政策在你于隐私授权弹窗中显式点击「同意并继续」后生效；未点击同意前，我们不会为你登录或调用需要授权的功能。你不同意时可退出小程序。</view>
       </view>
       </block>
     </block>

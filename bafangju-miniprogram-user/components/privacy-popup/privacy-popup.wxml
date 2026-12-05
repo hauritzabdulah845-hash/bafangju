@@ -1,0 +1,11 @@
+<!-- 隐私授权弹窗：未同意前不登录、不调隐私接口 -->
+<view class="pp-mask" wx:if="{{show}}" catchtouchmove="noop">
+  <view class="pp-box">
+    <view class="pp-title">隐私保护提示</view>
+    <view class="pp-body">欢迎使用八方聚。我们将按<text class="pp-link" bindtap="openPrivacy">《隐私政策》</text>与<text class="pp-link" bindtap="openTerms">《用户协议》</text>处理你的个人信息（微信身份标识、收货信息、订单信息等；实名提现时另行单独征求同意）。请阅读并点击「同意并继续」后使用，未同意前我们不会登录或调用相关功能。</view>
+    <view class="pp-actions">
+      <view class="pp-btn pp-disagree" bindtap="onDisagree">不同意</view>
+      <button class="pp-btn pp-agree" open-type="agreePrivacyAuthorization" bindagreeprivacyauthorization="onAgree">同意并继续</button>
+    </view>
+  </view>
+</view>

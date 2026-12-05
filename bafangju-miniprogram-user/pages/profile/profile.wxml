@@ -159,4 +159,5 @@
     <!-- 技术支持署名 -->
     <view class="tech-support">益阳智讯网络科技有限公司提供技术支持</view>
   </view>
+  <privacy-popup />
 </view>
