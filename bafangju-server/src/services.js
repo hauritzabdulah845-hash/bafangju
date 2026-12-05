@@ -14,6 +14,7 @@ const risk = require('./domain/risk');
 const bizdate = require('./domain/bizdate');
 const wxTradeNo = require('./domain/wxTradeNo');
 const { audit } = require('./store');
+const ledger = require('./domain/earningLedger');
 
 /** 计算用户在某类目的当前步位（1..n+4），周期完成后回 1 */
 function currentStep(db, userId, categoryId) {
@@ -244,6 +245,11 @@ function refundOrderInner(db, { orderId, operator = 'system' }) {
         const fromBal = Math.min(acc.balanceFen || 0, left);
         acc.balanceFen = (acc.balanceFen || 0) - fromBal; left -= fromBal;
         if (left > 0) { acc.debtFen = (acc.debtFen || 0) + left; acc.withdrawBlocked = true; }
+        // 中-14：FREE 扣回补写 earningFlows（此前只扣余额无流水，无法对账）
+        const clawedFen = fromDiv + fromBal;
+        if (clawedFen > 0) {
+          ledger.recordFlow(db, { userId: order.userId, fen: clawedFen, status: 'rollback', ref: `order:${orderId}:free_clawback` });
+        }
       }
       db.dividendPoolFlows.insert({ direction: 'in', fen: revoked.paidFen, ref: 'dividend_clawback', orderId, ts: new Date().toISOString() });
       audit(db, operator, 'dividend.clawback', { userId: order.userId, orderId, fen: revoked.paidFen });

@@ -186,6 +186,9 @@ function issueQueuedWithdrawalsInner(db, { requestId, date }) {
         t.submitError = String(e.message || e);
       }
     }
+    // 中-14：发放补写 earningFlows（备忘流水：余额已在申请时 withdraw_freeze 扣减，
+    // 此处记录拆笔发放事实，fen 为本笔金额，ref 指向提现单，便于按单对账）
+    db.earningFlows.insert({ userId: req.userId, fen, status: 'withdraw_issue', ref: `withdraw:${requestId}`, ts: new Date().toISOString() });
     req.remainingFen -= fen;
     quota -= fen;
     issuedFen += fen;
@@ -200,6 +203,8 @@ function issueQueuedWithdrawalsInner(db, { requestId, date }) {
     req.status = 'done';
     req.issuedAllAt = new Date().toISOString();
     // 高-4：冻结按笔释放（确认收款时 -t.fen），发完不再整单释放，避免与超时退回重复计
+    // 中-14：整单发完补写 earningFlows 备忘流水（fen 为整单金额）
+    db.earningFlows.insert({ userId: req.userId, fen: req.fen, status: 'withdraw_done', ref: `withdraw:${requestId}`, ts: new Date().toISOString() });
     audit(db, 'system', 'withdraw.done', { requestId, fen: req.fen });
   }
   return { issuedFen, deferredFen: req.remainingFen, done: req.status === 'done' };
@@ -220,6 +225,8 @@ function confirmTransferInner(db, { transferId, userId }) {
   // 高-4：按笔释放冻结（apply 时 +fen，此处确认 -t.fen，全程守恒）
   const acc = db.earnings.get(t.userId);
   if (acc) acc.withdrawFrozenFen = Math.max(0, (acc.withdrawFrozenFen || 0) - t.fen);
+  // 中-14：确认收款补写 earningFlows 备忘流水（fen 为本笔金额，冻结释放与之对应）
+  db.earningFlows.insert({ userId: t.userId, fen: t.fen, status: 'withdraw_confirm', ref: `withdraw:${t.requestId}`, ts: new Date().toISOString() });
   pushMsg(db, t.userId, 'withdraw_done', '提现已完成', `${(t.fen / 100).toFixed(2)} 元转账已确认收款。`);
   audit(db, t.userId, 'withdraw.confirm', { transferId, fen: t.fen });
   return t;

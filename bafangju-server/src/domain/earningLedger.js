@@ -8,6 +8,9 @@
  * 流水口径：fen 为业务金额（毛额）；发生冲抵时另写一条 status='debt_offset' 流水，
  * 其 fen 为冲抵部分，实际入余额 = 毛额 − 冲抵额。对账公式：
  *   balanceFen 增量 = Σ(入账流水 fen) − Σ(debt_offset fen) − Σ(扣减类流水 fen)。
+ * 提现发放/确认/完成为备忘流水（withdraw_issue/withdraw_confirm/withdraw_done，
+ * 中-14 在 withdraw.js 补写）：余额已在申请时 withdraw_freeze 扣减，备忘流水只记
+ * 生命周期事实，不参与余额增量公式。
  * 本模块不改变既有余额数值口径：无挂账时与旧直改余额完全一致。
  */
 const { audit } = require('../store');
