@@ -234,6 +234,7 @@ POST /api/user/account/cancel
 POST /api/user/profile
 POST /api/user/realname
 POST /api/user/reward-withdraw
+POST /api/user/reward-withdraw/confirm
 POST /api/user/rules/confirm
 POST /api/user/withdraw/apply
 POST /api/user/withdraw/confirm
@@ -299,7 +300,7 @@ function indexOfMiddleware(fnName) {
   return -1;
 }
 
-test('路由清单与拆分前基线完全一致（235 条）', () => {
+test('路由清单与拆分前基线完全一致（236 条）', () => {
   const actual = collectRoutes();
   assert.strictEqual(actual.length, EXPECTED_ROUTES.length, `路由总数应为 ${EXPECTED_ROUTES.length}，实际 ${actual.length}`);
   const missing = EXPECTED_ROUTES.filter((r) => !actual.includes(r));
