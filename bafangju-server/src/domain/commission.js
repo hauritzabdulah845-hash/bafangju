@@ -46,6 +46,10 @@ function calcCommission(baseFen, plan, indirectEnabled) {
  * 团队长份额写入 leaderPoolFlows 持久化流水（按预订时归属的团队长，V3.3 §4.8-11："距订单最近的在册团队长"）。
  */
 function bookCommission(db, { orderId, baseFen, plan, indirectEnabled, directUserId, indirectUserId, leaderUserId }) {
+  // 中-12 订单唯一性护栏：同 orderId 已有未回滚分佣记录时拒绝重复记账（域函数自带防线，
+  // 不再只靠 onPaid 幂等键间接防重）；已回滚记录不拦截，允许退款后重新记账
+  const existing = db.commissionRecords.where((r) => r.orderId === orderId && r.status !== 'rolled_back')[0];
+  if (existing) throw new Error(`订单 ${orderId} 已记账分佣（记录 ${existing.id}，状态 ${existing.status}），禁止重复记账`);
   const split = calcCommission(baseFen, plan, indirectEnabled);
   const rec = db.commissionRecords.insert({
     orderId,
