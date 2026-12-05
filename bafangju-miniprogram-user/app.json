@@ -91,12 +91,19 @@
   "style": "v2",
   "permission": {
     "scope.userLocation": {
-      "desc": "用于选择收货地址位置，提供配送服务"
+      "desc": "用于在地图上选择位置，查看附近商家并计算距离"
+    },
+    "scope.writePhotosAlbum": {
+      "desc": "用于将推广小程序码保存到相册"
+    },
+    "scope.camera": {
+      "desc": "用于扫描消费码进行核销"
     }
   },
   "requiredPrivateInfos": [
     "chooseLocation",
-    "chooseAddress"
+    "chooseAddress",
+    "chooseMedia"
   ],
   "sitemapLocation": "sitemap.json",
   "__usePrivacyCheck__": true

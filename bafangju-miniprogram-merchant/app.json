@@ -59,10 +59,14 @@
   "permission": {
     "scope.userLocation": {
       "desc": "用于标注门店位置，便于核销与配送服务"
+    },
+    "scope.camera": {
+      "desc": "用于扫描消费码进行核销"
     }
   },
   "requiredPrivateInfos": [
-    "chooseLocation"
+    "chooseLocation",
+    "chooseMedia"
   ],
   "sitemapLocation": "sitemap.json",
   "__usePrivacyCheck__": true
