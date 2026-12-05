@@ -404,6 +404,11 @@ module.exports = function register(app, ctx) {
   // ---------- 提现 ----------
   app.post('/api/merchant/withdraw/apply', (req, res) => {
     try {
+      // 高-3：提现需近期登录（24h 内登录过），防 token 泄漏后被直接提走
+      const lastLogin = Date.parse(req.merchant.lastLoginAt || 0);
+      if (!lastLogin || Date.now() - lastLogin > 24 * 3600 * 1000) {
+        return res.status(401).json({ error: '登录已过期，请重新登录后重试', code: 'REAUTH_REQUIRED' });
+      }
       const { request, replay } = withdraw.applyWithdraw(db, {
         userId: req.merchant.id, fen: req.body?.fen, idempotencyKey: req.body?.idempotencyKey,
       });

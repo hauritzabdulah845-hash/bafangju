@@ -114,10 +114,19 @@ function login(db, { username, password }) {
   return { token, username, uid: acc.uid || username, devDefault: !!acc.devDefault };
 }
 
-/** token -> 管理会话（中间件用） */
+/** 总管理员会话 TTL（高-3）：7 天绝对过期，与子管理员一致 */
+const ADMIN_SESSION_TTL_MS = 7 * 24 * 3600 * 1000;
+
+/** token -> 管理会话（中间件用；过期自动删除） */
 function sessionByToken(db, token) {
   if (!token) return null;
-  return db.adminSessions.where((s) => s.token === token)[0] || null;
+  const s = db.adminSessions.where((x) => x.token === token)[0] || null;
+  if (!s) return null;
+  if (Date.now() - Date.parse(s.createdAt || 0) > ADMIN_SESSION_TTL_MS) {
+    db.adminSessions.delete(s.id);
+    return null;
+  }
+  return s;
 }
 
 /** 登出：吊销会话 */

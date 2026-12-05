@@ -9,19 +9,46 @@
 const crypto = require('node:crypto');
 const { audit } = require('../store');
 
+/** 用户会话 TTL（高-3）：30 天滑动过期；敏感操作另需近期登录（24h） */
+const USER_SESSION_TTL_MS = 30 * 24 * 3600 * 1000;
+const RECENT_AUTH_MS = 24 * 3600 * 1000;
+const SLIDE_REFRESH_MS = 3600 * 1000; // 滑动续期节流：lastSeenAt 超 1 小时才写回，避免每请求落盘
+
 /** 签发登录会话（token 持久化，重启不失效；单用户多端并存） */
 function createSession(db, userId) {
   const u = db.users.get(String(userId));
   if (!u || u.status === 'deleted') throw new Error('账号不存在或已注销');
   const token = crypto.randomBytes(24).toString('hex');
-  db.userSessions.insert({ token, userId: String(userId), createdAt: new Date().toISOString() });
+  const now = new Date().toISOString();
+  db.userSessions.insert({ token, userId: String(userId), createdAt: now, lastSeenAt: now });
   return token;
 }
 
-/** token → 用户行（无效/已登出/已注销返回 null） */
-function userByToken(db, token) {
+/** token → 会话行（过期自动删除；存量会话无 lastSeenAt 时以 createdAt 计） */
+function sessionByToken(db, token) {
   if (!token) return null;
   const s = db.userSessions.where((x) => x.token === token)[0];
+  if (!s) return null;
+  const lastSeen = Date.parse(s.lastSeenAt || s.createdAt || 0);
+  if (!lastSeen || Date.now() - lastSeen > USER_SESSION_TTL_MS) {
+    db.userSessions.delete(s.id);
+    return null;
+  }
+  if (Date.now() - lastSeen > SLIDE_REFRESH_MS) s.lastSeenAt = new Date().toISOString();
+  return s;
+}
+
+/** 近期登录校验（提现等敏感操作）：登录时刻（createdAt）在 24h 内，滑动续期不重置 */
+function isRecentAuth(db, token) {
+  const s = sessionByToken(db, token);
+  if (!s) return false;
+  const authAt = Date.parse(s.createdAt || 0);
+  return !!authAt && Date.now() - authAt <= RECENT_AUTH_MS;
+}
+
+/** token → 用户行（无效/已登出/已注销/已过期返回 null） */
+function userByToken(db, token) {
+  const s = sessionByToken(db, token);
   if (!s) return null;
   const u = db.users.get(s.userId);
   if (!u || u.status === 'deleted') return null;
@@ -228,7 +255,8 @@ function resolveReceiver(db, userId, addressId) {
 }
 
 module.exports = {
-  createSession, userByToken, revokeSession, revokeAllSessions,
+  createSession, userByToken, sessionByToken, isRecentAuth, revokeSession, revokeAllSessions,
+  USER_SESSION_TTL_MS, RECENT_AUTH_MS,
   cancellationBlockers, cancelAccount,
   saveAddress, listAddresses, getAddress, setDefaultAddress, deleteAddress, resolveReceiver, PHONE_RE,
 };

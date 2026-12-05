@@ -72,6 +72,13 @@ function buildContext({ db, UPLOAD_DIR, PRIVATE_UPLOAD_DIR }) {
     req.userToken = token;
     next();
   }
+  /** 敏感操作近期登录校验（高-3）：须在 requireUser 之后；登录超 24h 返回 401 REAUTH_REQUIRED，小程序静默重登后重试 */
+  function requireRecentAuth(req, res, next) {
+    if (!userAccount.isRecentAuth(db, req.userToken)) {
+      return res.status(401).json({ error: '登录已过期，请重新登录后重试', code: 'REAUTH_REQUIRED' });
+    }
+    next();
+  }
 
   /** 订单对外视图：金额一律分→元统一出口，避免各路由自行换算导致口径不一致 */
   function pub(o) {
@@ -275,7 +282,7 @@ function buildContext({ db, UPLOAD_DIR, PRIVATE_UPLOAD_DIR }) {
     ladder, quarter, dividend, levelDomain, nearby, orderIndex, orderArchive, wxTradeNo, wxShipping, merchant, userAccount,
     upload, catalog, commission, transfer, withdraw, ops, content, contentSecurity, adReward, adCenter, refund, config,
     fenToYuan,
-    attachUser, requireUser, pub, ensureWxRefund, applyRefundResult, syncRefundOrder, sweepProcessingRefunds, reconcileExpiredWxOrder, sweepExpiredWxOrders,
+    attachUser, requireUser, requireRecentAuth, pub, ensureWxRefund, applyRefundResult, syncRefundOrder, sweepProcessingRefunds, reconcileExpiredWxOrder, sweepExpiredWxOrders,
   };
 }
 

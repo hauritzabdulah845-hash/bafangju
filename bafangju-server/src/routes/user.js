@@ -10,7 +10,7 @@
  * - 提现收款人 openid 只在服务端持有，登录时自动绑定，用户零操作。
  */
 module.exports = function register(app, ctx) {
-  const { db, svc, audit, auth, wxmp, risk, promotion, withdraw, userAccount, fulfillment, coupon, fenToYuan, requireUser, pub, bizdate, adReward, adCenter, contentSecurity, transfer } = ctx;
+  const { db, svc, audit, auth, wxmp, risk, promotion, withdraw, userAccount, fulfillment, coupon, fenToYuan, requireUser, requireRecentAuth, pub, bizdate, adReward, adCenter, contentSecurity, transfer } = ctx;
 
   // ---------- 登录（V3.9：微信 code2session + 本地幂等；未配置商户参数时降级为开发态） ----------
   app.post('/api/user/login', async (req, res) => {
@@ -289,7 +289,7 @@ module.exports = function register(app, ctx) {
   app.get('/api/user/withdraw/status', requireUser, (req, res) => {
     res.json(withdraw.withdrawStatus(db, req.user.id));
   });
-  app.post('/api/user/withdraw/apply', requireUser, (req, res) => {
+  app.post('/api/user/withdraw/apply', requireUser, requireRecentAuth, (req, res) => {
     try {
       const { request, replay } = withdraw.applyWithdraw(db, {
         userId: req.user.id, fen: req.body?.fen, idempotencyKey: req.body?.idempotencyKey,
@@ -529,7 +529,7 @@ module.exports = function register(app, ctx) {
     } catch (e) { res.status(400).json({ error: e.message }); }
   });
 
-  app.post('/api/user/reward-withdraw', requireUser, async (req, res) => {
+  app.post('/api/user/reward-withdraw', requireUser, requireRecentAuth, async (req, res) => {
     try {
       const r = adReward.applyRewardWithdraw(db, {
         userId: req.user.id, fen: req.body?.fen, idempotencyKey: req.body?.idempotencyKey,
