@@ -17,7 +17,7 @@ const PASSWORD_CHANGE_ALLOW = new Set(['/change-password', '/logout']);
 
 module.exports = function register(app, ctx) {
   const { db, audit, auth, wxmp, coupon, ad, quarter, merchant, fulfillment, orderIndex, withdraw, catalog, fenToYuan,
-    adCenter, adReward, upload, contentSecurity, UPLOAD_DIR, wxShipping } = ctx;
+    adCenter, adReward, upload, contentSecurity, UPLOAD_DIR, wxShipping, loginLimiter } = ctx;
 
   /** 商家公开文本（商品名/简介/广告标题）统一先过内容安全 */
   async function assertPublicTexts(fields, common = {}) {
@@ -52,15 +52,34 @@ module.exports = function register(app, ctx) {
     next();
   });
 
-  // ---------- 登录 ----------
+  // ---------- 登录（高-2：复用 loginLimiter 双维度限流，账号键加 merchant: 前缀与管理员隔离） ----------
   app.post('/api/merchant/login', (req, res) => {
+    const ip = (req.ip || req.socket?.remoteAddress || 'unknown').replace(/^::ffff:/, '');
+    const username = 'merchant:' + String(req.body?.username || '');
+    const block = loginLimiter.checkAllowed({ ip, username });
+    if (block) {
+      audit(db, 'merchant', 'merchant.login_locked', {
+        username: String(req.body?.username || '') || null, ip, reason: block.reason, retryAfterSec: block.retryAfterSec,
+      });
+      res.set('Retry-After', String(block.retryAfterSec));
+      return res.status(429).json({ error: '账号或密码错误（尝试过于频繁）' });
+    }
     try {
       const { merchant: m, replay } = merchant.merchantLogin(db, req.body || {});
+      loginLimiter.recordSuccess({ ip, username });
       res.json({
         merchantId: m.id, name: m.name, username: m.username || m.name,
         token: m.token, mustChangePassword: !!m.mustChangePassword, replay,
       });
-    } catch (e) { res.status(400).json({ error: e.message }); }
+    } catch (e) {
+      const { ipLocked, accountLocked } = loginLimiter.recordFailure({ ip, username });
+      if (ipLocked || accountLocked) {
+        audit(db, 'merchant', 'merchant.login_lock_triggered', {
+          username: String(req.body?.username || '') || null, ip, ipLocked, accountLocked,
+        });
+      }
+      res.status(400).json({ error: e.message });
+    }
   });
 
   // ---------- 退出登录：服务端轮换 token，旧 token 立即失效 ----------
