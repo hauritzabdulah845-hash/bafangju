@@ -15,23 +15,23 @@
 
     <view class="ch-stats">
       <view class="ch-stat">
-        <view class="ch-stat-v">¥{{(cash.thresholdFen || 30) / 100}}</view>
+        <view class="ch-stat-v">¥{{cash.thresholdFen / 100}}</view>
         <view class="ch-stat-k">起提额度</view>
       </view>
       <view class="ch-stat-line"></view>
       <view class="ch-stat">
-        <view class="ch-stat-v">不限次数</view>
+        <view class="ch-stat-v">{{cash.monthlyLimit > 0 ? '每月 ' + cash.monthlyLimit + ' 次' : '不限次数'}}</view>
         <view class="ch-stat-k">提现次数</view>
       </view>
       <view class="ch-stat-line"></view>
       <view class="ch-stat">
-        <view class="ch-stat-v">¥{{(cash.perWithdrawMaxFen || 200000) / 100}}</view>
+        <view class="ch-stat-v">¥{{cash.perWithdrawMaxFen / 100}}</view>
         <view class="ch-stat-k">单次上限</view>
       </view>
     </view>
 
     <view class="ch-btn {{cash.canWithdraw && (cash.monthlyLeft == null || cash.monthlyLeft > 0) ? '' : 'ch-btn-dis'}}" bindtap="applyWithdraw">
-      {{cash.canWithdraw ? (cash.monthlyLeft == null || cash.monthlyLeft > 0 ? '立即提现（实时到账微信零钱）' : '本月提现次数已用完') : '满 ¥' + ((cash.thresholdFen || 30) / 100) + ' 即可立即提现'}}
+      {{cash.canWithdraw ? (cash.monthlyLeft == null || cash.monthlyLeft > 0 ? '立即提现（实时到账微信零钱）' : '本月提现次数已用完') : '满 ¥' + (cash.thresholdFen / 100) + ' 即可立即提现'}}
     </view>
   </view>
 
@@ -88,11 +88,11 @@
     <view class="rule-list">
       <view class="rule-item">
         <text class="rule-k">可提现额度</text>
-        <text class="rule-v">无额外门槛，满微信零钱最低限额 ¥{{(cash && cash.thresholdFen ? cash.thresholdFen : 30) / 100}} 起即可提现，单次最高可提 ¥{{(cash && cash.perWithdrawMaxFen ? cash.perWithdrawMaxFen : 200000) / 100}}。</text>
+        <text class="rule-v">无额外门槛，满微信零钱最低限额 ¥{{cash ? cash.thresholdFen / 100 : '—'}} 起即可提现，单次最高可提 ¥{{cash ? cash.perWithdrawMaxFen / 100 : '—'}}。</text>
       </view>
       <view class="rule-item">
         <text class="rule-k">提现次数</text>
-        <text class="rule-v">不限次数（受单次提现上限约束）。</text>
+        <text class="rule-v">{{cash && cash.monthlyLimit > 0 ? '每月最多 ' + cash.monthlyLimit + ' 次（本月剩余 ' + cash.monthlyLeft + ' 次，受单次提现上限约束）。' : '不限次数（受单次提现上限约束）。'}}</text>
       </view>
       <view class="rule-item">
         <text class="rule-k">提现时间</text>

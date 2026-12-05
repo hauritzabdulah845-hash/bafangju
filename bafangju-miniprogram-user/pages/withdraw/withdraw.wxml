@@ -36,7 +36,7 @@
 <view class="card">
 <view class="title">提现规则</view>
 <view class="wd-rules">
-<view class="wr-row"><text class="wr-k">可提现额度</text><text class="wr-v">推广佣金满 ¥{{limits? limits.min: '0.30'}} 即可提现（微信零钱最低限额，无额外门槛）；单笔最高 ¥{{limits? limits.perTxn: '500'}}，超过自动拆笔发放；每日累计最高 ¥{{limits? limits.daily: '2000'}}，超出部分次日自动发放。</text></view>
+<view class="wr-row"><text class="wr-k">可提现额度</text><text class="wr-v">推广佣金满 ¥{{limits? limits.min: '—'}} 即可提现（微信零钱最低限额，无额外门槛）；单笔最高 ¥{{limits? limits.perTxn: '—'}}，超过自动拆笔发放；每日累计最高 ¥{{limits? limits.daily: '—'}}，超出部分次日自动发放。</text></view>
 <view class="wr-row"><text class="wr-k">提现次数</text><text class="wr-v">不限次数（受单笔与每日累计上限约束）。</text></view>
 <view class="wr-row"><text class="wr-k">提现时间</text><text class="wr-v">全天 24 小时均可提现，佣金结算入账后即可提现（结算周期：订单确认收货并过售后期后入账，见佣金规则）。</text></view>
 <view class="wr-row"><text class="wr-k">到账时间</text><text class="wr-v">提交后系统自动打款至本人微信零钱，预计实时到账；如需确认收款，请在微信官方页面 24 小时内确认，超时自动退回余额可重新提现。异常订单（退款扣回/挂账）转人工复核，复核时限 24 小时内，复核结果站内消息通知。</text></view>

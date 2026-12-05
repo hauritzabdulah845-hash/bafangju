@@ -35,7 +35,7 @@
 <view class="card">
 <view class="sec-title">提现规则</view>
 <view class="muted" style="line-height:1.8;margin-top:8rpx;">
-<view>可提现额度：满 ¥{{limits? limits.minYuan: '0.30'}} 起提（微信零钱最低限额，无额外门槛），单笔上限 ¥{{limits? limits.perTxnYuan: '500'}}，超过自动拆笔发放；每日累计上限 ¥{{limits? limits.dailyYuan: '2000'}}，超出部分次日自动发放。</view>
+<view>可提现额度：满 ¥{{limits? limits.minYuan: '—'}} 起提（微信零钱最低限额，无额外门槛），单笔上限 ¥{{limits? limits.perTxnYuan: '—'}}，超过自动拆笔发放；每日累计上限 ¥{{limits? limits.dailyYuan: '—'}}，超出部分次日自动发放。</view>
 <view>提现次数：不限次数（受单笔与每日累计上限约束）。</view>
 <view>提现时间：全天 24 小时随时可提交。</view>
 <view>到账时间：提交后系统自动打款至绑定的微信零钱，预计实时到账；如需确认收款，请在微信官方页面 24 小时内确认，超时自动退回余额可重新提现。异常订单转人工复核，复核时限 24 小时内。</view>

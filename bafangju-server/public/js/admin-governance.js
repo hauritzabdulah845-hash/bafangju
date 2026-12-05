@@ -65,7 +65,7 @@ async function saveWithdrawParams() {
   if (!Number.isFinite(minYuan) || minYuan < 0.3) return toast('最低起提门槛不能低于 0.30 元', 'err');
   if (!Number.isFinite(maxYuan) || maxYuan < minYuan) return toast('单次上限须大于等于最低起提门槛', 'err');
   if (!Number.isInteger(tPlus1) || tPlus1 < 0 || tPlus1 > 168) return toast('冷却小时数须为 0~168 的整数', 'err');
-  if (!Number.isInteger(monthly) || monthly < 1 || monthly > 31) return toast('每月提现次数须为 1~31 的整数', 'err');
+  if (!Number.isInteger(monthly) || monthly < 0 || monthly > 31) return toast('每月提现次数须为 0~31 的整数（0 = 不限次数）', 'err');
   const pairs = [
     ['adRewardWithdrawMinFen', Math.round(minYuan * 100)],
     ['adRewardWithdrawMaxFen', Math.round(maxYuan * 100)],
@@ -77,7 +77,7 @@ async function saveWithdrawParams() {
   }
   toast('提现参数已保存并生效');
   const msg = document.getElementById('swParamMsg');
-  if (msg) msg.textContent = '已保存：起提 ¥' + minYuan.toFixed(2) + ' · 单次上限 ¥' + maxYuan.toFixed(0) + ' · T+' + tPlus1 + 'h · 每月 ' + monthly + ' 次';
+  if (msg) msg.textContent = '已保存：起提 ¥' + minYuan.toFixed(2) + ' · 单次上限 ¥' + maxYuan.toFixed(0) + ' · T+' + tPlus1 + 'h · ' + (monthly === 0 ? '每月不限次数' : '每月 ' + monthly + ' 次');
   loadSwitches();
 }
 

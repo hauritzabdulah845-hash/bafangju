@@ -18,6 +18,7 @@ Page({
     streak: null,      // 30 天连击进度
     rewardYuan: '0.00', // 奖励金（推广可提现余额）
     withdrawEnabled: false,
+    limits: null,      // 提现限额（读后端 /api/user/withdraw/status，与提现页同源，禁止硬编码）
     ct: {},
   },
   onShow() {
@@ -56,6 +57,12 @@ Page({
       .then((p) => this.setData({
         rewardYuan: api.fen2yuan(p.balanceFen),
         withdrawEnabled: !!p.withdrawEnabled,
+      }))
+      .catch(() => {});
+    // 提现限额与提现页同源（高-11：删除硬编码数字，后台改限额后本页自动跟随）
+    api.get('/api/user/withdraw/status?userId=' + userId)
+      .then((s) => this.setData({
+        limits: s.limits ? { perTxn: api.fen2yuan(s.limits.perTxnFen), daily: api.fen2yuan(s.limits.dailyFen), min: api.fen2yuan(s.limits.minFen) } : null,
       }))
       .catch(() => {});
   },
