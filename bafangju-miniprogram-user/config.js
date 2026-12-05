@@ -12,8 +12,7 @@
 //   wx.setStorageSync('bfj_base_url', 'http://<本机局域网IP>:3000')
 // 仅开发环境生效，正式版忽略。
 //
-// 注意：project.config.json 当前为 wxa8811b4cc88f9857；
-// 原 appid 为 wxb950838f23680438（当前登录微信无权限，需在公众平台把该微信加为开发者/管理员后才能换回并上传）
+// 注意：AppID 以 project.config.json 为准，勿在源码注释中记录其他 AppID。
 const env = require('./utils/env');
 
 const config = {

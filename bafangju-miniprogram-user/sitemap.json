@@ -1,4 +1,41 @@
 {
   "desc": "关于本文件的更多信息，请参考文档",
-  "rules": [{ "action": "allow", "page": "*" }]
+  "rules": [
+    {
+      "action": "disallow",
+      "page": "pages/withdraw/withdraw"
+    },
+    {
+      "action": "disallow",
+      "page": "pages/cash/cash"
+    },
+    {
+      "action": "disallow",
+      "page": "pages/dividend/dividend"
+    },
+    {
+      "action": "disallow",
+      "page": "pages/promotion/promotion"
+    },
+    {
+      "action": "disallow",
+      "page": "pages/team/team"
+    },
+    {
+      "action": "disallow",
+      "page": "pages/tasks/tasks"
+    },
+    {
+      "action": "disallow",
+      "page": "pages/ads/ads"
+    },
+    {
+      "action": "disallow",
+      "page": "pages/ad-watch/ad-watch"
+    },
+    {
+      "action": "allow",
+      "page": "*"
+    }
+  ]
 }
