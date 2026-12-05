@@ -70,10 +70,10 @@
       <view class="task-row">
         <view class="task-icon ti-gold"></view>
         <view class="task-info">
-          <view class="t2 t-bold">邀请好友注册</view>
-          <view class="t-weak">好友首次下单，过了退货期计入你的收益</view>
+          <view class="t2 t-bold">分享给好友</view>
+          <view class="t-weak">把好物分享给好友，一起逛逛</view>
         </view>
-        <view class="task-btn tb-gold" bindtap="goPromotion">去邀请</view>
+        <view class="task-btn tb-gold" bindtap="goPromotion">去分享</view>
       </view>
 
     </view>
