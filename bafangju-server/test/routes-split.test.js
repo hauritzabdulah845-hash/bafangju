@@ -58,6 +58,7 @@ GET /api/admin/risk/blacklist
 GET /api/admin/rules
 GET /api/admin/settings/wxmp
 GET /api/admin/stats/daily
+GET /api/admin/switches
 GET /api/admin/task-config
 GET /api/admin/uploads/private/:name
 GET /api/admin/user-cancellations

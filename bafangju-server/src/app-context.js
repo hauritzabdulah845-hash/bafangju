@@ -45,6 +45,7 @@ const contentSecurity = require('./domain/contentSecurity');
 const { fenToYuan } = require('./domain/money');
 const loginLimiter = require('./domain/loginLimiter');
 const bizdate = require('./domain/bizdate');
+const config = require('./domain/config');
 
 function buildContext({ db, UPLOAD_DIR, PRIVATE_UPLOAD_DIR }) {
   /**
@@ -272,7 +273,7 @@ function buildContext({ db, UPLOAD_DIR, PRIVATE_UPLOAD_DIR }) {
     db, UPLOAD_DIR, PRIVATE_UPLOAD_DIR,
     audit, svc, auth, pay, adminAuth, adminUsers, loginLimiter, bizdate, promotion, wxmp, risk, fulfillment, coupon, ad,
     ladder, quarter, dividend, levelDomain, nearby, orderIndex, orderArchive, wxTradeNo, wxShipping, merchant, userAccount,
-    upload, catalog, commission, transfer, withdraw, ops, content, contentSecurity, adReward, adCenter, refund,
+    upload, catalog, commission, transfer, withdraw, ops, content, contentSecurity, adReward, adCenter, refund, config,
     fenToYuan,
     attachUser, requireUser, pub, ensureWxRefund, applyRefundResult, syncRefundOrder, sweepProcessingRefunds, reconcileExpiredWxOrder, sweepExpiredWxOrders,
   };

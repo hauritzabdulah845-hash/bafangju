@@ -237,6 +237,13 @@ module.exports = function register(app, ctx) {
   });
 
   // ---------- 开关与审计 ----------
+  // 后台读开关走鉴权接口（致命-1：/api/home 已改为白名单下发）；wxmp 密钥永不下发，
+  // 小程序码配置走独立脱敏接口 GET /api/admin/settings/wxmp。
+  app.get('/api/admin/switches', (req, res) => {
+    const switches = Object.fromEntries([...db.switches].filter(([k]) => k !== 'wxmp'));
+    res.json({ switches });
+  });
+
   app.post('/api/admin/switches', (req, res) => {
     const { key, value, operator = 'admin' } = req.body || {};
     if (!db.switches.has(key)) return res.status(400).json({ error: 'unknown switch: ' + key });

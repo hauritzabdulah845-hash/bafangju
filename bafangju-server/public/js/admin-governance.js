@@ -18,8 +18,9 @@ function setToggleUi(inputId, pillId, checked) {
   }
 }
 
-async function loadSwitches(home) {
-  const sw = home || await authed('/api/home').then((r) => r.json());
+async function loadSwitches() {
+  // 开关改读鉴权接口（/api/home 已白名单化，不再下发内部配置）
+  const sw = await authed('/api/admin/switches').then((r) => r.json());
   const map = (sw && sw.switches) || {};
   const el = document.getElementById('switches');
   if (el) {

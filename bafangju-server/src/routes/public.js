@@ -10,7 +10,10 @@
  * - 已拼件数等销量类数据取自真实订单聚合索引，不允许出现虚构销量。
  */
 module.exports = function register(app, ctx) {
-  const { db, svc, ad, ladder, coupon, nearby, quarter, orderIndex, catalog, merchant, fenToYuan, ops, content, contentSecurity } = ctx;
+  const { db, svc, ad, ladder, coupon, nearby, quarter, orderIndex, catalog, merchant, fenToYuan, ops, content, contentSecurity, config } = ctx;
+  // 公开下发白名单（致命-1）：仅前端渲染所需的布尔功能开关；
+  // wxmp（AppSecret）、分佣比例、限额等内部配置一律不下发，后台改读鉴权接口 GET /api/admin/switches。
+  const PUBLIC_SWITCH_KEYS = Object.keys(config.DEFAULTS).filter((k) => typeof config.DEFAULTS[k] === 'boolean');
 
   // ---------- 健康检查探针（负载均衡/Nginx/PM2 探活；无需鉴权，不泄露敏感信息） ----------
   app.get('/api/health', (req, res) => {
@@ -27,7 +30,8 @@ module.exports = function register(app, ctx) {
 
   // ---------- 首页 / 商品 ----------
   app.get('/api/home', (req, res) => {
-    const switches = Object.fromEntries(db.switches);
+    const switches = {};
+    for (const k of PUBLIC_SWITCH_KEYS) switches[k] = db.switches.get(k) === true;
     const stdOrder = catalog.DEFAULT_CATEGORIES.map((d) => d.name);
     const cats = [...db.categories.all()];
     // 排序：标准本地生活类目按预置顺序在前（供首页金刚区 5×2 宫格），其余类目排后（仅胶囊条展示）
