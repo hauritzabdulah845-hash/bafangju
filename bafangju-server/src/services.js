@@ -144,6 +144,8 @@ function releaseOrder(db, orderId) {
 
 /**
  * 支付成功回调（WX_PAY 订单）：幂等；计入本人类目进度；分佣记账入池。
+ * 高-6：经 idempotency.run 先占位 + db.transaction 执行，十余次多表写原子提交，
+ * 中途中断整段回滚、重试只生效一次（见 store.js Idempotency）。
  */
 function onPaid(db, { orderId, wxTransactionId }) {
   const { value, replay } = db.idempotency.run(`paid:${orderId}`, () => {
@@ -217,6 +219,12 @@ function onPaid(db, { orderId, wxTransactionId }) {
  * - 旧模型遗留的免单订单（payType=FREE）默认不支持退款（开关开启时：周期作废、进度清零、队位收回、已发分红扣回走财务流程）。
  */
 function refundOrder(db, { orderId, operator = 'system' }) {
+  // 高-6：退款回滚跨 orders/progress/commission/earnings/三池流水，整段事务包裹，
+  // 中途中断全部回滚（订单状态不落 refunded），可安全重试
+  return db.transaction(() => refundOrderInner(db, { orderId, operator }));
+}
+
+function refundOrderInner(db, { orderId, operator = 'system' }) {
   const order = db.orders.get(orderId);
   if (!order) throw new Error('订单不存在');
   if (order.payType === 'FREE') {
@@ -516,7 +524,8 @@ function buildScaleCoefficients(db, rows, overrides = {}) {
  * 季度分红发放跑批：资格用户归一化权重（60/25/15×规模系数），池 = 储备 × 可分配比例。
  * 幂等（B2）：以 quarterPayouts 持久化批次为唯一发放入口——
  * - 同季度已有批次（paid/paying）一律不再发放，重跑/重启不会重复加钱；
- * - 先落 paying 占位再入账，入账中途异常保留占位，二次调用要求人工核对而不是再发一次；
+ * - 高-6 后批次占位与入账同事务：中途异常整段回滚（含占位），可安全重跑；
+ *   存量 paying 批次（事务化之前中途异常遗留）仍拦截并要求人工核对；
  * - 无达标用户 / 池不足时不落批次，避免"0 元批次"把该季度锁死。
  */
 function runQuarterPayout(db, { quarterLabel, operator = 'admin' }) {
@@ -556,17 +565,21 @@ function runQuarterPayout(db, { quarterLabel, operator = 'admin' }) {
   if (poolFen > reserveBalance) throw new Error(`季度分红池 ${poolFen} 超过储备余额 ${reserveBalance}，拒绝发放`);
   if (poolFen <= 0) return { replay: false, paidFen: 0, paidCount: 0, note: '储备专户可分配金额不足' };
   const scaleCoefficients = db.switches.get('scaleCoefficients') || {};
-  // 先占位（paying）再入账：中途异常时批次仍存在，重跑会被拦截，避免重复发钱
-  const batch = db.quarterPayouts.insert({
-    quarter: quarterLabel, poolFen, paidFen: 0, paidCount: 0,
-    status: 'paying', operator, ts: new Date().toISOString(),
+  // 高-6：批次占位 + 用户入账 + 储备出账 + 批次终态整段事务——中途中断全部回滚
+  //（不再出现「用户已得款、储备未扣、批次卡 paying」），回滚后可安全重跑；
+  // 存量 paying 批次（事务化之前遗留）仍按上方拦截要求人工核对
+  return db.transaction(() => {
+    const batch = db.quarterPayouts.insert({
+      quarter: quarterLabel, poolFen, paidFen: 0, paidCount: 0,
+      status: 'paying', operator, ts: new Date().toISOString(),
+    });
+    const payouts = quarter.quarterPayout(db, { quarter: quarterLabel, poolFen, weights, scaleCoefficients: buildScaleCoefficients(db, rows, scaleCoefficients) });
+    const paidFen = payouts.reduce((s, p) => s + p.fen, 0);
+    if (paidFen > 0) quarter.reserveWithdraw(db, { reason: 'quarter_payout', fen: paidFen, ref: `quarter:${quarterLabel}` });
+    db.quarterPayouts.update(batch.id, { paidFen, paidCount: payouts.length, status: 'paid', paidAt: new Date().toISOString() });
+    audit(db, operator, 'quarter.payout_auto', { quarter: quarterLabel, poolFen, paidFen, paidCount: payouts.length, batchId: batch.id });
+    return { replay: false, paidFen, paidCount: payouts.length, payouts };
   });
-  const payouts = quarter.quarterPayout(db, { quarter: quarterLabel, poolFen, weights, scaleCoefficients: buildScaleCoefficients(db, rows, scaleCoefficients) });
-  const paidFen = payouts.reduce((s, p) => s + p.fen, 0);
-  if (paidFen > 0) quarter.reserveWithdraw(db, { reason: 'quarter_payout', fen: paidFen, ref: `quarter:${quarterLabel}` });
-  db.quarterPayouts.update(batch.id, { paidFen, paidCount: payouts.length, status: 'paid', paidAt: new Date().toISOString() });
-  audit(db, operator, 'quarter.payout_auto', { quarter: quarterLabel, poolFen, paidFen, paidCount: payouts.length, batchId: batch.id });
-  return { replay: false, paidFen, paidCount: payouts.length, payouts };
 }
 
 /** 广告任务（§8.2）：流量主开通后启用；观看 ≥15 秒由服务端校验，开通前开关默认关 */

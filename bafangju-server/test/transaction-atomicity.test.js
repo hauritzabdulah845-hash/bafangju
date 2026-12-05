@@ -228,3 +228,142 @@ test('高-6：settleDue 单条记录异常只隔离自身，其余照常结算',
   assert.strictEqual(settled2.length, 1);
   assert.strictEqual(db.earnings.get('u1').balanceFen, 14000);
 });
+
+// ==================== 资金路径中途中断（高-6） ====================
+
+function setupShop() {
+  const db = createStore();
+  db.categories.insert({ id: 'c1', name: '粮油食品', r: 0.2 });
+  db.products.insert({ id: 'p1', categoryId: 'c1', name: '大米', priceFen: 1000, costFen: 300, deliveryType: 'store', status: 'on_sale' });
+  db.users.insert({ id: 'u1', nickname: 'u1' });
+  return db;
+}
+
+test('高-6：onPaid 中途中断整段回滚，重试只记账一次（进度/分佣/池守恒）', () => {
+  const db = setupShop();
+  const { order } = svc.createOrder(db, { userId: 'u1', productId: 'p1', idempotencyKey: 'tx1' });
+  const restore = sabotageOnce(db.dividendPoolFlows, 'insert'); // 分佣记账之后、入池时中断
+  assert.throws(() => svc.onPaid(db, { orderId: order.id }), /中途中断/);
+  restore();
+  assert.strictEqual(db.orders.get(order.id).status, 'pending_pay', '订单状态应回滚');
+  assert.strictEqual((db.progress.get('u1:c1') || {}).done || 0, 0, '进度不应双计');
+  assert.strictEqual(db.commissionRecords.all().length, 0, '分佣不应残留');
+  assert.strictEqual(db.earnings.all().length, 0, '冻结不应残留');
+  assert.strictEqual(db.dividendPoolFlows.all().length, 0, '池不应残留');
+  const r = svc.onPaid(db, { orderId: order.id });
+  assert.strictEqual(r.replay, false);
+  assert.strictEqual(db.orders.get(order.id).status, 'paid');
+  assert.strictEqual(db.progress.get('u1:c1').done, 1);
+  assert.strictEqual(db.commissionRecords.all().length, 1, '重试只记一笔分佣');
+  const poolAfter = svc.poolBalanceFen(db);
+  assert.ok(poolAfter > 0);
+  const r2 = svc.onPaid(db, { orderId: order.id });
+  assert.strictEqual(r2.replay, true, '回调重放幂等');
+  assert.strictEqual(db.commissionRecords.all().length, 1);
+  assert.strictEqual(svc.poolBalanceFen(db), poolAfter, '重放不重复入池');
+});
+
+test('高-6：refundOrder 中途中断整段回滚，重试只回滚一次', () => {
+  const db = setupShop();
+  const { order } = svc.createOrder(db, { userId: 'u1', productId: 'p1', idempotencyKey: 'tx2' });
+  svc.onPaid(db, { orderId: order.id });
+  const poolBefore = svc.poolBalanceFen(db);
+  assert.ok(poolBefore > 0);
+  const restore = sabotageOnce(db.dividendPoolFlows, 'insert'); // 池回滚流水写入时中断
+  assert.throws(() => svc.refundOrder(db, { orderId: order.id }), /中途中断/);
+  restore();
+  assert.strictEqual(db.orders.get(order.id).status, 'paid', '退款状态应回滚');
+  assert.strictEqual(db.progress.get('u1:c1').done, 1, '进度应回滚');
+  assert.strictEqual(db.commissionRecords.all()[0].status, 'frozen', '分佣不应已回滚');
+  assert.strictEqual(svc.poolBalanceFen(db), poolBefore, '池应回滚');
+  const r = svc.refundOrder(db, { orderId: order.id });
+  assert.strictEqual(r.ok, true);
+  assert.strictEqual(db.orders.get(order.id).status, 'refunded');
+  assert.strictEqual(db.commissionRecords.all()[0].status, 'rolled_back');
+  assert.strictEqual(svc.poolBalanceFen(db), 0, '池入账已回滚');
+  assert.throws(() => svc.refundOrder(db, { orderId: order.id }), /不可退款/, '重复退款被状态拦截');
+});
+
+test('高-6：applyWithdraw 中途中断不扣余额不建单，重试只扣一次', () => {
+  const db = createStore();
+  db.switches.set('withdrawEnabled', true);
+  db.earnings.insert({ id: 'u1', balanceFen: 100000, frozenFen: 0 });
+  const restore = sabotageOnce(db.earningFlows, 'insert');
+  assert.throws(() => withdraw.applyWithdraw(db, { userId: 'u1', fen: 50000, idempotencyKey: 'txw1' }), /中途中断/);
+  restore();
+  assert.strictEqual(db.earnings.get('u1').balanceFen, 100000, '余额应回滚');
+  assert.strictEqual(db.earnings.get('u1').withdrawFrozenFen || 0, 0, '冻结应回滚');
+  assert.strictEqual(db.withdrawRequests.all().length, 0, '不应残留提现单');
+  const { request, replay } = withdraw.applyWithdraw(db, { userId: 'u1', fen: 50000, idempotencyKey: 'txw1' });
+  assert.strictEqual(replay, false);
+  assert.strictEqual(db.earnings.get('u1').balanceFen, 50000);
+  const again = withdraw.applyWithdraw(db, { userId: 'u1', fen: 50000, idempotencyKey: 'txw1' });
+  assert.strictEqual(again.replay, true);
+  assert.strictEqual(again.request.id, request.id);
+  assert.strictEqual(db.earnings.get('u1').balanceFen, 50000, '重放不重复扣款');
+});
+
+test('高-6：issueQueuedWithdrawals 中途中断不建转账单不扣 remainingFen，重试只发一次', () => {
+  const db = createStore();
+  db.switches.set('withdrawEnabled', true);
+  db.earnings.insert({ id: 'u1', balanceFen: 300000, frozenFen: 0 });
+  const { request } = withdraw.applyWithdraw(db, { userId: 'u1', fen: 300000, idempotencyKey: 'txw2' });
+  db.withdrawRequests.update(request.id, { status: 'approved' });
+  const restore = sabotageOnce(db.messages, 'insert'); // 拆笔建单后、发消息时中断
+  assert.throws(() => withdraw.issueQueuedWithdrawals(db, { requestId: request.id, date: '2026-10-24' }), /中途中断/);
+  restore();
+  assert.strictEqual(db.withdrawTransfers.all().length, 0, '转账单应回滚');
+  assert.strictEqual(db.withdrawRequests.get(request.id).remainingFen, 300000, 'remainingFen 应回滚');
+  const r = withdraw.issueQueuedWithdrawals(db, { requestId: request.id, date: '2026-10-24' });
+  assert.strictEqual(r.issuedFen, 200000, '当日上限 2000 元');
+  assert.strictEqual(db.withdrawTransfers.all().length, 4);
+  const r2 = withdraw.issueQueuedWithdrawals(db, { requestId: request.id, date: '2026-10-24' });
+  assert.strictEqual(r2.issuedFen, 0, '同日额度已满不重复发放');
+  assert.strictEqual(db.withdrawTransfers.all().length, 4);
+});
+
+test('高-6：dailyPayout 中途中断不误标队位不入账，重试只发一次', () => {
+  const db = createStore();
+  for (const [i, u] of ['a', 'b'].entries()) {
+    db.queueSlots.insert({ userId: u, periodId: `p${i}`, status: 'waiting', grantedAt: new Date(2026, 0, 1, 0, 0, i).toISOString() });
+    db.earnings.insert({ id: u, balanceFen: 0, frozenFen: 0, dividendBalanceFen: 0 });
+  }
+  db.dividendPoolFlows.insert({ direction: 'in', fen: 100000, ts: new Date().toISOString() });
+  const args = { date: '2026-10-24', poolBalanceFen: 100000, dailyRatio: 0.05, maxSeats: 100, isUserActive: () => true };
+  const restore = sabotageOnce(db.dividendPoolFlows, 'insert'); // 入账后、池扣减时中断
+  assert.throws(() => dividend.dailyPayout(db, args), /中途中断/);
+  restore();
+  assert.strictEqual(db.queueSlots.where((s) => s.status === 'paid').length, 0, '队位不应误标 paid');
+  assert.strictEqual(db.earnings.get('a').dividendBalanceFen, 0, '不应半截入账');
+  assert.strictEqual(db.dividendPayouts.all().length, 0);
+  assert.strictEqual(svc.poolBalanceFen(db), 100000, '池应回滚');
+  const r = dividend.dailyPayout(db, args);
+  assert.strictEqual(r.paidFen, 5000);
+  assert.strictEqual(db.earnings.get('a').dividendBalanceFen + db.earnings.get('b').dividendBalanceFen, 5000);
+  const r2 = dividend.dailyPayout(db, args);
+  assert.strictEqual(r2.replay, true, '同日重跑回放不重复发放');
+  assert.strictEqual(db.dividendPayouts.where((p) => p.status === 'paid').length, 2);
+});
+
+test('高-6：runQuarterPayout 中途中断整段回滚（不卡 paying、不半截入账），重试只发一次', () => {
+  const db = createStore();
+  db.orders.insert({ userId: 'q1', payType: 'WX_PAY', status: 'done', priceFen: 600000, paidFen: 600000, createdAt: '2026-08-01T00:00:00.000Z' });
+  db.activitySnapshots.insert({ date: '2026-08-15', userId: 'q1', active: true });
+  db.adBookings.insert({ slotId: 's', merchantId: 'q1', feeFen: 20000, days: 7, status: 'active', startAt: '2026-08-03T00:00:00.000Z' });
+  quarter.reserveDeposit(db, { source: 'ad_revenue', fen: 1000000, ref: 'seed' });
+  svc.runQuarterAssessment(db, { quarterLabel: '2026Q3' });
+  const restore = sabotageOnce(db.reserveFlows, 'insert'); // 用户入账后、储备出账时中断
+  assert.throws(() => svc.runQuarterPayout(db, { quarterLabel: '2026Q3' }), /中途中断/);
+  restore();
+  assert.strictEqual(db.quarterPayouts.all().length, 0, '批次占位应随事务回滚，不卡 paying');
+  assert.strictEqual((db.earnings.get('q1') || {}).dividendBalanceFen || 0, 0, '不应半截入账');
+  assert.strictEqual(quarter.reserveBalanceFen(db), 1000000, '储备应回滚');
+  const r = svc.runQuarterPayout(db, { quarterLabel: '2026Q3' });
+  assert.strictEqual(r.paidFen, 600000);
+  assert.strictEqual(db.earnings.get('q1').dividendBalanceFen, 600000);
+  assert.strictEqual(quarter.reserveBalanceFen(db), 400000);
+  const r2 = svc.runQuarterPayout(db, { quarterLabel: '2026Q3' });
+  assert.strictEqual(r2.replay, true, '重跑回放不重复发放');
+  assert.strictEqual(db.earnings.get('q1').dividendBalanceFen, 600000);
+  assert.strictEqual(quarter.reserveBalanceFen(db), 400000);
+});

@@ -59,7 +59,8 @@ function dailyIssuedFen(db, userId, date) {
     .reduce((s, t) => s + t.fen, 0);
 }
 
-/** 申请提现：余额扣减 → 生成提现单（待发放，路由层随即自动发放）。幂等键必填且按用户隔离（致命-2）。 */
+/** 申请提现：余额扣减 → 生成提现单（待发放，路由层随即自动发放）。幂等键必填且按用户隔离（致命-2）。
+ * 高-6：经 idempotency.run 先占位 + db.transaction 执行，扣余额/冻结/建单/流水原子提交。 */
 function applyWithdraw(db, { userId, fen, idempotencyKey }) {
   if (switchVal(db, 'withdrawEnabled') !== true) {
     throw new Error('提现通道维护中，请稍后再试');
@@ -109,6 +110,11 @@ function approveWithdraw(db, { requestId, operator = 'admin', date }) {
  * 已发出的转账笔不受影响（仍可确认收款）；submit_failed 笔保留可重试（其金额未退回，不重复出款）。
  */
 function rejectWithdraw(db, { requestId, note, operator = 'admin' }) {
+  // 高-6：退回余额/释放冻结/改单状态/流水/消息整段事务，中途中断全部回滚可重试
+  return db.transaction(() => rejectWithdrawInner(db, { requestId, note, operator }));
+}
+
+function rejectWithdrawInner(db, { requestId, note, operator = 'admin' }) {
   const req = db.withdrawRequests.get(requestId);
   if (!req) throw new Error('提现单不存在');
   if (!['pending_review', 'approved', 'issuing'].includes(req.status)) {
@@ -140,6 +146,14 @@ function rejectWithdraw(db, { requestId, note, operator = 'admin' }) {
  * 返回 { issuedFen, deferredFen, done }。
  */
 function issueQueuedWithdrawals(db, { requestId, date }) {
+  // 高-6：拆笔建转账单/扣 remainingFen/改单状态整段事务，中途中断全部回滚可重试。
+  // 注意：_transferHook（真实微信提交）仍在事务内同步调用——hook 异常已被逐笔捕获为
+  // submit_failed 不中断事务；进程在 hook 已提交微信、事务未提交时被杀，DB 回滚后重发
+  // 会生成新 transferNo，微信侧去重依赖 out_bill_no（transferNo 唯一性见中-13，排期项）
+  return db.transaction(() => issueQueuedWithdrawalsInner(db, { requestId, date }));
+}
+
+function issueQueuedWithdrawalsInner(db, { requestId, date }) {
   const req = db.withdrawRequests.get(requestId);
   if (!req) throw new Error('提现单不存在');
   if (!['approved', 'issuing'].includes(req.status)) throw new Error('提现单状态不可发放');
@@ -191,8 +205,12 @@ function issueQueuedWithdrawals(db, { requestId, date }) {
   return { issuedFen, deferredFen: req.remainingFen, done: req.status === 'done' };
 }
 
-/** 用户确认收款：单笔转账完成 */
+/** 用户确认收款：单笔转账完成（高-6：改状态/按笔释放冻结/消息/审计整段事务） */
 function confirmTransfer(db, { transferId, userId }) {
+  return db.transaction(() => confirmTransferInner(db, { transferId, userId }));
+}
+
+function confirmTransferInner(db, { transferId, userId }) {
   const t = db.withdrawTransfers.get(transferId);
   if (!t) throw new Error('转账记录不存在');
   if (userId && t.userId !== userId) throw new Error('无权操作该转账');
@@ -214,6 +232,11 @@ function confirmTransfer(db, { transferId, userId }) {
  * 返回 { refundedToBalance } 供调用方决定是否重发。
  */
 function expireOneTransfer(db, t) {
+  // 高-6：按单笔事务（退回余额/释放冻结或回 remainingFen 待重发），跑批逐笔调用互不拖垮
+  return db.transaction(() => expireOneTransferInner(db, t));
+}
+
+function expireOneTransferInner(db, t) {
   t.status = 'expired_refunded';
   const req = db.withdrawRequests.get(t.requestId);
   if (req && req.status === 'rejected') {

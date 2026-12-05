@@ -54,6 +54,11 @@ function revokeSlotsByPeriod(db, periodId) {
  * @returns {{paidFen, paidCount, skippedCount, perSeatFen, payouts}}
  */
 function dailyPayout(db, { date, poolBalanceFen, dailyRatio, maxSeats, isUserActive }) {
+  // 高-6：逐席校验改状态/入账/池扣减整段事务，中途中断全部回滚（队位不误标 paid），可安全重跑
+  return db.transaction(() => dailyPayoutInner(db, { date, poolBalanceFen, dailyRatio, maxSeats, isUserActive }));
+}
+
+function dailyPayoutInner(db, { date, poolBalanceFen, dailyRatio, maxSeats, isUserActive }) {
   if (!queueEnabledCheck(db)) {
     return { paidFen: 0, paidCount: 0, skippedCount: 0, perSeatFen: 0, payouts: [], paused: true };
   }

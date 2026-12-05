@@ -73,6 +73,11 @@ function assessQuarterEligibility(db, { quarter, candidates, thresholds, userLev
  * @param {object} [p.weightConfig] 权重配置，默认读 quarterWeights 开关
  */
 function quarterPayout(db, { quarter, poolFen, weights, scaleCoefficients, weightConfig }) {
+  // 高-6：逐人入账整段事务（嵌套于 runQuarterPayout 时为 SAVEPOINT），中途中断不留半截入账
+  return db.transaction(() => quarterPayoutInner(db, { quarter, poolFen, weights, scaleCoefficients, weightConfig }));
+}
+
+function quarterPayoutInner(db, { quarter, poolFen, weights, scaleCoefficients, weightConfig }) {
   const cfg = weightConfig || db.switches.get('quarterWeights') || { performance: 0.60, activity: 0.25, adContribution: 0.15 };
   const wp = Number(cfg.performance) || 0;
   const wa = Number(cfg.activity) || 0;
