@@ -38,9 +38,9 @@
 <view class="wd-rules">
 <view class="wr-row"><text class="wr-k">可提现额度</text><text class="wr-v">推广佣金满 ¥{{limits? limits.min: '—'}} 即可提现（微信零钱最低限额，无额外门槛）；单笔最高 ¥{{limits? limits.perTxn: '—'}}，超过自动拆笔发放；每日累计最高 ¥{{limits? limits.daily: '—'}}，超出部分次日自动发放。</text></view>
 <view class="wr-row"><text class="wr-k">提现次数</text><text class="wr-v">不限次数（受单笔与每日累计上限约束）。</text></view>
-<view class="wr-row"><text class="wr-k">提现时间</text><text class="wr-v">全天 24 小时均可提现，佣金结算入账后即可提现（结算周期：订单确认收货并过售后期后入账，见佣金规则）。</text></view>
-<view class="wr-row"><text class="wr-k">到账时间</text><text class="wr-v">提交后系统自动打款至本人微信零钱，预计实时到账；如需确认收款，请在微信官方页面 24 小时内确认，超时自动退回余额可重新提现。异常订单（退款扣回/挂账）转人工复核，复核时限 24 小时内，复核结果站内消息通知。</text></view>
-<view class="wr-row"><text class="wr-k">手续费说明</text><text class="wr-v">平台不收取提现手续费；按国家规定依法代扣代缴相关税费（如适用，提现记录中展示扣税金额）。</text></view>
+<view class="wr-row"><text class="wr-k">提现时间</text><text class="wr-v">全天 24 小时均可提现，可提现余额随时可提，提交后系统自动打款。</text></view>
+<view class="wr-row"><text class="wr-k">到账时间</text><text class="wr-v">提交后系统自动打款至本人微信零钱，预计实时到账；如需确认收款，请在微信官方页面 24 小时内确认，超时自动退回余额可重新提现。如遇异常情况，未发放金额自动退回可提现余额，可重新申请，处理结果通过站内消息通知。</text></view>
+<view class="wr-row"><text class="wr-k">手续费说明</text><text class="wr-v">平台不收取提现手续费。</text></view>
 <view class="wr-row"><text class="wr-k">提现账户</text><text class="wr-v">仅限提现至本人微信零钱，不可转赠、不可提现至他人账户。</text></view>
 <view class="wr-row"><text class="wr-k">失败处理</text><text class="wr-v">打款失败或被驳回，金额自动退回可提现余额，可重新申请。</text></view>
 <view class="wr-row"><text class="wr-k">客服</text><text class="wr-v">提现问题请联系客服（电话/微信：17769217615，工作时间：9:00–18:00）。</text></view>
