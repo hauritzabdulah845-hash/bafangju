@@ -203,7 +203,12 @@ function distributeLeaderPoolJob(db, { batchKey, coefficient = 1.0, operator = '
   }
   const { value, replay } = db.idempotency.run(`leaderDividend:${key}`, () => {
     const pool = leaderPoolBalanceFen(db);
-    if (pool <= 0) return { paidFen: 0, paidCount: 0, note: '池内无可分配金额' };
+    if (pool < 0) {
+      // 高-9：负池（存量坏数据）明确跳过并告警，不再静默
+      audit(db, operator, 'leader_dividend.negative_pool', { batchKey: key, poolFen: pool });
+      return { paidFen: 0, paidCount: 0, note: `团队长池为负（${pool} 分），已跳过分配并告警，请人工核对` };
+    }
+    if (pool === 0) return { paidFen: 0, paidCount: 0, note: '池内无可分配金额' };
     const contribs = leaderContributions(db);
     const leaders = [...contribs.entries()].map(([leaderId, contributionFen]) => ({ leaderId, contributionFen, coefficient }));
     if (leaders.length === 0) return { paidFen: 0, paidCount: 0, note: '无在册团队长，份额留存池中' };

@@ -270,11 +270,26 @@ function refundOrder(db, { orderId, operator = 'system' }) {
     db.dividendPoolFlows.update(flow.id, { rolledBack: true });
     db.dividendPoolFlows.insert({ direction: 'out', orderId, fen: flow.fen, ref: 'refund_rollback', ts: new Date().toISOString() });
   }
-  // 团队长辅导池按单回滚（归属份额退池）
+  // 团队长辅导池按单回滚（高-9：已分配部分从归属团队长扣回，池永不为负）
   const lflow = db.leaderPoolFlows.where((f) => f.orderId === orderId && f.direction === 'in' && !f.rolledBack)[0];
   if (lflow) {
     db.leaderPoolFlows.update(lflow.id, { rolledBack: true });
-    db.leaderPoolFlows.insert({ direction: 'out', orderId, fen: lflow.fen, ref: 'refund_rollback', ts: new Date().toISOString() });
+    const poolBefore = commission.leaderPoolBalanceFen(db);
+    const covered = Math.min(Math.max(0, poolBefore), lflow.fen); // 池内未分配部分直接退池
+    if (covered > 0) {
+      db.leaderPoolFlows.insert({ direction: 'out', orderId, fen: covered, ref: 'refund_rollback', ts: new Date().toISOString() });
+    }
+    const shortfall = lflow.fen - covered; // 已分配给团队长的部分，须从其收益账户扣回
+    if (shortfall > 0 && lflow.leaderId) {
+      let acc = db.earnings.get(lflow.leaderId);
+      if (!acc) acc = db.earnings.insert({ id: lflow.leaderId, balanceFen: 0, frozenFen: 0 });
+      let left = shortfall;
+      const takeFrozen = Math.min(acc.frozenFen || 0, left); acc.frozenFen = (acc.frozenFen || 0) - takeFrozen; left -= takeFrozen;
+      const takeBalance = Math.min(acc.balanceFen || 0, left); acc.balanceFen = (acc.balanceFen || 0) - takeBalance; left -= takeBalance;
+      if (left > 0) { acc.debtFen = (acc.debtFen || 0) + left; acc.withdrawBlocked = true; }
+      db.earningFlows.insert({ userId: lflow.leaderId, fen: shortfall - left, status: 'rollback', ref: `order:${orderId}:leader`, ts: new Date().toISOString() });
+      audit(db, operator, 'leader_pool.clawback', { orderId, leaderId: lflow.leaderId, fen: shortfall, debtFen: left });
+    }
   }
   audit(db, operator, 'order.refund', { orderId, refundFen: order.paidFen });
   return { ok: true, kind: 'wx_refund', commissionRollback: rb };
