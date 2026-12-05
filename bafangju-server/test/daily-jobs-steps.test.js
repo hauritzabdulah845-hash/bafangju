@@ -26,6 +26,7 @@ function stubCtx(db, overrides = {}) {
       expireStaleTransfers: () => { calls.expire += 1; },
       issueQueuedWithdrawals: () => { calls.issue += 1; return { issuedFen: 0 }; },
     },
+    adReward: { expireRewardWithdrawals: () => ({ expiredCount: 0 }) },
     commission: { settleDue: () => { calls.settle += 1; return []; } },
     merchant: { releaseExpiredAdSlots: () => { calls.ads += 1; return []; } },
     fulfillment: { autoReceiveShipped: () => { calls.receive += 1; return []; } },

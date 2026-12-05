@@ -11,6 +11,7 @@ const assert = require('node:assert');
 const withdraw = require('../src/domain/withdraw');
 const merchant = require('../src/domain/merchant');
 const transfer = require('../src/domain/transfer');
+const adReward = require('../src/domain/adReward');
 const { createStore } = require('../src/store');
 
 const OPENID = 'oX1234567890abcdef1234567890abcd';
@@ -127,4 +128,60 @@ test('提审主路径：商家账号登录→绑收款→申请→自动发放�
   const acc2 = db.earnings.get(m.id);
   assert.strictEqual(acc2.balanceFen, 10000 - 30);
   assert.strictEqual(acc2.withdrawFrozenFen, 0);
+});
+
+// ---------- cash 奖励链路确认收款（拒审根因 3） ----------
+
+function seedCashUser(db, balanceFen) {
+  const u = db.users.insert({ nickname: '奖励用户', createdAt: new Date().toISOString(), cashBalanceFen: 0 });
+  adReward.submitRealname(db, { userId: u.id, name: '张三', idCard: '110101199001010015' });
+  adReward.grantCash(db, u.id, balanceFen, 'seed');
+  return u;
+}
+
+test('拒审修复：cash 打款返回 packageInfo 时置待确认，确认后才已到账', async () => {
+  const db = freshDb();
+  db.switches.set('adRewardEnabled', true);
+  db.switches.set('adRewardWithdrawMinFen', 30);
+  db.switches.set('adRewardWithdrawMaxFen', 200000);
+  db.switches.set('adRewardWithdrawMonthlyLimit', 0);
+  db.switches.set('adRewardTPlus1Hours', 0);
+  const u = seedCashUser(db, 5000);
+  db._rewardTransferHook = async () => ({ transferNo: 'WX202612050001', packageInfo: 'pkg-abc' });
+  const w = adReward.applyRewardWithdraw(db, { userId: u.id, fen: 1000 });
+  const after = await adReward.autoPayRewardWithdraw(db, { withdrawalId: w.withdrawal.id });
+  assert.strictEqual(after.status, 'pending_confirm');
+  assert.strictEqual(after.packageInfo, 'pkg-abc');
+  assert.ok(after.confirmDeadline > Date.now());
+  // 待确认期间不写终态流水、余额仍冻结
+  assert.strictEqual(db.cashLedger.where((l) => l.bizType === 'withdraw_paid').length, 0);
+  assert.strictEqual(adReward.cashInfo(db, u.id).frozenFen, 1000);
+  // 用户端记录透传 packageInfo
+  const mine = adReward.myRewardWithdrawals(db, u.id)[0];
+  assert.strictEqual(mine.packageInfo, 'pkg-abc');
+  // 确认收款 → paid + 终态流水
+  const paid = adReward.confirmRewardWithdraw(db, { withdrawalId: w.withdrawal.id, userId: u.id });
+  assert.strictEqual(paid.status, 'paid');
+  assert.strictEqual(db.cashLedger.where((l) => l.bizType === 'withdraw_paid').length, 1);
+  // 重复确认拒绝
+  assert.throws(() => adReward.confirmRewardWithdraw(db, { withdrawalId: w.withdrawal.id, userId: u.id }), /不可确认/);
+});
+
+test('拒审修复：cash 待确认超时自动退回余额', async () => {
+  const db = freshDb();
+  db.switches.set('adRewardEnabled', true);
+  db.switches.set('adRewardWithdrawMinFen', 30);
+  db.switches.set('adRewardWithdrawMaxFen', 200000);
+  db.switches.set('adRewardWithdrawMonthlyLimit', 0);
+  db.switches.set('adRewardTPlus1Hours', 0);
+  const u = seedCashUser(db, 5000);
+  db._rewardTransferHook = async () => ({ transferNo: 'WX202612050002', packageInfo: 'pkg-def' });
+  const w = adReward.applyRewardWithdraw(db, { userId: u.id, fen: 1000 });
+  await adReward.autoPayRewardWithdraw(db, { withdrawalId: w.withdrawal.id });
+  assert.strictEqual(db.users.get(u.id).cashBalanceFen, 4000);
+  const r = adReward.expireRewardWithdrawals(db, { now: Date.now() + 25 * 3600 * 1000 });
+  assert.strictEqual(r.expiredCount, 1);
+  const after = db.rewardWithdrawals.get(w.withdrawal.id);
+  assert.strictEqual(after.status, 'failed');
+  assert.strictEqual(db.users.get(u.id).cashBalanceFen, 5000); // 全额退回
 });

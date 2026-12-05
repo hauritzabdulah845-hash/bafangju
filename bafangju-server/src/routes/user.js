@@ -554,6 +554,16 @@ module.exports = function register(app, ctx) {
     } catch (e) { res.status(400).json({ error: e.message }); }
   });
 
+  // 奖励提现确认收款（拒审根因修复：cash 链路补确认入口，与佣金链路同口径）
+  app.post('/api/user/reward-withdraw/confirm', requireUser, async (req, res) => {
+    try {
+      const w = (db._transferProvider && db._transferProvider.name === 'wechat')
+        ? await adReward.syncRewardWithdrawState(db, { withdrawalId: req.body?.withdrawalId, userId: req.user.id })
+        : adReward.confirmRewardWithdraw(db, { withdrawalId: req.body?.withdrawalId, userId: req.user.id });
+      res.json({ ok: true, withdrawalId: w.id, status: w.status });
+    } catch (e) { res.status(400).json({ error: e.message }); }
+  });
+
   app.get('/api/user/reward-withdrawals', requireUser, (req, res) => {
     try { res.json({ withdrawals: adReward.myRewardWithdrawals(db, req.user.id) }); }
     catch (e) { res.status(400).json({ error: e.message }); }

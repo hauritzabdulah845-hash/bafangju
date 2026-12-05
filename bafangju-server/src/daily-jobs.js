@@ -7,7 +7,7 @@
  * - 所有资金相关子任务（分红/提现/分佣结算/自动收货）均为域模块内的幂等实现，重复执行不会重复发放。
  */
 module.exports = function createDailyJobs(ctx) {
-  const { db, svc, audit, dividend, withdraw, commission, merchant, fulfillment, upload } = ctx;
+  const { db, svc, audit, dividend, withdraw, commission, merchant, fulfillment, upload, adReward } = ctx;
   const bizdate = require('./domain/bizdate');
   const state = { lastDate: null };
 
@@ -65,6 +65,8 @@ module.exports = function createDailyJobs(ctx) {
       isUserActive: (userId, d) => svc.isUserActive(db, userId, d),
     }));
     runStep('expireStaleTransfers', () => withdraw.expireStaleTransfers(db, { date: today }));
+    // 奖励提现待确认超时退回（拒审根因修复：与佣金链路 expire 同口径）
+    runStep('expireRewardWithdrawals', () => adReward.expireRewardWithdrawals(db, {}));
     runStep('withdrawIssue', () => {
       // 逐单隔离：一单发放失败不拖垮其余单；有失败则整步抛错，下分钟重试（已发单靠剩余额度幂等不重发）
       const errors = [];
