@@ -18,7 +18,7 @@ module.exports = function register(app, ctx) {
     db, audit, svc, adminAuth, loginLimiter, bizdate, wxmp, risk, coupon, ad, ladder, quarter, dividend,
     commission, transfer, merchant, fulfillment, orderIndex, orderArchive, withdraw, levelDomain, catalog, ops, content,
     fenToYuan, ensureWxRefund, PRIVATE_UPLOAD_DIR, UPLOAD_DIR, upload, adReward, adCenter, adminUsers,
-    refund, applyRefundResult, syncRefundOrder, contentSecurity, wxShipping,
+    refund, applyRefundResult, syncRefundOrder, contentSecurity, wxShipping, config,
   } = ctx;
 
   // ---------- 管理后台鉴权（必须先于本文件所有 /api/admin/* 路由注册） ----------
@@ -247,6 +247,9 @@ module.exports = function register(app, ctx) {
   app.post('/api/admin/switches', (req, res) => {
     const { key, value, operator = 'admin' } = req.body || {};
     if (!db.switches.has(key)) return res.status(400).json({ error: 'unknown switch: ' + key });
+    try {
+      config.validateSwitchValue(key, value); // 高-5：误配拦截（比例和/范围/正整数分），校验失败不落库
+    } catch (e) { return res.status(400).json({ error: e.message }); }
     const old = db.switches.get(key);
     db.switches.set(key, value);
     audit(db, operator, 'switch.change', { key, from: old, to: value });

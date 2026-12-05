@@ -147,6 +147,9 @@ function issueQueuedWithdrawals(db, { requestId, date }) {
   const issueDate = date || bizdate.today();
   const perTxn = switchVal(db, 'withdrawPerTxnLimitFen');
   const dailyCap = switchVal(db, 'withdrawDailyLimitFen');
+  // 高-5：非正限额会让拆笔循环 remaining 不减反增 → 死循环挂死进程，发放前抛错拦截
+  if (!Number.isInteger(perTxn) || perTxn <= 0) throw new Error(`单笔提现限额非法（${perTxn}），须为正整数分`);
+  if (!Number.isInteger(dailyCap) || dailyCap <= 0) throw new Error(`单日提现限额非法（${dailyCap}），须为正整数分`);
   let quota = dailyCap - dailyIssuedFen(db, req.userId, issueDate);
   let issuedFen = 0;
   while (req.remainingFen > 0 && quota >= Math.min(perTxn, req.remainingFen)) {

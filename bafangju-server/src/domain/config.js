@@ -103,4 +103,73 @@ const DEFAULTS = {
   },
 };
 
-module.exports = { DEFAULTS };
+/**
+ * 开关写入校验表（高-5：后台开关零校验时误配即可超发资金/挂死进程）。
+ * 规则：比例 ∈[0,1]；分佣方案四项各 ∈[0,1] 且和=1；金额为正整数分；次数/天数为非负整数；
+ * 布尔开关必须为布尔；未列出的 key 按默认值的类型做基础校验（数字须有限、字符串须为字符串）。
+ * 校验失败抛 Error（路由层转 400），且不得落库。
+ */
+const RATIO_KEYS = new Set([
+  'reserveDistributableRatio', 'queueDividendDailyRatio', 'commissionPlatformRetainRate',
+  'defaultTaxFeeRate', 'adRewardShareRate', 'couponServiceFeeRate', 'verificationServiceFeeRate',
+]);
+const POSITIVE_FEN_KEYS = new Set([
+  'withdrawMinFen', 'withdrawPerTxnLimitFen', 'withdrawDailyLimitFen',
+  'adRewardWithdrawMinFen', 'adRewardWithdrawMaxFen',
+]);
+const NONNEG_INT_KEYS = new Set([
+  'defaultOpCostFen', 'allianceOpCostFen', 'couponDefaultValidDays', 'couponPerUserLimit',
+  'settleAfterHours', 'autoReceiveDays', 'afterSaleWindowDays', 'storeVerifyExpireDays',
+  'activityRequireMonthSignDays', 'transferConfirmTimeoutHours', 'queueDividendDailySeats',
+  'adRewardWithdrawMonthlyLimit', 'adRewardDailyLimit', 'adRewardIpDailyTotal',
+  'adRewardNewUserCooldownHours', 'adRewardTPlus1Hours',
+  'refundQueryIntervalMinutes', 'refundProcessingTimeoutHours', 'refundAnomalyAlertCount',
+]);
+const PLAN_KEYS = new Set(['commissionPlanA', 'commissionPlanB']);
+
+function validateSwitchValue(key, value) {
+  const fail = (msg) => { throw new Error(`开关 ${key} 校验失败：${msg}`); };
+  if (PLAN_KEYS.has(key)) {
+    if (!value || typeof value !== 'object' || Array.isArray(value)) fail('须为 {platform,leader,direct,indirect} 对象');
+    let sum = 0;
+    for (const role of ['platform', 'leader', 'direct', 'indirect']) {
+      const v = value[role];
+      if (typeof v !== 'number' || !Number.isFinite(v) || v < 0 || v > 1) fail(`${role} 比例须在 [0,1]`);
+      sum += v;
+    }
+    if (Math.abs(sum - 1) > 1e-9) fail(`四项比例之和须为 1（当前 ${sum}）`);
+    return;
+  }
+  if (key === 'quarterWeights') {
+    if (!value || typeof value !== 'object' || Array.isArray(value)) fail('须为权重对象');
+    for (const k of ['performance', 'activity', 'adContribution']) {
+      const v = value[k];
+      if (typeof v !== 'number' || !Number.isFinite(v) || v < 0 || v > 1) fail(`${k} 权重须在 [0,1]`);
+    }
+    return;
+  }
+  if (RATIO_KEYS.has(key)) {
+    if (typeof value !== 'number' || !Number.isFinite(value) || value < 0 || value > 1) fail('比例须在 [0,1]');
+    return;
+  }
+  if (POSITIVE_FEN_KEYS.has(key)) {
+    if (!Number.isInteger(value) || value <= 0) fail('须为正整数分');
+    return;
+  }
+  if (NONNEG_INT_KEYS.has(key)) {
+    if (!Number.isInteger(value) || value < 0) fail('须为非负整数');
+    return;
+  }
+  if (key === 'leaderPoolCoefficient') {
+    if (typeof value !== 'number' || !Number.isFinite(value) || value < 0) fail('系数须为非负数');
+    return;
+  }
+  // 其余 key 按默认值的类型做基础校验
+  const dft = DEFAULTS[key];
+  if (typeof dft === 'boolean' && typeof value !== 'boolean') fail('须为布尔值');
+  else if (typeof dft === 'number' && (typeof value !== 'number' || !Number.isFinite(value))) fail('须为有限数值');
+  else if (typeof dft === 'string' && typeof value !== 'string') fail('须为字符串');
+  else if (dft && typeof dft === 'object' && (value === null || typeof value !== 'object')) fail('须为对象/数组');
+}
+
+module.exports = { DEFAULTS, validateSwitchValue };

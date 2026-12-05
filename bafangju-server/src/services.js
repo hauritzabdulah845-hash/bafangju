@@ -532,7 +532,13 @@ function runQuarterPayout(db, { quarterLabel, operator = 'admin' }) {
     adContribution: sumAd > 0 ? r.adSpendFen / sumAd : 0,
   }));
   const reserveBalance = quarter.reserveBalanceFen(db);
-  const poolFen = Math.floor(reserveBalance * db.switches.get('reserveDistributableRatio'));
+  const ratio = db.switches.get('reserveDistributableRatio');
+  // 高-5：入账前先校验比例与池额（存量坏数据 ratio>1 时 poolFen 超储备，先记用户后扣储备会超发+卡死批次）
+  if (typeof ratio !== 'number' || !Number.isFinite(ratio) || ratio < 0 || ratio > 1) {
+    throw new Error(`储备可分配比例非法（${ratio}），须在 [0,1]，拒绝发放`);
+  }
+  const poolFen = Math.floor(reserveBalance * ratio);
+  if (poolFen > reserveBalance) throw new Error(`季度分红池 ${poolFen} 超过储备余额 ${reserveBalance}，拒绝发放`);
   if (poolFen <= 0) return { replay: false, paidFen: 0, paidCount: 0, note: '储备专户可分配金额不足' };
   const scaleCoefficients = db.switches.get('scaleCoefficients') || {};
   // 先占位（paying）再入账：中途异常时批次仍存在，重跑会被拦截，避免重复发钱

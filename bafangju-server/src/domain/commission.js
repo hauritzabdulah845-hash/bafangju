@@ -15,6 +15,12 @@ const { audit } = require('../store');
  */
 function calcCommission(baseFen, plan, indirectEnabled) {
   if (!Number.isInteger(baseFen) || baseFen < 0) throw new Error('baseFen must be non-negative int');
+  for (const role of ['platform', 'direct', 'indirect', 'leader']) {
+    const v = plan ? plan[role] : undefined;
+    if (typeof v !== 'number' || !Number.isFinite(v) || v < 0 || v > 1) {
+      throw new Error(`分佣比例 ${role} 非法（须在 [0,1]）`);
+    }
+  }
   const raw = {
     platform: Math.floor(baseFen * plan.platform),
     direct: Math.floor(baseFen * plan.direct),
@@ -24,6 +30,10 @@ function calcCommission(baseFen, plan, indirectEnabled) {
   // 尾差并入平台服务费，保证合计 = 基数（资金守恒）
   const allocated = raw.platform + raw.direct + raw.indirect + raw.leader;
   raw.platform += baseFen - allocated;
+  // 高-5：比例和>1 时平台份额为负 → 超发，抛错拦截（开关校验之外的纵深防御）
+  if (raw.platform < 0 || raw.direct < 0 || raw.indirect < 0 || raw.leader < 0) {
+    throw new Error('分佣比例之和超过 1，产生负份额，拒绝记账');
+  }
   if (!indirectEnabled) {
     return { ...raw, indirectToPool: raw.indirect, indirect: 0 };
   }
