@@ -342,13 +342,29 @@ function validIdCard(id) {
   return codes[sum % 11] === id[17].toUpperCase();
 }
 
-/** 提交实名：一人一证一账号；身份证只存加盐摘要 + 脱敏展示 */
+/** 由身份证号推算年龄（第 7-14 位出生日期）；日期非法返回 null */
+function ageFromIdCard(id, now = new Date()) {
+  const m = String(id || '').match(/^\d{6}(\d{4})(\d{2})(\d{2})\d{3}[\dX]$/i);
+  if (!m) return null;
+  const y = Number(m[1]); const mo = Number(m[2]); const d = Number(m[3]);
+  const birth = new Date(y, mo - 1, d);
+  if (birth.getFullYear() !== y || birth.getMonth() !== mo - 1 || birth.getDate() !== d) return null;
+  let age = now.getFullYear() - y;
+  const beforeBirthday = now.getMonth() < mo - 1 || (now.getMonth() === mo - 1 && now.getDate() < d);
+  if (beforeBirthday) age -= 1;
+  return age;
+}
+
+/** 提交实名：一人一证一账号；身份证只存加盐摘要 + 脱敏展示；未满 18 周岁拒绝（中-18） */
 function submitRealname(db, { userId, name, idCard }) {
   const uid = String(userId);
   const n = String(name || '').trim();
   const id = String(idCard || '').trim().toUpperCase();
   if (n.length < 2 || n.length > 20) throw new Error('姓名格式不正确');
   if (!validIdCard(id)) throw new Error('身份证号校验失败，请核对');
+  const age = ageFromIdCard(id);
+  if (age == null) throw new Error('身份证号出生日期不正确，请核对');
+  if (age < 18) throw new Error('未满 18 周岁不得参与提现/推广');
   const salt = process.env.REALNAME_SALT || 'bfj-realname-static-salt';
   const hash = crypto.createHash('sha256').update(salt + id).digest('hex');
   const dup = db.users.where((u) => u.realnameHash === hash && u.id !== uid);
@@ -780,7 +796,7 @@ module.exports = {
   CHARGE_PRESETS_FEN,
   derivePricing, createVideo, reviewVideo, offlineVideo, listVideosAdmin, adminVideoView,
   listVideosForUser, productOfVideo, startWatch, reward, ipOf,
-  cashInfo, grantCash, moveCash, submitRealname, validIdCard,
+  cashInfo, grantCash, moveCash, submitRealname, validIdCard, ageFromIdCard,
   applyRewardWithdraw, autoPayRewardWithdraw, approveRewardWithdraw, payRewardWithdraw, rejectRewardWithdraw,
   markOfflinePayout, confirmOfflinePayout,
   listRewardWithdrawals, myRewardWithdrawals, taxFenFor, cumTaxFen,

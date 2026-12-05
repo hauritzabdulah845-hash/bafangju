@@ -42,6 +42,13 @@ Page({
     const idCard = this.data.rnId.trim().toUpperCase();
     if (name.length < 2) return wx.showToast({ title: '请输入真实姓名', icon: 'none' });
     if (!/^\d{17}[\dX]$/.test(idCard)) return wx.showToast({ title: '身份证号格式不正确', icon: 'none' });
+    // 年龄预检（中-18）：按身份证出生日期推算，未满 18 周岁直接拒绝（服务端同规则兜底）
+    const birth = idCard.slice(6, 14);
+    const by = Number(birth.slice(0, 4)); const bm = Number(birth.slice(4, 6)); const bd = Number(birth.slice(6, 8));
+    const now = new Date();
+    let age = now.getFullYear() - by;
+    if (now.getMonth() + 1 < bm || (now.getMonth() + 1 === bm && now.getDate() < bd)) age -= 1;
+    if (!(age >= 18)) return wx.showToast({ title: '未满 18 周岁不得参与提现/推广', icon: 'none' });
     // 敏感个人信息单独同意（致命-7）：身份证号属敏感个人信息，提交前单独弹窗，
     // 用户显式同意后才发送；不同意则不提交、不影响浏览等其他功能。
     wx.showModal({
