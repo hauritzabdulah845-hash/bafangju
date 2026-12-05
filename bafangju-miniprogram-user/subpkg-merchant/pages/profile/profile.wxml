@@ -85,7 +85,7 @@
       <view class="t1">规则说明</view>
       <view class="t3" style="margin-top:12rpx;line-height:1.8">1. 券核销：顾客到店出示券码，核销成功后自动记收益；同一张券只认第一次核销，过期或已核销的券不能再核销。</view>
       <view class="t3" style="margin-top:8rpx;line-height:1.8">2. 广告位：广告费由平台单独保管，不计入你的货款收益；投放后如需退款，请联系平台运营。</view>
-      <view class="t3" style="margin-top:8rpx;line-height:1.8">3. 提现：可提现余额满 ¥0.30 即可申请，每日 1 次、全天 24 小时可提，即时处理打款至绑定的微信零钱（预计实时到账，最晚 24 小时内），不收手续费。</view>
+      <view class="t3" style="margin-top:8rpx;line-height:1.8">3. 提现：可提现余额满 ¥0.30 即可申请，不限次数、全天 24 小时可提，即时处理打款至绑定的微信零钱（预计实时到账，最晚 24 小时内），不收手续费。</view>
     </view>
 
     <view class="btn-plain btn-block" bindtap="logout">退出登录</view>

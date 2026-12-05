@@ -419,7 +419,7 @@ async function loadWithdraw(pane) {
       <div class="card">
         <div class="row-between"><b>可提现余额</b><span style="font-size:22px;font-weight:700;color:#B02A30">${yuan(s.balanceFen)}</span></div>
         <div style="margin-top:10px">${receiverHtml}</div>
-        ${!s.withdrawEnabled ? '<div class="t-weak" style="margin-top:8px;color:#8F1F26">提现功能尚未开通（入驻满 90 天后开放，具体可咨询平台运营）</div>' : ''}
+        ${!s.withdrawEnabled ? '<div class="t-weak" style="margin-top:8px;color:#8F1F26">提现通道维护中，请稍后再试</div>' : ''}
         ${s.limits ? `<div class="t-weak" style="margin-top:8px">单笔 ≤ ${yuan(s.limits.perTxnFen)} · 每日 ≤ ${yuan(s.limits.dailyFen)} · 最低 ${yuan(s.limits.minFen)} 起提</div>` : ''}
         <div class="form-label">提现金额（元）</div>
         <div style="display:flex;gap:10px">

@@ -61,6 +61,7 @@ GET /api/admin/stats/daily
 GET /api/admin/task-config
 GET /api/admin/uploads/private/:name
 GET /api/admin/user-cancellations
+GET /api/admin/withdraw/channel-status
 GET /api/admin/withdraw/requests
 GET /api/admin/withdraw/transfers
 GET /api/ads
@@ -183,6 +184,7 @@ POST /api/admin/settings/wxmp/test
 POST /api/admin/switches
 POST /api/admin/task-config
 POST /api/admin/withdraw/approve
+POST /api/admin/withdraw/reject
 POST /api/admin/withdraw/bind-receiver
 POST /api/admin/upload
 POST /api/ads/click
