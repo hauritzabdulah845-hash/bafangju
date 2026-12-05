@@ -10,7 +10,7 @@
  * - 提现收款人 openid 只在服务端持有，登录时自动绑定，用户零操作。
  */
 module.exports = function register(app, ctx) {
-  const { db, svc, audit, auth, wxmp, risk, promotion, withdraw, userAccount, fulfillment, coupon, fenToYuan, requireUser, pub, bizdate, adReward, adCenter, contentSecurity } = ctx;
+  const { db, svc, audit, auth, wxmp, risk, promotion, withdraw, userAccount, fulfillment, coupon, fenToYuan, requireUser, pub, bizdate, adReward, adCenter, contentSecurity, transfer } = ctx;
 
   // ---------- 登录（V3.9：微信 code2session + 本地幂等；未配置商户参数时降级为开发态） ----------
   app.post('/api/user/login', async (req, res) => {
@@ -300,9 +300,12 @@ module.exports = function register(app, ctx) {
       res.json({ ok: true, replay, request, issue });
     } catch (e) { res.status(400).json({ error: e.message }); }
   });
-  app.post('/api/user/withdraw/confirm', requireUser, (req, res) => {
+  app.post('/api/user/withdraw/confirm', requireUser, async (req, res) => {
     try {
-      const t = withdraw.confirmTransfer(db, { ...req.body, userId: req.user.id });
+      // 高-8：真实通道下 confirm 仅作触发查单，以微信侧 SUCCESS 为准；mock/开发态保持本地确认
+      const t = (db._transferProvider && db._transferProvider.name === 'wechat')
+        ? await transfer.syncTransferState(db, { transferId: req.body?.transferId, userId: req.user.id })
+        : withdraw.confirmTransfer(db, { transferId: req.body?.transferId, userId: req.user.id });
       res.json({ ok: true, transfer: t });
     } catch (e) { res.status(400).json({ error: e.message }); }
   });

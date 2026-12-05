@@ -143,6 +143,15 @@ try {
   if (require.main === module) process.exit(1);
   throw e;
 }
+// ---------- 转账通道守卫：生产环境禁止模拟转账（mock 下记账即发放 = 假发放，高-8） ----------
+try {
+  ctx.transfer.assertProductionTransferConfig(process.env);
+} catch (e) {
+  console.error('\n[bafangju-server] 启动被拒绝：' + e.message);
+  console.error('[bafangju-server] 请移除 WX_TRANSFER_MOCK 并配齐商家转账商户材料后重启。\n');
+  if (require.main === module) process.exit(1);
+  throw e;
+}
 // ---------- live 通道就绪自检：缺回调地址/APIv3 密钥/平台证书会「扣款成功但订单不入账」 ----------
 // 不阻断启动（避免影响未开通支付的部署），但 /api/payment/prepay 会直接 503，用户无法付款，不会产生资损。
 const payReady = ctx.pay.checkLiveReadiness(process.env);

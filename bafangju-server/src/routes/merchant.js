@@ -17,7 +17,7 @@ const PASSWORD_CHANGE_ALLOW = new Set(['/change-password', '/logout']);
 
 module.exports = function register(app, ctx) {
   const { db, audit, auth, wxmp, coupon, ad, quarter, merchant, fulfillment, orderIndex, withdraw, catalog, fenToYuan,
-    adCenter, adReward, upload, contentSecurity, UPLOAD_DIR, wxShipping, loginLimiter } = ctx;
+    adCenter, adReward, upload, contentSecurity, UPLOAD_DIR, wxShipping, loginLimiter, transfer } = ctx;
 
   /** 商家公开文本（商品名/简介/广告标题）统一先过内容安全 */
   async function assertPublicTexts(fields, common = {}) {
@@ -417,9 +417,12 @@ module.exports = function register(app, ctx) {
     res.json(withdraw.withdrawStatus(db, req.merchant.id));
   });
 
-  app.post('/api/merchant/withdraw/confirm', (req, res) => {
+  app.post('/api/merchant/withdraw/confirm', async (req, res) => {
     try {
-      const t = withdraw.confirmTransfer(db, { ...req.body, userId: req.merchant.id });
+      // 高-8：真实通道下 confirm 仅作触发查单，以微信侧 SUCCESS 为准；mock/开发态保持本地确认
+      const t = (db._transferProvider && db._transferProvider.name === 'wechat')
+        ? await transfer.syncTransferState(db, { transferId: req.body?.transferId, userId: req.merchant.id })
+        : withdraw.confirmTransfer(db, { transferId: req.body?.transferId, userId: req.merchant.id });
       res.json({ ok: true, transfer: t });
     } catch (e) { res.status(400).json({ error: e.message }); }
   });

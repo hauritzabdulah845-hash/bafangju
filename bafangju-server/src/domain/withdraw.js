@@ -207,6 +207,39 @@ function confirmTransfer(db, { transferId, userId }) {
   return t;
 }
 
+/**
+ * 单笔转账终结为"退回"（超时未确认 / 微信侧 FAIL·CANCELLED 共用）：
+ * - 所属单已驳回：退回可提现余额并释放该笔冻结，不再重发；
+ * - 否则：金额回 remainingFen 待重发（冻结不增不减，高-4 口径），单回 approved。
+ * 返回 { refundedToBalance } 供调用方决定是否重发。
+ */
+function expireOneTransfer(db, t) {
+  t.status = 'expired_refunded';
+  const req = db.withdrawRequests.get(t.requestId);
+  if (req && req.status === 'rejected') {
+    // 已驳回单的在途转账终结：微信侧自动退回商户，记账直接退回用户可提现余额，不再重发
+    const acc = db.earnings.get(t.userId);
+    if (acc) {
+      acc.balanceFen += t.fen;
+      acc.withdrawFrozenFen = Math.max(0, (acc.withdrawFrozenFen || 0) - t.fen); // 高-4：同步释放该笔冻结
+    }
+    db.earningFlows.insert({ userId: t.userId, fen: t.fen, status: 'withdraw_expire_refund', ref: `withdraw:${t.requestId}`, ts: new Date().toISOString() });
+    pushMsg(db, t.userId, 'withdraw_expired', '转账超时已退回',
+      `${(t.fen / 100).toFixed(2)} 元转账超时未确认，已退回可提现余额。`);
+    audit(db, 'system', 'withdraw.expire_refund', { transferId: t.id, fen: t.fen, rejectedRequest: true });
+    return { refundedToBalance: true };
+  }
+  // 高-4：退回不增冻结——金额回 remainingFen 待重发，本就仍在冻结内（旧实现在此重复计致幽灵冻结）
+  if (req) {
+    req.status = 'approved'; // 重新进入发放流程
+    req.remainingFen += t.fen;
+  }
+  pushMsg(db, t.userId, 'withdraw_expired', '转账超时已退回',
+    `${(t.fen / 100).toFixed(2)} 元转账超时未确认，已退回并自动重发，请在收到后及时确认收款。`);
+  audit(db, 'system', 'withdraw.expire_refund', { transferId: t.id, fen: t.fen });
+  return { refundedToBalance: false };
+}
+
 /** 超时退回跑批：待确认超时的转账退回"提现冻结"并自动重发（重发受当日限额约束，不足部分继续顺延） */
 function expireStaleTransfers(db, { now = Date.now(), date } = {}) {
   const issueDate = date || bizdate.today();
@@ -214,32 +247,9 @@ function expireStaleTransfers(db, { now = Date.now(), date } = {}) {
   const stale = db.withdrawTransfers.where((t) => t.status === 'transferred_pending_confirm' && t.confirmDeadline < now);
   const affectedRequests = new Set();
   for (const t of stale) {
-    t.status = 'expired_refunded';
-    const req = db.withdrawRequests.get(t.requestId);
-    if (req && req.status === 'rejected') {
-      // 已驳回单的在途转账超时：微信侧自动退回商户，记账直接退回用户可提现余额，不再重发
-      const acc = db.earnings.get(t.userId);
-      if (acc) {
-        acc.balanceFen += t.fen;
-        acc.withdrawFrozenFen = Math.max(0, (acc.withdrawFrozenFen || 0) - t.fen); // 高-4：同步释放该笔冻结
-      }
-      db.earningFlows.insert({ userId: t.userId, fen: t.fen, status: 'withdraw_expire_refund', ref: `withdraw:${t.requestId}`, ts: new Date().toISOString() });
-      expiredFen += t.fen;
-      pushMsg(db, t.userId, 'withdraw_expired', '转账超时已退回',
-        `${(t.fen / 100).toFixed(2)} 元转账超时未确认，已退回可提现余额。`);
-      audit(db, 'system', 'withdraw.expire_refund', { transferId: t.id, fen: t.fen, rejectedRequest: true });
-      continue;
-    }
-    // 高-4：超时退回不增冻结——金额回 remainingFen 待重发，本就仍在冻结内（旧实现在此重复计致幽灵冻结）
+    const { refundedToBalance } = expireOneTransfer(db, t);
     expiredFen += t.fen;
-    if (req) {
-      req.status = 'approved'; // 重新进入发放流程
-      req.remainingFen += t.fen;
-      affectedRequests.add(req.id);
-    }
-    pushMsg(db, t.userId, 'withdraw_expired', '转账超时已退回',
-      `${(t.fen / 100).toFixed(2)} 元转账超时未确认，已退回并自动重发，请在收到后及时确认收款。`);
-    audit(db, 'system', 'withdraw.expire_refund', { transferId: t.id, fen: t.fen });
+    if (!refundedToBalance) affectedRequests.add(t.requestId);
   }
   const reissued = [];
   for (const requestId of affectedRequests) {
@@ -269,4 +279,4 @@ function withdrawStatus(db, userId) {
   };
 }
 
-module.exports = { applyWithdraw, approveWithdraw, rejectWithdraw, issueQueuedWithdrawals, confirmTransfer, expireStaleTransfers, dailyIssuedFen, withdrawStatus, bindReceiver, receiverOf };
+module.exports = { applyWithdraw, approveWithdraw, rejectWithdraw, issueQueuedWithdrawals, confirmTransfer, expireStaleTransfers, expireOneTransfer, dailyIssuedFen, withdrawStatus, bindReceiver, receiverOf };

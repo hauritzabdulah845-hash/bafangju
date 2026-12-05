@@ -19,6 +19,7 @@
 const crypto = require('crypto');
 const fs = require('fs');
 const pay = require('./pay');
+const withdraw = require('./withdraw');
 
 const REQUIRED_ENV = ['WX_MCHID', 'WX_MERCHANT_SERIAL', 'WX_PRIVATE_KEY', 'WX_APIV3_KEY'];
 
@@ -165,11 +166,55 @@ function unconfiguredTransferProvider() {
 }
 
 function getTransferProvider(env = process.env, fetchImpl) {
-  if (env.WX_TRANSFER_MOCK === '1') return mockTransferProvider();
+  const isProd = String(env.NODE_ENV || '').toLowerCase() === 'production';
+  // 高-8：生产永不返回 mock（显式 WX_TRANSFER_MOCK=1 也一样，启动守卫会先拒绝启动）
+  if (env.WX_TRANSFER_MOCK === '1' && !isProd) return mockTransferProvider();
   const cfg = wxTransferConfigFromEnv(env);
   if (cfg) return wechatTransferProvider(cfg, fetchImpl);
-  const isProd = String(env.NODE_ENV || '').toLowerCase() === 'production';
   return isProd ? unconfiguredTransferProvider() : mockTransferProvider();
+}
+
+/**
+ * 生产环境转账通道守卫（高-8，与支付守卫对齐）：
+ * mock 模式下提现记账即标已发放、用户自助 confirm 即完成——余额已扣、真钱未出、账面已付，
+ * 属假发放。NODE_ENV=production 时显式 WX_TRANSFER_MOCK=1 直接拒绝启动。
+ */
+function assertProductionTransferConfig(env = process.env) {
+  const isProd = String(env.NODE_ENV || '').toLowerCase() === 'production';
+  if (!isProd) return;
+  if (env.WX_TRANSFER_MOCK === '1') {
+    throw new Error('生产环境禁止模拟转账通道（WX_TRANSFER_MOCK=1）：请配齐 WX_MCHID / WX_APPID / WX_MERCHANT_SERIAL / WX_PRIVATE_KEY / WX_APIV3_KEY 走真实商家转账');
+  }
+}
+
+/**
+ * 查单驱动确认（高-8）：以微信侧状态为准推进本地转账状态。
+ * SUCCESS → confirmed（释放冻结）；FAIL/CANCELLED → 退回待重发（同超时口径）；
+ * 其余中间态保持待确认。无真实通道时拒绝（不假装查单）。
+ */
+async function syncTransferState(db, { transferId, userId } = {}) {
+  const provider = db._transferProvider;
+  if (!provider || provider.name !== 'wechat') {
+    throw new Error('未挂接真实转账通道，无法查单确认');
+  }
+  const t = db.withdrawTransfers.get(transferId);
+  if (!t) throw new Error('转账记录不存在');
+  if (userId && t.userId !== String(userId)) throw new Error('无权操作该转账');
+  if (t.status !== 'transferred_pending_confirm') return t;
+  const remote = await provider.queryBill({ outBillNo: t.transferNo });
+  const state = String((remote && remote.state) || '');
+  t.remoteState = state || t.remoteState;
+  if (state === 'SUCCESS') {
+    return withdraw.confirmTransfer(db, { transferId: t.id, userId: t.userId });
+  }
+  if (state === 'FAIL' || state === 'CANCELLED') {
+    const { refundedToBalance } = withdraw.expireOneTransfer(db, t);
+    if (!refundedToBalance) {
+      try { withdraw.issueQueuedWithdrawals(db, { requestId: t.requestId }); } catch (_) { /* 重发受限额/状态约束，跑批兜底 */ }
+    }
+    return t;
+  }
+  return t; // ACCEPTED/PROCESSING/WAIT_USER_CONFIRM/TRANSFERING 等中间态：保持待确认
 }
 
 /**
@@ -181,6 +226,7 @@ function getTransferProvider(env = process.env, fetchImpl) {
  */
 function attachIfConfigured(db, env = process.env) {
   const provider = getTransferProvider(env);
+  db._transferProvider = provider; // 路由层查单确认据此判断是否走真实通道（高-8）
   if (provider.name === 'mock') return provider; // 开发态不挂接，保持现行为
   db._transferHook = (transferRow) => {
     provider.submitTransfer({
@@ -240,4 +286,5 @@ function retryFailedTransfers(db) {
 module.exports = {
   getTransferProvider, wechatTransferProvider, mockTransferProvider, unconfiguredTransferProvider,
   wxTransferConfigFromEnv, transferChannelStatus, attachIfConfigured, retryFailedTransfers,
+  assertProductionTransferConfig, syncTransferState,
 };
