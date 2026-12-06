@@ -82,6 +82,7 @@ GET /api/merchant/adslots/mine
 GET /api/merchant/alliance-orders
 GET /api/merchant/categories
 GET /api/merchant/coupons
+GET /api/merchant/customers
 GET /api/merchant/earnings
 GET /api/merchant/orders
 GET /api/merchant/overview
@@ -161,6 +162,7 @@ POST /api/admin/login
 POST /api/admin/logout
 POST /api/admin/merchant-applications/review
 POST /api/admin/merchants/create
+POST /api/admin/merchants/bind-user
 POST /api/admin/merchants/reset-password
 POST /api/admin/merchants/reset-token
 POST /api/admin/merchants/status
@@ -196,6 +198,7 @@ POST /api/ads/videos/:id/start
 POST /api/coupons/claim
 POST /api/merchant-entry/apply
 POST /api/merchant/adslots/book
+POST /api/merchant/bind-user
 POST /api/merchant/coupons/create
 POST /api/merchant/coupons/redeem
 POST /api/merchant/coupons/verify
@@ -300,7 +303,7 @@ function indexOfMiddleware(fnName) {
   return -1;
 }
 
-test('路由清单与拆分前基线完全一致（236 条）', () => {
+test('路由清单与拆分前基线完全一致（239 条）', () => {
   const actual = collectRoutes();
   assert.strictEqual(actual.length, EXPECTED_ROUTES.length, `路由总数应为 ${EXPECTED_ROUTES.length}，实际 ${actual.length}`);
   const missing = EXPECTED_ROUTES.filter((r) => !actual.includes(r));

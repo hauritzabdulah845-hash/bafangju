@@ -9,6 +9,7 @@ const crypto = require('crypto');
 const quarter = require('./quarter');
 const ad = require('./ad');
 const adminAuth = require('./adminAuth');
+const promotion = require('./promotion');
 const { audit } = require('../store');
 const bizdate = require('./bizdate');
 
@@ -182,6 +183,63 @@ function releaseExpiredAdSlots(db, { now = Date.now(), pendingHours = 72 } = {})
   return released;
 }
 
+// ---------- 商家绑定用户账号（商家必须先是用户：商家介绍的用户进其推广团队可见） ----------
+
+/**
+ * 解析「用户标识」→ 用户行：支持 6 位邀请码 / 用户 ID（复用推广域解析），
+ * 或 11 位手机号（匹配用户 phone / mobile 字段）。找不到返回 null。
+ */
+function resolveUserRef(db, ref) {
+  const raw = String(ref || '').trim();
+  if (!raw) return null;
+  const byCodeOrId = promotion.resolveInviter(db, raw);
+  if (byCodeOrId) return byCodeOrId;
+  if (/^1\d{10}$/.test(raw)) {
+    return db.users.where((u) => String(u.phone || '') === raw || String(u.mobile || '') === raw)[0] || null;
+  }
+  return null;
+}
+
+/** 绑定前的双向唯一性校验：一个用户最多绑一个商家，一个商家最多绑一个用户 */
+function assertBindable(db, merchantId, userId) {
+  const m = db.merchants.get(String(merchantId));
+  if (!m) throw new Error('商家不存在');
+  const u = db.users.get(String(userId));
+  if (!u || u.status === 'deleted') throw new Error('用户不存在或已注销');
+  if (m.boundUserId && String(m.boundUserId) !== String(userId)) {
+    throw new Error('该商家已绑定其他用户账号，不能重复绑定');
+  }
+  const other = db.merchants.where((x) => String(x.boundUserId || '') === String(userId) && x.id !== m.id)[0];
+  if (other) throw new Error('该用户账号已绑定其他商家，不能重复绑定');
+  return { merchant: m, user: u };
+}
+
+/**
+ * 商家绑定用户账号：只写 boundUserId 关联字段，不动任何资金/分佣逻辑。
+ * 同一对（商家,用户）重复绑定视为幂等成功；绑到不同用户/不同商家直接报错拦截。
+ */
+function bindMerchantUser(db, { merchantId, userId, operator = 'merchant' }) {
+  const { merchant: m, user: u } = assertBindable(db, merchantId, userId);
+  if (String(m.boundUserId || '') === String(u.id)) return { merchant: m, user: u, replay: true };
+  db.merchants.update(m.id, { boundUserId: String(u.id), boundUserAt: new Date().toISOString() });
+  audit(db, operator, 'merchant.bind_user', { merchantId: m.id, userId: String(u.id) });
+  return { merchant: db.merchants.get(m.id), user: u, replay: false };
+}
+
+/** 商家已绑定用户的安全展示信息（脱敏展示名口径与用户端团队一致，不下发实名全名） */
+function merchantBoundUserInfo(db, merchantRow) {
+  const uid = merchantRow && merchantRow.boundUserId ? String(merchantRow.boundUserId) : '';
+  if (!uid) return { bound: false, userId: null, displayName: null, inviteCode: null };
+  const u = db.users.get(uid);
+  if (!u) return { bound: false, userId: uid, displayName: null, inviteCode: null };
+  return {
+    bound: true,
+    userId: uid,
+    displayName: promotion.displayNameOf(u),
+    inviteCode: promotion.ensureInviteCode(db, uid),
+  };
+}
+
 // ---------- 管理后台商家管理（建档 / 启停 / 重置 token） ----------
 
 /**
@@ -210,12 +268,22 @@ function resolveInitialPassword(password) {
  * lat/lng：门店坐标（附近商家功能数据源），缺省不写。
  * @returns {{merchant:object, initialPassword:string}}
  */
-function adminCreateMerchant(db, { name, contact, username, password, category, address, lat, lng, operator = 'admin' }) {
+function adminCreateMerchant(db, { name, contact, username, password, category, address, lat, lng, boundUserRef, operator = 'admin' }) {
   if (!name) throw new Error('商家名称必填');
   if (db.merchants.where((m) => m.name === name).length > 0) throw new Error('商家名称已存在');
   const uname = String(username || name).trim();
   if (!uname) throw new Error('商家账号必填');
   if (db.merchants.where((m) => m.username === uname).length > 0) throw new Error('商家账号已存在');
+  // 可选绑定用户账号（邀请码/用户ID/手机号）：先解析并校验唯一性，标识无效则整单失败、不建档
+  let boundUser = null;
+  if (boundUserRef !== undefined && boundUserRef !== null && String(boundUserRef).trim()) {
+    boundUser = resolveUserRef(db, boundUserRef);
+    if (!boundUser) throw new Error('绑定用户不存在（请核对邀请码/用户ID/手机号）');
+    if (boundUser.status === 'deleted') throw new Error('绑定用户已注销');
+    if (db.merchants.where((x) => String(x.boundUserId || '') === String(boundUser.id)).length > 0) {
+      throw new Error('该用户账号已绑定其他商家，不能重复绑定');
+    }
+  }
   const initial = resolveInitialPassword(password);
   const token = crypto.randomBytes(24).toString('hex');
   const m = db.merchants.insert({
@@ -227,9 +295,14 @@ function adminCreateMerchant(db, { name, contact, username, password, category, 
     lng: toCoord(lng, -180, 180),
     passwordHash: adminAuth.hashPassword(initial.pwd),
     mustChangePassword: true,
+    boundUserId: boundUser ? String(boundUser.id) : null,
+    boundUserAt: boundUser ? new Date().toISOString() : null,
     createdAt: new Date().toISOString(), createdBy: operator,
   });
-  audit(db, operator, 'merchant.create', { merchantId: m.id, name, username: uname, generatedPassword: initial.generated });
+  audit(db, operator, 'merchant.create', {
+    merchantId: m.id, name, username: uname, generatedPassword: initial.generated,
+    boundUserId: boundUser ? String(boundUser.id) : null,
+  });
   return { merchant: m, initialPassword: initial.pwd };
 }
 
@@ -301,13 +374,23 @@ function submitEntryApplication(db, {
   return app;
 }
 
-/** 审核入驻申请：通过自动建档（返回初始 token，仅展示一次）；驳回须给原因 */
-function reviewEntryApplication(db, { applicationId, approved, reason, operator }) {
+/** 审核入驻申请：通过自动建档（返回初始 token，仅展示一次）；驳回须给原因。
+ * boundUserRef 可选：审核通过时一并绑定用户账号（邀请码/用户ID/手机号）。 */
+function reviewEntryApplication(db, { applicationId, approved, reason, boundUserRef, operator }) {
   const a = db.merchantApplications.get(String(applicationId));
   if (!a) throw new Error('申请不存在');
   if (a.status !== 'pending_review') throw new Error('该申请已处理');
   if (!approved && !reason) throw new Error('驳回必须填写原因');
   if (approved && db.merchants.where((m) => m.name === a.name).length > 0) throw new Error('商家名称已存在，无法通过');
+  // 绑定用户标识先校验再改申请状态：标识无效时申请保持待审，不被卡在 approved 无商家状态
+  if (approved && boundUserRef !== undefined && boundUserRef !== null && String(boundUserRef).trim()) {
+    const bu = resolveUserRef(db, boundUserRef);
+    if (!bu) throw new Error('绑定用户不存在（请核对邀请码/用户ID/手机号）');
+    if (bu.status === 'deleted') throw new Error('绑定用户已注销');
+    if (db.merchants.where((x) => String(x.boundUserId || '') === String(bu.id)).length > 0) {
+      throw new Error('该用户账号已绑定其他商家，不能重复绑定');
+    }
+  }
   a.status = approved ? 'approved' : 'rejected';
   a.reviewReason = reason || '';
   a.reviewedAt = new Date().toISOString();
@@ -319,6 +402,7 @@ function reviewEntryApplication(db, { applicationId, approved, reason, operator 
     const created = adminCreateMerchant(db, {
       name: a.name, contact: `${a.contact} ${a.phone}`,
       category: a.category, address: a.address, lat: a.lat, lng: a.lng,
+      boundUserRef,
       operator: operator || 'admin',
     });
     merchantRow = created.merchant;
@@ -371,6 +455,8 @@ function adminListMerchants(db) {
       debtFen: acc.debtFen || 0,
       receiverBound: !!acc.receiverOpenid,
       receiverName: acc.receiverName || null,
+      boundUserId: m.boundUserId || null,
+      boundUserName: m.boundUserId ? merchantBoundUserInfo(db, m).displayName : null,
       couponCount: db.coupons.where((c) => c.merchantId === m.id).length,
       adBookings: db.adBookings.where((b) => b.merchantId === m.id).length,
     };
@@ -449,4 +535,4 @@ function updateShopProfile(db, {
   return db.merchants.get(m.id);
 }
 
-module.exports = { merchantLogin, merchantLogout, merchantByToken, merchantChangePassword, updateShopProfile, issueCoupon, verifyCoupon, bookAdSlot, releaseExpiredAdSlots, adminCreateMerchant, adminResetMerchantPassword, adminSetMerchantStatus, adminResetMerchantToken, adminListMerchants, submitEntryApplication, reviewEntryApplication, listEntryApplications };
+module.exports = { merchantLogin, merchantLogout, merchantByToken, merchantChangePassword, updateShopProfile, issueCoupon, verifyCoupon, bookAdSlot, releaseExpiredAdSlots, adminCreateMerchant, adminResetMerchantPassword, adminSetMerchantStatus, adminResetMerchantToken, adminListMerchants, submitEntryApplication, reviewEntryApplication, listEntryApplications, resolveUserRef, bindMerchantUser, merchantBoundUserInfo };

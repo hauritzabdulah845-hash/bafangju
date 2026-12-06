@@ -106,8 +106,10 @@ function displayNameOf(u) {
   return u.nickname || '用户';
 }
 
-/** 我的团队：直推成员列表（含其累计订单数，仅汇总不下单明细，保护隐私） */
+/** 我的团队：直推成员列表（含其累计订单数，仅汇总不下单明细，保护隐私）。
+ * isMerchant：该成员已绑定为商家（商家 boundUserId 指向此用户），前端据此显示「商家」徽标。 */
 function teamMembers(db, userId) {
+  const merchantUserIds = new Set(db.merchants.all().map((m) => m.boundUserId).filter(Boolean).map(String));
   return db.users.where((u) => u.directUserId === String(userId))
     .map((u) => {
       const orders = db.orders.where((o) => o.userId === u.id && o.status !== 'pending_pay' && o.status !== 'cancelled');
@@ -115,6 +117,7 @@ function teamMembers(db, userId) {
         id: u.id,
         nickname: u.nickname,
         displayName: displayNameOf(u),
+        isMerchant: merchantUserIds.has(String(u.id)),
         joinedAt: u.createdAt,
         orderCount: orders.length,
         paidTotalYuan: fenToYuan(orders.reduce((s, o) => s + (o.paidFen || 0), 0)),
@@ -144,4 +147,4 @@ function promotionEarnings(db, userId) {
 
 // 小程序码已迁移到 domain/wxmp.js（统一配置源 + access_token/图片缓存 + 失败降级），此处不再重复实现。
 
-module.exports = { bindReferral, referralProfile, teamMembers, promotionEarnings };
+module.exports = { bindReferral, referralProfile, teamMembers, promotionEarnings, resolveInviter, displayNameOf, ensureInviteCode };

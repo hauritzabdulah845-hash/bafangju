@@ -246,6 +246,7 @@
       <div class="field"><div class="f-label">联系人 / 电话</div><input id="mchContact" placeholder="如 张三 138xxxx" style="width:150px"></div>
       <div class="field"><div class="f-label">登录账号</div><input id="mchUsername" placeholder="默认同名称" style="width:190px"></div>
       <div class="field"><div class="f-label">初始密码</div><input id="mchPassword" placeholder="留空自动生成" style="width:200px"></div>
+      <div class="field"><div class="f-label">绑定用户（选填）</div><input id="mchBoundUserRef" placeholder="邀请码/用户ID/手机号" style="width:190px"></div>
       <button class="sm" onclick="createMerchant()">创建</button>
       <span id="mchCreateResult" class="muted"></span>
     </div>
@@ -253,7 +254,7 @@
   <div class="card">
     <h3>商家列表 <span class="h3-extra">停用后登录与既有 token 立即失效；收款 / 券数 / 坐标等完整资料点「详情」查看</span></h3>
     <button class="sm" onclick="loadMerchants()">刷新</button>
-    <table id="merchants" style="margin-top:10px;"><thead><tr><th>名称</th><th>登录账号</th><th>联系人</th><th>状态</th><th>余额</th><th>挂账（欠款）</th><th style="width:230px">操作</th></tr></thead><tbody></tbody></table>
+    <table id="merchants" style="margin-top:10px;"><thead><tr><th>名称</th><th>登录账号</th><th>联系人</th><th>状态</th><th>余额</th><th>挂账（欠款）</th><th>绑定用户</th><th style="width:230px">操作</th></tr></thead><tbody></tbody></table>
   </div>
   <div class="card">
     <h3>商家结算 <span class="h3-extra">按商家查看当月已赚 / 冻结 / 广告花费 / 提现（口径见接口说明）</span></h3>

@@ -6,3 +6,10 @@
   display: inline-block; font-size: 24rpx; color: #8F1F26;
   background: #FAF0F0; border-radius: 8rpx; padding: 4rpx 14rpx;
 }
+
+/* 商家徽标：团队成员已绑定为商家时跟在姓名后 */
+.merchant-tag {
+  display: inline-block; font-size: 22rpx; color: #8F1F26;
+  background: #FAF0F0; border-radius: 8rpx; padding: 2rpx 12rpx; margin-left: 12rpx;
+  vertical-align: middle;
+}

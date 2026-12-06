@@ -39,7 +39,8 @@
         "pages/fee-bills/fee-bills",
         "pages/shop/shop",
         "pages/agreement/agreement",
-        "pages/password/password"
+        "pages/password/password",
+        "pages/customers/customers"
       ]
     }
   ],

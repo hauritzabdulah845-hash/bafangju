@@ -1,0 +1,12 @@
+.page-wrap { padding: 24rpx; box-sizing: border-box; }
+
+.cust { display: flex; justify-content: space-between; align-items: center; padding: 16rpx 0; border-bottom: 1rpx solid #f0f0f0; }
+.cust:last-child { border-bottom: none; }
+.empty { text-align: center; padding: 60rpx 0; }
+
+/* 商家徽标：客户已绑定为商家时跟在姓名后（与用户端团队页一致） */
+.merchant-tag {
+  display: inline-block; font-size: 22rpx; color: #8F1F26;
+  background: #FAF0F0; border-radius: 8rpx; padding: 2rpx 12rpx; margin-left: 12rpx;
+  vertical-align: middle;
+}

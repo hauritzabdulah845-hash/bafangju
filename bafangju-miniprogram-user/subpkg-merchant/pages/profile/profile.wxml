@@ -62,6 +62,19 @@
         <text class="menu-name">提现</text>
         <text class="menu-arrow">›</text>
       </view>
+      <view class="menu" bindtap="goCustomers">
+        <text class="menu-name">我的客户</text>
+        <text class="menu-arrow">›</text>
+      </view>
+      <view class="menu" wx:if="{{!boundUser.bound}}" bindtap="bindUser">
+        <text class="menu-name">绑定用户账号</text>
+        <text class="tag orange">未绑定</text>
+        <text class="menu-arrow">›</text>
+      </view>
+      <view class="menu" wx:else>
+        <text class="menu-name">已绑定用户：{{boundUser.displayName || '—'}}</text>
+        <text class="tag green">已绑定</text>
+      </view>
       <view class="menu" bindtap="go" data-url="/subpkg-merchant/pages/password/password">
         <text class="menu-name">修改密码</text>
         <text class="menu-arrow">›</text>

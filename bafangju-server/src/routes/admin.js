@@ -667,6 +667,17 @@ module.exports = function register(app, ctx) {
     } catch (e) { res.status(400).json({ error: e.message }); }
   });
 
+  // 商家补绑用户账号（商家必须先是用户）：userRef 支持邀请码 / 用户ID / 手机号；双向唯一，重复绑定拦截
+  app.post('/api/admin/merchants/bind-user', (req, res) => {
+    try {
+      const { merchantId, userRef } = req.body || {};
+      const u = merchant.resolveUserRef(db, userRef);
+      if (!u) throw new Error('绑定用户不存在（请核对邀请码/用户ID/手机号）');
+      const r = merchant.bindMerchantUser(db, { merchantId, userId: u.id, operator: req.admin.username });
+      res.json({ ok: true, replay: r.replay, merchantId: r.merchant.id, boundUser: merchant.merchantBoundUserInfo(db, r.merchant) });
+    } catch (e) { res.status(400).json({ error: e.message }); }
+  });
+
   app.post('/api/admin/merchants/status', (req, res) => {
     try {
       const m = merchant.adminSetMerchantStatus(db, req.body || {});

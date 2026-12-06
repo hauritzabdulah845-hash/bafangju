@@ -21,7 +21,7 @@ const MERCHANT_PAGES = [
   'pages/earnings/earnings', 'pages/profile/profile', 'pages/coupons/coupons',
   'pages/products/products', 'pages/ads/ads', 'pages/ad-videos/ad-videos',
   'pages/withdraw/withdraw', 'pages/fee-bills/fee-bills', 'pages/shop/shop',
-  'pages/agreement/agreement', 'pages/password/password',
+  'pages/agreement/agreement', 'pages/password/password', 'pages/customers/customers',
 ];
 const MTAB_HUBS = ['index', 'verify', 'earnings', 'profile'];
 
@@ -36,7 +36,7 @@ function walk(dir, exts) {
   return out;
 }
 
-test('app.json：商家 15 页注册为分包 subpkg-merchant，主包 tabBar 保持 5 个用户 tab 不变', () => {
+test('app.json：商家 16 页注册为分包 subpkg-merchant，主包 tabBar 保持 5 个用户 tab 不变', () => {
   const app = JSON.parse(read(path.join(USER, 'app.json')));
   assert.strictEqual(app.pages.length, 20, '主包页面数应为 20（自营模式下已移除商家入驻/附近商家路由）');
   const subs = app.subPackages || [];

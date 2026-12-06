@@ -75,10 +75,11 @@ async function loadMerchants() {
       <td><span class="tag ${m.status === 'active' ? 'green' : 'danger'}">${m.status === 'active' ? '正常' : '已停用'}</span></td>
       <td class="money">${yuan(m.balanceFen)}</td>
       <td>${m.debtFen ? `<span class="warn">${yuan(m.debtFen)}</span>` : '-'}</td>
+      <td>${m.boundUserId ? `<span class="tag green">已绑定</span> ${escHtml(m.boundUserName || '')}` : '<span class="tag orange">未绑定</span>'}</td>
       <td><button class="sm plain" data-act="showMerchant" data-id="${escHtml(m.id)}">详情</button>
           <button class="sm ghost" data-act="toggleMerchant" data-id="${escHtml(m.id)}" data-p1="${escHtml(m.status)}">${m.status === 'active' ? '停用' : '启用'}</button>
           <button class="sm ghost" data-act="resetPassword" data-id="${escHtml(m.id)}">重置密码</button></td></tr>`).join('')
-    || '<tr><td colspan="7"><div class="empty"><div class="e-icon">🏪</div>暂无商家</div></td></tr>';
+    || '<tr><td colspan="8"><div class="empty"><div class="e-icon">🏪</div>暂无商家</div></td></tr>';
   // 抽屉开着时同步刷新（停用 / 重置密码后状态要立刻反映）
   if (MD_CURRENT_ID && document.getElementById('merchantDrawer').classList.contains('on')) showMerchant(MD_CURRENT_ID);
 }
@@ -99,6 +100,7 @@ function showMerchant(id) {
     row('冻结中（提现）', yuan(m.withdrawFrozenFen)) +
     row('挂账（欠款）', m.debtFen ? `<span class="warn">${yuan(m.debtFen)}</span>` : '-') +
     row('收款微信', m.receiverBound ? `<span class="tag green">已绑定</span> ${escHtml(m.receiverName || '')}` : '<span class="tag danger">未绑定</span>') +
+    row('绑定用户', m.boundUserId ? `<span class="tag green">已绑定</span> ${escHtml(m.boundUserName || '')}` : '<span class="tag orange">未绑定</span>') +
     row('券数', m.couponCount == null ? '-' : String(m.couponCount)) +
     row('广告投放', m.adBookings == null ? '-' : String(m.adBookings)) +
     row('门店坐标', Number.isFinite(lat) && Number.isFinite(lng)
@@ -106,6 +108,7 @@ function showMerchant(id) {
       : '<span class="tag orange">未选点（不进附近）</span>') +
     row('最近登录', escHtml(m.lastLoginAt || '-')) +
     `<div class="drawer-acts">
+      ${m.boundUserId ? '' : `<button class="sm ghost" data-act="bindMerchantUser" data-id="${escHtml(m.id)}">绑定用户账号</button>`}
       <button class="sm ghost" data-act="toggleMerchant" data-id="${escHtml(m.id)}" data-p1="${escHtml(m.status)}">${m.status === 'active' ? '停用商家' : '启用商家'}</button>
       <button class="sm ghost" data-act="resetPassword" data-id="${escHtml(m.id)}">重置密码</button>
       <button class="sm plain" data-act="resetToken" data-id="${escHtml(m.id)}">重置 token</button>
@@ -195,7 +198,8 @@ async function createMerchant() {
   const contact = document.getElementById('mchContact').value.trim();
   const username = document.getElementById('mchUsername').value.trim();
   const password = document.getElementById('mchPassword').value;
-  const r = await post('/api/admin/merchants/create', { name, contact, username, password });
+  const boundUserRef = document.getElementById('mchBoundUserRef').value.trim();
+  const r = await post('/api/admin/merchants/create', { name, contact, username, password, boundUserRef });
   if (r.error) { document.getElementById('mchCreateResult').textContent = '失败：' + r.error; return; }
   document.getElementById('mchCreateResult').textContent = '创建成功，凭据见弹窗。';
   showSecret('商家账号创建成功', [
@@ -203,7 +207,15 @@ async function createMerchant() {
     { label: '登录账号', value: r.merchant.username },
     { label: '初始密码', value: r.initialPassword },
   ], '请把「登录账号 + 初始密码」通过安全渠道转交商家，并提醒首次登录后立即改密。\n商家登录入口：微信打开「八方聚」小程序 → 底部「我的」→「商家服务」→「商家登录」；电脑端也可用浏览器打开 /merchant.html 登录。');
-  document.getElementById('mchName').value = ''; document.getElementById('mchContact').value = ''; document.getElementById('mchUsername').value = ''; document.getElementById('mchPassword').value = '';
+  document.getElementById('mchName').value = ''; document.getElementById('mchContact').value = ''; document.getElementById('mchUsername').value = ''; document.getElementById('mchPassword').value = ''; document.getElementById('mchBoundUserRef').value = '';
+  loadMerchants();
+}
+async function bindMerchantUser(id) {
+  const ref = prompt('绑定用户账号：输入该用户的邀请码 / 用户ID / 手机号。绑定后不可更换，一个用户只能绑一个商家。', '');
+  if (ref === null || !ref.trim()) return;
+  const r = await post('/api/admin/merchants/bind-user', { merchantId: String(id), userRef: ref.trim() });
+  if (r.error) { toast('失败：' + r.error, 'err'); return; }
+  toast('已绑定用户：' + ((r.boundUser && r.boundUser.displayName) || ''));
   loadMerchants();
 }
 async function resetPassword(id) {

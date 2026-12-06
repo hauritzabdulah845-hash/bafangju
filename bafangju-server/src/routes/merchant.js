@@ -17,7 +17,7 @@ const PASSWORD_CHANGE_ALLOW = new Set(['/change-password', '/logout']);
 
 module.exports = function register(app, ctx) {
   const { db, audit, auth, wxmp, coupon, ad, quarter, merchant, fulfillment, orderIndex, withdraw, catalog, fenToYuan,
-    adCenter, adReward, upload, contentSecurity, UPLOAD_DIR, wxShipping, loginLimiter, transfer } = ctx;
+    adCenter, adReward, upload, contentSecurity, UPLOAD_DIR, wxShipping, loginLimiter, transfer, promotion, userAccount } = ctx;
 
   /** 商家公开文本（商品名/简介/广告标题）统一先过内容安全 */
   async function assertPublicTexts(fields, common = {}) {
@@ -106,12 +106,34 @@ module.exports = function register(app, ctx) {
       phone: m.phone || '', profileUpdatedAt: m.profileUpdatedAt || null,
       status: m.status, createdAt: m.createdAt || null,
       mustChangePassword: !!m.mustChangePassword,
+      // 已绑定用户账号（商家必须先是用户）：绑定后商家介绍的用户进其推广团队，工作台「我的客户」可见
+      boundUser: merchant.merchantBoundUserInfo(db, m),
       entry: a ? {
         status: a.status, appliedAt: a.appliedAt || null, reviewedAt: a.reviewedAt || null,
         reviewReason: a.reviewReason || '', contact: a.contact || '', phone: a.phone || '',
         licenseSubmitted: !!a.licenseImgUrl, shopSubmitted: !!a.shopImgUrl,
       } : null,
     });
+  });
+
+  // ---------- 绑定用户账号（商家必须先是用户）：商家端自助补绑 ----------
+  // 凭「当前小程序已登录的用户会话 token」证明该用户账号归本人所有（同一小程序内用户端与商家端共用登录态存储），
+  // 不接受任意邀请码/手机号冒绑他人账号。绑定后商家介绍的用户自动进其推广团队（见 /customers）。
+  app.post('/api/merchant/bind-user', (req, res) => {
+    try {
+      const userToken = String((req.body || {}).userToken || '');
+      const u = userToken ? userAccount.userByToken(db, userToken) : null;
+      if (!u) return res.status(401).json({ error: '用户登录已失效，请先在小程序用户端登录后再绑定' });
+      const r = merchant.bindMerchantUser(db, { merchantId: req.merchant.id, userId: u.id, operator: `merchant:${req.merchant.id}` });
+      res.json({ ok: true, replay: r.replay, boundUser: merchant.merchantBoundUserInfo(db, r.merchant) });
+    } catch (e) { res.status(400).json({ error: e.message }); }
+  });
+
+  // ---------- 我的客户：绑定用户的直推团队（复用推广域口径，脱敏展示名与用户端一致） ----------
+  app.get('/api/merchant/customers', (req, res) => {
+    const info = merchant.merchantBoundUserInfo(db, req.merchant);
+    if (!info.bound) return res.json({ bound: false, boundUser: info, members: [] });
+    res.json({ bound: true, boundUser: info, members: promotion.teamMembers(db, info.userId) });
   });
 
   // ---------- 商家自助维护「门店主页」（V4.5）：门头照 / 营业时间 / 电话 / 地址 / 简介 ----------

@@ -170,6 +170,7 @@ const AUDIT_META = {
   'merchant.change_password': ['warn', '商家自助修改密码', 'account'],
   'merchant.shop_update': ['info', '商家更新门店主页', 'account'],
   'merchant.create': ['warn', '创建商家', 'account'],
+  'merchant.bind_user': ['warn', '商家绑定用户账号', 'account'],
   'merchant.status': ['warn', '商家状态变更', 'account'],
   'merchant.entry_apply': ['info', '商家入驻申请', 'account'],
   'merchant.entry_approved': ['warn', '商家入驻审核通过', 'account'],
