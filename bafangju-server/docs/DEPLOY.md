@@ -67,7 +67,7 @@ curl -I http://127.0.0.1:3000/admin.html   # 应返回 200，并弹出登录框
 
 | 变量 | 说明 |
 | ---- | ---- |
-| `WX_TRANSFER_SCENE_ID` | 转账场景 ID（默认 `1002` 佣金报酬，以商户平台开通的场景为准） |
+| `WX_TRANSFER_SCENE_ID` | 转账场景 ID（默认 `1005` 佣金报酬，以商户平台开通的场景为准） |
 | `WX_TRANSFER_NOTIFY_URL` | 转账结果回调地址（可选） |
 | `WX_TRANSFER_SCENE_REPORT_INFOS` | 场景报备信息 JSON 数组（可选，以场景报备要求为准） |
 | `WX_TRANSFER_MOCK` | 仅本地联调：`=1` 时记账模拟不真打款；**生产严禁开启** |

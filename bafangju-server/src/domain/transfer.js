@@ -11,7 +11,7 @@
  * 启用真实通道需 Niat 在商户平台完成（代码就绪，配置待填）：
  *  1) 商户平台开通「商家转账」产品，申请转账场景（佣金报酬），开通运营账户、IP 白名单、场景报备；
  *  2) 服务器 env 配齐 WX_MCHID / WX_APPID（或 WX_TRANSFER_APPID）/ WX_MERCHANT_SERIAL /
- *     WX_PRIVATE_KEY / WX_APIV3_KEY，可选 WX_TRANSFER_SCENE_ID（默认 1002 佣金报酬，以商户平台为准）、
+ *     WX_PRIVATE_KEY / WX_APIV3_KEY，可选 WX_TRANSFER_SCENE_ID（默认 1005 佣金报酬，以商户平台为准）、
  *     WX_TRANSFER_NOTIFY_URL、WX_TRANSFER_SCENE_REPORT_INFOS（JSON 数组，以场景报备要求为准）；
  *  3) 启动时 attachIfConfigured 自动挂接；可用 GET /api/admin/withdraw/channel-status 核对通道状态。
  * 合规：单笔/单日限额与拆笔仍在 withdraw.js 记账层执行；本模块不做任何资金拆分。
@@ -36,8 +36,11 @@ function wxTransferConfigFromEnv(env = process.env) {
     : null;
   const apiV3Key = env.WX_APIV3_KEY;
   if (!appid || !mchid || !serial || !privateKey || !apiV3Key) return null;
-  // 转账场景 ID：默认 1002（佣金报酬），以商户平台开通的场景为准，可用 WX_TRANSFER_SCENE_ID 覆盖
-  const sceneId = env.WX_TRANSFER_SCENE_ID || '1002';
+  // 转账场景 ID：默认 1005（佣金报酬），以商户平台开通的场景为准，可用 WX_TRANSFER_SCENE_ID 覆盖。
+  // 注意：1002 是行政补贴（报备信息固定传一组「补贴类型」），不是佣金报酬；
+  // 2026-12-07 之前默认写成 1002 是错的，配着 1005 的两组报备信息（岗位类型/报酬说明）
+  // 被微信拒收（PARAM_ERROR“未传入完整且对应的转账场景报备信息”）。
+  const sceneId = env.WX_TRANSFER_SCENE_ID || '1005';
   // 场景报备信息：以商户平台场景报备要求为准，可用 WX_TRANSFER_SCENE_REPORT_INFOS（JSON 数组）覆盖
   let sceneReportInfos = [
     { info_type: '岗位类型', info_content: '推广服务' },
@@ -70,7 +73,7 @@ function transferChannelStatus(env = process.env) {
     isProd,
     mockExplicit,
     missing: cfg ? [] : missing,
-    sceneId: cfg ? cfg.sceneId : (env.WX_TRANSFER_SCENE_ID || '1002'),
+    sceneId: cfg ? cfg.sceneId : (env.WX_TRANSFER_SCENE_ID || '1005'),
     api: '/v3/fund-app/mch-transfer/transfer-bills',
   };
 }
@@ -97,7 +100,7 @@ function wechatTransferProvider(cfg, fetchImpl) {
         openid,
         transfer_amount: amountFen,
         transfer_remark: (remark || '收益提现').slice(0, 32),
-        // 不传 user_recv_perception：该字段可选，但场景 1002 会校验传入值，
+        // 不传 user_recv_perception：该字段可选，但场景会校验传入值，
         // 2026-12-07 实测传 '收益提现' 被微信拒收（INVALID_REQUEST
         // “暂不支持展示当前传入的用户收款感知”）；不传则走场景默认展示。
         transfer_scene_report_infos: cfg.sceneReportInfos,

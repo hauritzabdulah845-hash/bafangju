@@ -98,7 +98,10 @@ test('转账通道：未配置自动 mock；wechat provider 缺 openid 拒绝、
   assert.strictEqual(body.openid, 'oABC');
   assert.strictEqual(body.transfer_remark, '收益提现');
   assert.ok(body.transfer_scene_id, '新版接口须带转账场景 ID');
-  // 场景 1002 会校验 user_recv_perception 传入值（2026-12-07 实测传 '收益提现'
+  // 佣金报酬场景是 1005（1002 是行政补贴，报备信息固定传一组「补贴类型」）；
+  // 2026-12-07 之前默认 1002 配两组报备信息被微信拒收，见 transfer.js。
+  assert.strictEqual(body.transfer_scene_id, '1005');
+  // 场景会校验 user_recv_perception 传入值（2026-12-07 实测传 '收益提现'
   // 被微信拒收）；该字段可选，不传走场景默认展示，故请求体里必须没有它。
   assert.strictEqual(body.user_recv_perception, undefined);
   assert.ok(captured.url.endsWith('/v3/fund-app/mch-transfer/transfer-bills'));
