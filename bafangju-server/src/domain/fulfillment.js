@@ -16,6 +16,7 @@
  *   分佣在 warrantyStart + settleAfterHours 后解冻；有进行中的售后申请时不解冻。
  */
 const { audit } = require('../store');
+const commission = require('./commission');
 
 const EXPRESS_COMPANIES = ['顺丰速运', '京东物流', '中通快递', '圆通速递', '韵达快递', '申通快递', '极兔速递', '邮政EMS', '其他'];
 
@@ -50,6 +51,18 @@ function assertMerchant(order, merchantId) {
 
 function pushMessage(db, userId, type, title, body) {
   db.messages.insert({ userId, type, title, body, ts: new Date().toISOString(), read: false });
+}
+
+/**
+ * 订单完成时结算商家货款（任一完成路径共用）。结算失败不阻断履约本身：
+ * 记审计 merchant.settle_error，漏结算的单由回填脚本 tools/settle-merchant-done.js 补记。
+ */
+function settleMerchantOnDone(db, order) {
+  try {
+    commission.settleMerchantOrder(db, order.id);
+  } catch (e) {
+    audit(db, 'system', 'merchant.settle_error', { orderId: order.id, error: e.message });
+  }
 }
 
 /** 快递发货：paid -> shipped */
@@ -99,6 +112,7 @@ function verifyStoreOrder(db, { orderId, verifyCode, operator = 'system', mercha
   db.orders.update(order.id, { status: 'done', storeVerifiedAt: now, storeVerifiedBy: operator, doneAt: now });
   pushMessage(db, order.userId, 'order_verified', '到店核销成功', `订单 ${order.id} 已到店核销，欢迎再次复购。`);
   audit(db, operator, 'order.store_verify', { orderId: order.id });
+  settleMerchantOnDone(db, db.orders.get(order.id));
   return db.orders.get(order.id);
 }
 
@@ -115,6 +129,7 @@ function confirmReceipt(db, { orderId, userId, auto = false }) {
     receivedBy: auto ? 'auto' : 'user',
   });
   audit(db, auto ? 'system' : `user:${order.userId}`, auto ? 'order.auto_receive' : 'order.receive', { orderId: order.id });
+  settleMerchantOnDone(db, db.orders.get(order.id));
   return db.orders.get(order.id);
 }
 
@@ -199,6 +214,7 @@ function forceCompleteOrder(db, { orderId, operator = 'admin', note }) {
   if ((order.deliveryType || 'express') === 'store') patch.storeVerifiedAt = order.storeVerifiedAt || now;
   db.orders.update(order.id, patch);
   audit(db, operator, 'order.force_complete', { orderId: order.id, note: note || '' });
+  settleMerchantOnDone(db, db.orders.get(order.id));
   return db.orders.get(order.id);
 }
 

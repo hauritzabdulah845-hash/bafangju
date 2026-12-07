@@ -275,6 +275,8 @@ function refundOrderInner(db, { orderId, operator = 'system' }) {
   }
   // 分佣与分红池按单回滚
   const rb = commission.rollbackOrder(db, orderId);
+  // 商家货款按单扣回（已结算的从商家余额扣，不足挂账；未结算过的单此调用为空操作）
+  commission.clawbackMerchantOrder(db, orderId);
   // 无归属份额（已计入平台留存）按单回滚
   if (rb && rb.unattributedFen > 0) {
     db.platformFlows.insert({ direction: 'out', type: 'unattributed_rollback', orderId, fen: rb.unattributedFen, ts: new Date().toISOString() });

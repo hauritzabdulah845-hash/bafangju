@@ -255,4 +255,79 @@ function distributeLeaderPoolJob(db, { batchKey, coefficient = 1.0, operator = '
   return { ok: true, replay, ...value };
 }
 
-module.exports = { calcCommission, bookCommission, settleOrder, settleDue, rollbackOrder, distributeLeaderPool, distributeLeaderPoolJob, leaderPoolBalanceFen, leaderContributions, addEarning };
+/**
+ * 商家货款结算（提审根因修复 2026-12-07）：
+ * 此前商品订单的钱只按分佣规则分给推广用户（直推/间推/团队长/平台），商家自己的
+ * 收益账户永远收不到商品订单的钱——于是全站没有任何商家账号能提现（余额恒为 0），
+ * 审核员走商家工作台提现必然看到 ¥0。平台定位「货款线下结算」指的是不经微信分账，
+ * 不是商家白供货：商家供货成本应在订单完成时结算进商家收益账户。
+ *
+ * 口径：商家应得 = 实付 − 已分出去的全部（平台服务费 + 直推 + 间推 + 团队长 +
+ * 间推关闭入池 + 无归属留存）。以分佣记录为准算（与分佣同一账本口径，资金守恒）；
+ * 无分佣记录的老单退回成本价 costFen；免单/零支付订单为 0。
+ * 例：22 号单实付 286 分，分佣记录 base 50（平台 5 + 直推 35 + 入池 10），商家应得 236 分。
+ *
+ * 时点：订单完成（确认收货/到店核销/强制完成）时记入可提现余额。买家确认收货即
+ * 货物已交付；之后若退款，按现有挂账机制从商家余额扣回（不足挂账并限制提现，
+ * 与分佣回滚同一口径，见 clawbackMerchantOrder）。
+ */
+function merchantShareOf(db, order) {
+  if (!order || order.payType !== 'WX_PAY') return 0;
+  const paidFen = Number(order.paidFen) || 0;
+  if (paidFen <= 0) return 0;
+  const rec = db.commissionRecords.where((r) => r.orderId === order.id && r.status !== 'rolled_back')[0];
+  if (rec && rec.splitFen) {
+    const s = rec.splitFen;
+    const distributed = (s.platform || 0) + (s.direct || 0) + (s.indirect || 0) + (s.leader || 0) + (s.indirectToPool || 0);
+    return Math.max(0, paidFen - distributed - (rec.unattributedFen || 0));
+  }
+  if (Number.isInteger(order.costFen)) return Math.max(0, order.costFen);
+  return 0;
+}
+
+/** 订单完成时结算商家货款：幂等（每单只结算一次，重复调用返回 replay）。 */
+function settleMerchantOrder(db, orderId) {
+  const order = db.orders.get(String(orderId));
+  if (!order) throw new Error('订单不存在');
+  if (order.status !== 'done') throw new Error('仅已完成订单可结算商家货款');
+  if (order.merchantSettledAt) return { orderId: order.id, fen: Number(order.merchantSettledFen) || 0, replay: true };
+  const share = merchantShareOf(db, order);
+  if (share <= 0) {
+    db.orders.update(order.id, { merchantSettledAt: new Date().toISOString(), merchantSettledFen: 0 });
+    audit(db, 'system', 'merchant.settle_zero', { orderId: order.id, merchantId: order.merchantId || null });
+    return { orderId: order.id, fen: 0, replay: false };
+  }
+  const merchantId = String(order.merchantId);
+  // 入可提现余额（先冲挂账，统一账本口径）；流水 status='merchant_settle'，ref 供对账
+  ledger.creditBalance(db, { userId: merchantId, fen: share, status: 'merchant_settle', ref: `order:${order.id}` });
+  db.orders.update(order.id, { merchantSettledAt: new Date().toISOString(), merchantSettledFen: share });
+  audit(db, 'system', 'merchant.settle', { orderId: order.id, merchantId, fen: share });
+  return { orderId: order.id, fen: share, replay: false };
+}
+
+/** 退款扣回：已结算的商家货款从余额扣回，不足挂账并限制提现（与分佣回滚同一口径）。 */
+function clawbackMerchantOrder(db, orderId) {
+  const order = db.orders.get(String(orderId));
+  if (!order || !order.merchantSettledAt) return null;
+  const fen = Number(order.merchantSettledFen) || 0;
+  if (fen <= 0) return null;
+  const merchantId = String(order.merchantId);
+  const acc = db.earnings.get(merchantId);
+  if (!acc) return null;
+  let left = fen;
+  const fromBal = Math.min(acc.balanceFen || 0, left);
+  acc.balanceFen = (acc.balanceFen || 0) - fromBal;
+  left -= fromBal;
+  if (left > 0) {
+    acc.debtFen = (acc.debtFen || 0) + left;
+    acc.withdrawBlocked = true;
+  }
+  if (fromBal > 0) {
+    ledger.recordFlow(db, { userId: merchantId, fen: fromBal, status: 'merchant_rollback', ref: `order:${order.id}` });
+  }
+  db.orders.update(order.id, { merchantSettledAt: null, merchantSettledFen: 0 });
+  audit(db, 'system', 'merchant.clawback', { orderId, merchantId, fen, shortfallFen: left });
+  return { orderId, fen, clawedFen: fromBal, shortfallFen: left };
+}
+
+module.exports = { calcCommission, bookCommission, settleOrder, settleDue, rollbackOrder, distributeLeaderPool, distributeLeaderPoolJob, leaderPoolBalanceFen, leaderContributions, addEarning, merchantShareOf, settleMerchantOrder, clawbackMerchantOrder };
