@@ -6,6 +6,8 @@ const FLOW_TEXT = {
   settle: '待结算收益转为可提现余额',
   rollback: '退款扣回该单收益',
   withdraw_freeze: '提现申请中（待发放）',
+  merchant_settle: '商品订单完成，商家货款入账',
+  merchant_rollback: '退款扣回该单商家货款',
 };
 
 Page({

@@ -2,7 +2,7 @@
   <view class="sum-row"><text>可提现余额</text><text class="amount">¥{{balanceYuan}}</text></view>
   <view class="sum-row"><text>待结算</text><text>¥{{frozenYuan}}</text></view>
   <view class="sum-row" wx:if="{{debtYuan !== '0.00'}}"><text>待补齐金额（补齐后可提现）</text><text class="amount">¥{{debtYuan}}</text></view>
-  <view class="muted" style="margin-top:12rpx;">每笔收益先记为「待结算」，售后保障期结束后转为可提现余额；如遇退款，只扣回那一单的收益，不影响其他订单。</view>
+  <view class="muted" style="margin-top:12rpx;">分佣收益先记为「待结算」，售后保障期结束后转为可提现余额；商品订单完成后商家货款直接入账为可提现余额；如遇退款，只扣回那一单的收益，不影响其他订单。</view>
 </view>
 
 <view class="card">
