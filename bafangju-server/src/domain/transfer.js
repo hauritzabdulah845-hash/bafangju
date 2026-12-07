@@ -97,7 +97,9 @@ function wechatTransferProvider(cfg, fetchImpl) {
         openid,
         transfer_amount: amountFen,
         transfer_remark: (remark || '收益提现').slice(0, 32),
-        user_recv_perception: (remark || '收益提现').slice(0, 32),
+        // 不传 user_recv_perception：该字段可选，但场景 1002 会校验传入值，
+        // 2026-12-07 实测传 '收益提现' 被微信拒收（INVALID_REQUEST
+        // “暂不支持展示当前传入的用户收款感知”）；不传则走场景默认展示。
         transfer_scene_report_infos: cfg.sceneReportInfos,
       };
       // 单笔 ≥2000 元微信要求传收款人姓名并与微信实名一致；本系统单笔上限 500 元，一般不触发
