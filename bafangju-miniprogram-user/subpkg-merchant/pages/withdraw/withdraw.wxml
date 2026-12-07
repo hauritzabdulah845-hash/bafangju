@@ -1,6 +1,6 @@
 <view class="card">
 <view class="sum-row"><text>收款微信</text>
-<view wx:if="{{receiver && receiver.bound}}"><text class="muted">{{receiver.name}} {{receiver.openidMasked}}</text> <text class="tag accent">已绑定</text></view>
+<view wx:if="{{receiver && receiver.bound}}"><text class="muted">{{receiver.name}} {{receiver.openidMasked}}</text> <text class="tag accent">已绑定</text> <text class="btn-mini" bindtap="bindReceiver">重新绑定</text></view>
 <view wx:else><text class="tag gray">未绑定</text> <text class="btn-mini" bindtap="bindReceiver">绑定收款微信</text></view>
 </view>
 <view class="muted" wx:if="{{receiver && receiver.bound}}">提现会直接转到这个微信的零钱；要换收款微信，重新绑定即可。</view>
