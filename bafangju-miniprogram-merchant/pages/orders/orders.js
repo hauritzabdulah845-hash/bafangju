@@ -2,7 +2,7 @@
 // 数据：GET /api/merchant/orders（仅返回本店商品的订单）
 const api = require('../../utils/api');
 
-const STATUS_TEXT = { paid: '待处理', shipped: '已发货', done: '已完成', refunded: '已退款', cancelled: '已取消' };
+const STATUS_TEXT = { pending_pay: '待付款', paid: '待处理', shipped: '已发货', done: '已完成', refunded: '已退款', cancelled: '已取消' };
 const TABS = [
   { key: 'pending', label: '待处理' },
   { key: 'done', label: '已完成' },
