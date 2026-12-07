@@ -6,6 +6,7 @@ Page({
   data: {
     cash: null,
     withdrawals: [],
+    transferJsapi: null,
     // 实名表单
     showRealname: false,
     rnName: '',
@@ -27,6 +28,7 @@ Page({
         this.setData({
           cash,
           withdrawals: wd.withdrawals || [],
+          transferJsapi: wd.transferJsapi || null,
           showRealname: !cash.realnamed,
         });
       })
@@ -79,9 +81,17 @@ Page({
     const syncConfirm = () => api.post('/api/user/reward-withdraw/confirm', { withdrawalId: id })
       .then(() => { wx.showToast({ title: '已确认收款', icon: 'success' }); this.load(); })
       .catch((err) => wx.showToast({ title: err.message, icon: 'none' }));
+    // wx.requestMerchantTransfer 必须传 {mchId, appId, package}；只传 packageInfo 会报「商户号错误」
     if (packageInfo && wx.requestMerchantTransfer) {
+      const jsapi = this.data.transferJsapi;
+      if (!jsapi || !jsapi.mchId || !jsapi.appId) {
+        wx.showToast({ title: '确认参数缺失，请稍后重试', icon: 'none' });
+        return;
+      }
       wx.requestMerchantTransfer({
-        packageInfo,
+        mchId: jsapi.mchId,
+        appId: jsapi.appId,
+        package: packageInfo,
         success: () => syncConfirm(),
         fail: () => wx.showToast({ title: '未完成确认，可稍后在提现记录中确认', icon: 'none' }),
       });

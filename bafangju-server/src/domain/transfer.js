@@ -58,6 +58,15 @@ function wxTransferConfigFromEnv(env = process.env) {
   };
 }
 
+/** 小程序拉起官方确认页所需的公开参数（mchId/appId 不是密钥，可下发前端）。
+ *  wx.requestMerchantTransfer 必须传 {mchId, appId, package} 三个参数；
+ *  2026-12-07 实测：前端只传了 {packageInfo}，微信确认页报「商户号错误」。
+ *  配置不完整时返回 null，前端据此不拉起确认页。 */
+function transferJsapiParams(env = process.env) {
+  const cfg = wxTransferConfigFromEnv(env);
+  return cfg ? { mchId: cfg.mchid, appId: cfg.appid } : null;
+}
+
 /** 通道状态（后台核对用）：mode = wechat（真实）/ mock（显式或开发默认）/ unconfigured（生产未配齐） */
 function transferChannelStatus(env = process.env) {
   const cfg = wxTransferConfigFromEnv(env);
@@ -300,6 +309,6 @@ function retryFailedTransfers(db) {
 
 module.exports = {
   getTransferProvider, wechatTransferProvider, mockTransferProvider, unconfiguredTransferProvider,
-  wxTransferConfigFromEnv, transferChannelStatus, attachIfConfigured, retryFailedTransfers,
+  wxTransferConfigFromEnv, transferChannelStatus, transferJsapiParams, attachIfConfigured, retryFailedTransfers,
   assertProductionTransferConfig, syncTransferState,
 };

@@ -7,7 +7,7 @@ const app = getApp();
 
 Page({
   data: {
-    balanceYuan: '0.00', amount: '', withdrawEnabled: false, downNote: '',
+    balanceYuan: '0.00', amount: '', withdrawEnabled: false, downNote: '', transferJsapi: null,
     limits: null, requests: [], transfers: [], receiver: null,
     ct: {},
   },
@@ -24,6 +24,7 @@ Page({
     const userId = app.globalData.userId;
     api.get('/api/user/withdraw/status?userId=' + userId).then((s) => this.setData({
       withdrawEnabled: s.withdrawEnabled,
+      transferJsapi: s.transferJsapi || null,
       downNote: s.withdrawEnabled ? '' : '提现通道维护中，请稍后再试',
       limits: s.limits ? { perTxn: api.fen2yuan(s.limits.perTxnFen), daily: api.fen2yuan(s.limits.dailyFen), min: api.fen2yuan(s.limits.minFen) } : null,
       requests: s.requests.map((r) => ({ ...r, yuan: api.fen2yuan(r.fen), remain: api.fen2yuan(r.remainingFen), timeText: formatTime(r.appliedAt) })),
@@ -52,9 +53,17 @@ Page({
       .then(() => { wx.showToast({ title: '已确认收款', icon: 'success' }); this.refresh(); })
       .catch((err) => wx.showToast({ title: err.message, icon: 'none' }));
     // 真实通道：拉起微信官方确认收款页（24 小时内确认）；无 package_info（开发/mock）时直接同步记账
+    // wx.requestMerchantTransfer 必须传 {mchId, appId, package}；只传 packageInfo 会报「商户号错误」
     if (packageInfo && wx.requestMerchantTransfer) {
+      const jsapi = this.data.transferJsapi;
+      if (!jsapi || !jsapi.mchId || !jsapi.appId) {
+        wx.showToast({ title: '确认参数缺失，请稍后重试', icon: 'none' });
+        return;
+      }
       wx.requestMerchantTransfer({
-        packageInfo,
+        mchId: jsapi.mchId,
+        appId: jsapi.appId,
+        package: packageInfo,
         success: () => syncConfirm(),
         fail: () => wx.showToast({ title: '未完成确认，可稍后在转账明细中确认', icon: 'none' }),
       });

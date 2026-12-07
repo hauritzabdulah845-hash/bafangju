@@ -445,7 +445,7 @@ module.exports = function register(app, ctx) {
   });
 
   app.get('/api/merchant/withdraw/status', (req, res) => {
-    res.json(withdraw.withdrawStatus(db, req.merchant.id));
+    res.json({ ...withdraw.withdrawStatus(db, req.merchant.id), transferJsapi: transfer.transferJsapiParams() });
   });
 
   app.post('/api/merchant/withdraw/confirm', async (req, res) => {

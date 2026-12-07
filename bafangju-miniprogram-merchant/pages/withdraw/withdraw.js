@@ -17,7 +17,7 @@ const TX_TEXT = {
 
 Page({
   data: {
-    amount: '', withdrawEnabled: false, downNote: '',
+    amount: '', withdrawEnabled: false, downNote: '', transferJsapi: null,
     limits: null, requests: [], transfers: [],
     balanceYuan: '0.00',
     receiver: null, // 收款人绑定状态 {bound, name, openidMasked}
@@ -33,6 +33,7 @@ Page({
       ]);
       this.setData({
         withdrawEnabled: s.withdrawEnabled,
+        transferJsapi: s.transferJsapi || null,
         downNote: s.withdrawEnabled ? '' : '提现通道维护中，请稍后再试或联系平台运营',
         limits: s.limits ? {
           perTxnYuan: api.fen2yuan(s.limits.perTxnFen),
@@ -87,9 +88,17 @@ Page({
     };
     try {
       // 真实通道：拉起微信官方确认收款页（24 小时内确认）；无 package_info（开发/mock）时直接同步记账
+      // wx.requestMerchantTransfer 必须传 {mchId, appId, package}；只传 packageInfo 会报「商户号错误」
       if (packageInfo && wx.requestMerchantTransfer) {
+        const jsapi = this.data.transferJsapi;
+        if (!jsapi || !jsapi.mchId || !jsapi.appId) {
+          wx.showToast({ title: '确认参数缺失，请稍后重试', icon: 'none' });
+          return;
+        }
         wx.requestMerchantTransfer({
-          packageInfo,
+          mchId: jsapi.mchId,
+          appId: jsapi.appId,
+          package: packageInfo,
           success: () => { syncConfirm().catch((err) => wx.showToast({ title: err.message, icon: 'none' })); },
           fail: () => wx.showToast({ title: '未完成确认，可稍后在转账明细中确认', icon: 'none' }),
         });

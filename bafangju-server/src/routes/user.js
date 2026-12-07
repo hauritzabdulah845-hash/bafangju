@@ -287,7 +287,7 @@ module.exports = function register(app, ctx) {
 
   // ---------- 用户提现（复用提现域，受 withdrawEnabled 开关控制；收款人已在登录时自动绑定） ----------
   app.get('/api/user/withdraw/status', requireUser, (req, res) => {
-    res.json(withdraw.withdrawStatus(db, req.user.id));
+    res.json({ ...withdraw.withdrawStatus(db, req.user.id), transferJsapi: transfer.transferJsapiParams() });
   });
   app.post('/api/user/withdraw/apply', requireUser, requireRecentAuth, (req, res) => {
     try {
@@ -565,7 +565,7 @@ module.exports = function register(app, ctx) {
   });
 
   app.get('/api/user/reward-withdrawals', requireUser, (req, res) => {
-    try { res.json({ withdrawals: adReward.myRewardWithdrawals(db, req.user.id) }); }
+    try { res.json({ withdrawals: adReward.myRewardWithdrawals(db, req.user.id), transferJsapi: transfer.transferJsapiParams() }); }
     catch (e) { res.status(400).json({ error: e.message }); }
   });
 };

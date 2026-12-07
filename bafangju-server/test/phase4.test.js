@@ -100,11 +100,24 @@ test('转账通道：未配置自动 mock；wechat provider 缺 openid 拒绝、
   assert.ok(body.transfer_scene_id, '新版接口须带转账场景 ID');
   // 佣金报酬场景是 1005（1002 是行政补贴，报备信息固定传一组「补贴类型」）；
   // 2026-12-07 之前默认 1002 配两组报备信息被微信拒收，见 transfer.js。
-  assert.strictEqual(body.transfer_scene_id, '1005');
-  // 场景会校验 user_recv_perception 传入值（2026-12-07 实测传 '收益提现'
+  assert.strictEqual(body.transfer_scene_id, '1005');  // 场景会校验 user_recv_perception 传入值（2026-12-07 实测传 '收益提现'
   // 被微信拒收）；该字段可选，不传走场景默认展示，故请求体里必须没有它。
   assert.strictEqual(body.user_recv_perception, undefined);
   assert.ok(captured.url.endsWith('/v3/fund-app/mch-transfer/transfer-bills'));
+});
+
+test('确认收款 JSAPI 参数：下发 mchId/appId，不含密钥；未配置返回 null', () => {
+  const { privateKey } = crypto.generateKeyPairSync('rsa', { modulusLength: 2048 });
+  const env = {
+    WX_MCHID: '1900000001', WX_APPID: 'wxapp', WX_MERCHANT_SERIAL: 'SERIAL01',
+    WX_PRIVATE_KEY: privateKey.export({ type: 'pkcs1', format: 'pem' }).toString(),
+    WX_APIV3_KEY: '0123456789abcdef0123456789abcdef',
+  };
+  // 2026-12-07 实测：前端只传 {packageInfo} 拉起确认页，微信报「商户号错误」；
+  // wx.requestMerchantTransfer 必须传 {mchId, appId, package} 三个参数。
+  assert.deepStrictEqual(transfer.transferJsapiParams(env), { mchId: '1900000001', appId: 'wxapp' });
+  assert.strictEqual(transfer.transferJsapiParams({}), null);
+  assert.strictEqual(transfer.transferJsapiParams({ WX_MCHID: 'm' }), null);
 });
 
 test('转账通道挂接：提交失败标记 submit_failed 且不阻塞记账', async () => {
