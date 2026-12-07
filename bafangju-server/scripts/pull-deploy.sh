@@ -92,14 +92,27 @@ git fetch --prune origin "$BRANCH"
 git checkout -q "$BRANCH" 2>/dev/null || git checkout -q -b "$BRANCH" --track "origin/$BRANCH"
 git merge --ff-only "origin/$BRANCH"
 NEW="$(git rev-parse --short HEAD)"
-if [ "$OLD" = "$NEW" ] && [ -f "$APP_DIR/src/server.js" ] && [ "$FORCE" -eq 0 ]; then
-  log "已是最新（$NEW），无需更新"
+# 运行目录与源码的实际内容是否一致。不能只看 clone 的 HEAD 有没有变——
+# 手工 git pull 后 clone 是最新、运行目录仍是旧代码时，旧逻辑会直接退出。
+# 与第 3 步用同一套排除规则做干跑比对：输出里非 '.' 开头的行即为真实差异。
+# 比对失败（目录不存在等）按“有差异”处理，宁可多同步一次也不静默跳过。
+run_dir_differs() {
+  [ -d "$APP_DIR" ] || return 0
+  local out
+  out="$(rsync -ani --checksum --delete \
+    --exclude 'data' --exclude 'backups' --exclude 'logs' --exclude 'certs' \
+    --exclude 'node_modules' --exclude '.git' --exclude '.env' --exclude '.env.local' \
+    "$SRC_DIR"/ "$APP_DIR"/ 2>/dev/null)" || return 0
+  printf '%s' "$out" | grep -q '^[^.]'
+}
+if [ "$OLD" = "$NEW" ] && [ "$FORCE" -eq 0 ] && ! run_dir_differs; then
+  log "已是最新（$NEW），运行目录内容一致，无需更新"
   [ "$DO_RESTART" -eq 1 ] || { log "按 --no-restart 要求，不重启服务"; exit 0; }
   log "如需强制重启：pm2 restart $PM2_APP"
   exit 0
 fi
 if [ "$OLD" = "$NEW" ]; then
-  log "代码已是最新（$NEW），但运行目录缺失或需强制同步，继续执行同步"
+  log "代码已是最新（$NEW），但运行目录与源码不一致，继续执行同步"
 else
   log "代码：$OLD → $NEW"
 fi
