@@ -1,0 +1,47 @@
+/* 推广关系：从一个用户向下逐层查看，不将整棵关系树堆在屏幕上。 */
+.promotion-card { padding: 26px 28px; }
+.promotion-heading { display: flex; justify-content: space-between; gap: 16px; align-items: flex-start; }
+.promotion-heading h3 { font-size: 20px; margin: 5px 0 6px; }
+.promotion-heading p, .promotion-search p, .promotion-list-heading p { margin: 0; color: #7c8391; font-size: 12px; line-height: 1.6; }
+.promotion-eyebrow { color: #ad333a; letter-spacing: .12em; font-weight: 700; font-size: 10px; }
+.promotion-readonly { color: #9a5a5d; background: #fbf1f1; border: 1px solid #f1dbdb; border-radius: 20px; padding: 6px 11px; font-size: 11px; white-space: nowrap; }
+.promotion-search { background: #f8f8fa; border: 1px solid #efeff2; border-radius: 12px; padding: 16px 18px; margin: 22px 0 18px; }
+.promotion-search label { display: block; font-weight: 600; font-size: 12px; margin-bottom: 9px; }
+.promotion-search-controls { display: flex; flex-wrap: wrap; gap: 8px; }
+.promotion-search-controls input { flex: 1 1 240px; min-width: 0; margin: 0; padding: 9px 11px; }
+.promotion-search-controls button { margin: 0; }
+.promotion-search p { margin-top: 8px; }
+.promotion-breadcrumb { display: flex; gap: 7px; align-items: center; flex-wrap: wrap; color: #a0a5af; font-size: 12px; min-height: 30px; margin-bottom: 14px; }
+.promotion-breadcrumb button { background: none; color: var(--accent); padding: 2px 0; margin: 0; font-size: 12px; }
+.promotion-breadcrumb .current { color: #414550; font-weight: 600; overflow-wrap: anywhere; }
+.promotion-parent { display: flex; align-items: center; gap: 13px; background: #fff8f7; border: 1px solid #f2dfdd; border-radius: 12px; padding: 16px 18px; margin-bottom: 20px; }
+.promotion-parent[hidden] { display: none; }
+.promotion-avatar { display: grid; place-items: center; flex: none; width: 40px; height: 40px; border-radius: 12px; background: #f8e8e8; color: #a3323a; font-size: 16px; font-weight: 700; }
+.promotion-parent-info, .promotion-person { min-width: 0; flex: 1; }
+.promotion-person-name { font-size: 14px; font-weight: 650; overflow-wrap: anywhere; }
+.promotion-person-id { color: #9299a6; font-size: 11px; margin-top: 4px; overflow-wrap: anywhere; }
+.promotion-count { color: #7b5860; background: #fff; border: 1px solid #f0e1df; border-radius: 20px; padding: 6px 10px; font-size: 12px; white-space: nowrap; }
+.promotion-list-heading { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 0 2px 12px; }
+.promotion-list-heading h4 { font-size: 14px; margin: 0 0 3px; }
+.promotion-total { color: #9399a5; font-size: 12px; white-space: nowrap; }
+.promotion-list { border: 1px solid #eeeff2; border-radius: 12px; overflow: hidden; }
+.promotion-item { background: #fff; border-bottom: 1px solid #f0f1f4; }
+.promotion-item:last-child { border-bottom: 0; }
+.promotion-item-main { display: flex; align-items: center; gap: 12px; padding: 13px 16px; }
+.promotion-item .promotion-avatar { width: 34px; height: 34px; border-radius: 10px; font-size: 13px; background: #f4f5f8; color: #777d8b; }
+.promotion-item .promotion-count { background: #f8f8fa; border-color: #f0f0f3; color: #656b78; }
+.promotion-item button { margin: 0; white-space: nowrap; }
+.promotion-details { padding: 0 16px 11px 62px; color: #8b919d; font-size: 11px; }
+.promotion-details summary { cursor: pointer; width: fit-content; }
+.promotion-details-body { display: flex; flex-wrap: wrap; gap: 6px 20px; padding-top: 8px; color: #737987; overflow-wrap: anywhere; }
+.promotion-empty { color: #949aa7; text-align: center; padding: 40px 16px; font-size: 13px; }
+.promotion-pagination { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-top: 15px; color: #8a909d; font-size: 12px; }
+.promotion-pagination button { margin: 0 0 0 6px; }
+.promotion-footnote { margin: 22px 0 0; border-top: 1px solid #f1f1f3; padding-top: 14px; color: #9ca1ad; font-size: 11px; line-height: 1.7; }
+@media (max-width: 600px) {
+  .promotion-card { padding: 18px 16px; }
+  .promotion-heading h3 { font-size: 18px; }
+  .promotion-item-main { flex-wrap: wrap; }
+  .promotion-details { padding-left: 16px; }
+  .promotion-parent { flex-wrap: wrap; }
+}
