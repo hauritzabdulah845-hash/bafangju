@@ -50,6 +50,7 @@ GET /api/admin/messages
 GET /api/admin/orders
 GET /api/admin/orders/fulfillment-summary
 GET /api/admin/platform-flows
+GET /api/admin/promotion-members
 GET /api/admin/refund-anomalies
 GET /api/admin/queue-slots
 GET /api/admin/risk/alerts
@@ -305,7 +306,7 @@ function indexOfMiddleware(fnName) {
   return -1;
 }
 
-test('路由清单与拆分前基线完全一致（241 条）', () => {
+test('路由清单与拆分前基线完全一致（242 条）', () => {
   const actual = collectRoutes();
   assert.strictEqual(actual.length, EXPECTED_ROUTES.length, `路由总数应为 ${EXPECTED_ROUTES.length}，实际 ${actual.length}`);
   const missing = EXPECTED_ROUTES.filter((r) => !actual.includes(r));

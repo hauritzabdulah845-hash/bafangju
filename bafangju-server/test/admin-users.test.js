@@ -137,6 +137,7 @@ describe('子管理员账号', () => {
 describe('模块权限映射（服务端拦截口径）', () => {
   test('总账号专属 / 登录即可 / 模块前缀 三类判定', () => {
     assert.strictEqual(au.permsRequired('GET', '/users'), 'super');
+    assert.strictEqual(au.permsRequired('GET', '/promotion-members'), 'super');
     assert.strictEqual(au.permsRequired('POST', '/users/create'), 'super');
     assert.strictEqual(au.permsRequired('GET', '/me'), 'any');
     assert.strictEqual(au.permsRequired('POST', '/change-password'), 'any');
