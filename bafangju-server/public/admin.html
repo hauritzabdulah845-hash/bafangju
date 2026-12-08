@@ -676,7 +676,9 @@
   <div class="card">
     <h3>内容安全复核 <span class="h3-extra">微信检测异常 / 视频等需人工复核的素材；通过前不会公开展示</span></h3>
     <p class="muted" style="margin:0 0 8px">文本、图片优先走微信安全接口；接口异常或视频进入此队列。驳回会联动下架已关联的商品、广告计划或投放。</p>
+    <p class="muted" style="margin:0 0 8px">说明：图片超过微信检测上限（≤1MB、≤750×1334 像素）时系统会自动压缩出「检测副本」再送检，原图不降质；若仍失败会直接提示原因而不再进入本队列。「清理无效记录」只删除素材文件已不存在的历史记录（早期版本失败上传遗留），不影响正常待审素材。</p>
     <button class="sm plain" onclick="loadContentSecurity()">刷新</button>
+    <button class="sm plain" onclick="purgeContentSecurity()" style="margin-left:8px">清理无效记录</button>
     <span id="csHint" class="muted" style="margin-left:8px"></span>
     <table id="csTable" style="margin-top:10px"><thead><tr><th>时间</th><th>类型</th><th>状态</th><th>对象</th><th>内容/素材</th><th>说明</th><th style="width:150px">操作</th></tr></thead><tbody></tbody></table>
   </div>
