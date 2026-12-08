@@ -324,6 +324,12 @@ module.exports = function register(app, ctx) {
       .slice(0, limit);
     res.json({ reviews: list });
   });
+  // 清理无效待审：素材文件已不存在的记录（早期「先检测后落盘」失败上传遗留）
+  app.post('/api/admin/content-security/purge-orphans', (req, res) => {
+    try {
+      res.json({ ok: true, ...contentSecurity.purgeOrphanReviews(db, { uploadDir: UPLOAD_DIR, operator: req.admin.username }) });
+    } catch (e) { res.status(400).json({ error: e.message }); }
+  });
   app.post('/api/admin/content-security/resolve', (req, res) => {
     try {
       const row = contentSecurity.resolveReview(db, {
@@ -368,14 +374,21 @@ module.exports = function register(app, ctx) {
       const name = upload.randomFileName(type.ext);
       const url = `/uploads/${name}`;
       // 后台素材同样先检测；后台运营位没有二次审核，因此只接受 pass，不接受待审。
+      // recordWhenTechnicalFail=false：本路径检测不通过就 422 且**不落盘**，
+      // 若仍写「待复核」记录，队列里就会留下指向不存在文件的脏记录（2026-12-07 事故）。
       const security = await contentSecurity.checkImage(db, {
         buffer: buf, mime: type.mime, mediaUrl: url, targetType: 'admin_upload',
+        recordWhenTechnicalFail: false,
       });
       if (security.status !== 'pass') {
         const risky = security.status === 'risky';
+        // 区分「图片本身不合规/超限」与「检测通道故障」，文案可执行，不再一句「稍后重试」糊弄运营
+        const tooLarge = /超出微信检测上限/.test(security.error || '');
         return res.status(422).json({
-          error: risky ? '图片未通过安全检测，请更换后重试' : '图片安全检测暂不可用，请稍后重试',
-          code: risky ? 'CONTENT_REJECTED' : 'CONTENT_REVIEW_PENDING',
+          error: risky
+            ? '图片未通过安全检测，请更换后重试'
+            : (tooLarge ? security.error : '图片安全检测通道暂不可用，请稍后重试'),
+          code: risky ? 'CONTENT_REJECTED' : (tooLarge ? 'IMAGE_TOO_LARGE' : 'CONTENT_REVIEW_PENDING'),
           reviewId: security.reviewId,
         });
       }

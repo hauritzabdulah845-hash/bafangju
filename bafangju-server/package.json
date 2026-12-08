@@ -16,6 +16,8 @@
     "check:merchant": "node tools/sync-merchant-standalone.js --check"
   },
   "dependencies": {
-    "express": "^4.19.2"
+    "express": "^4.19.2",
+    "jpeg-js": "^0.4.4",
+    "pngjs": "^7.0.0"
   }
 }

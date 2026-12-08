@@ -188,6 +188,7 @@ const AUDIT_META = {
   'upload.content_rejected': ['alert', '上传图片未通过内容安全', 'upload'],
   'content.text_review': ['warn', '文本内容安全待复核', 'user'],
   'content.image_review': ['warn', '图片内容安全待复核', 'upload'],
+  'content.review_purged_orphan': ['info', '清理无效待审记录（素材文件不存在）', 'upload'],
   'content.media_pending': ['warn', '视频进入人工安全待审', 'upload'],
   'content.review_approve': ['warn', '内容安全人工放行', 'user'],
   'content.review_reject': ['alert', '内容安全人工驳回', 'user'],

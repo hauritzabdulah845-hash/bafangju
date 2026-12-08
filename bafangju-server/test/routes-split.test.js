@@ -128,6 +128,7 @@ POST /api/admin/catalog/categories
 POST /api/admin/catalog/categories/update
 POST /api/admin/content/reset
 POST /api/admin/content/update
+POST /api/admin/content-security/purge-orphans
 POST /api/admin/content-security/resolve
 POST /api/admin/reward-withdrawals/approve
 POST /api/admin/reward-withdrawals/offline-confirm
@@ -304,7 +305,7 @@ function indexOfMiddleware(fnName) {
   return -1;
 }
 
-test('路由清单与拆分前基线完全一致（239 条）', () => {
+test('路由清单与拆分前基线完全一致（241 条）', () => {
   const actual = collectRoutes();
   assert.strictEqual(actual.length, EXPECTED_ROUTES.length, `路由总数应为 ${EXPECTED_ROUTES.length}，实际 ${actual.length}`);
   const missing = EXPECTED_ROUTES.filter((r) => !actual.includes(r));
