@@ -5,13 +5,15 @@
   <view class="cash-hero" wx:if="{{cash}}">
     <view class="hero-glow"></view>
     <view class="ch-top">
-      <text class="ch-label">当前可提现余额</text>
+      <text class="ch-label">奖励余额</text>
       <text class="ch-badge">微信零钱</text>
     </view>
     <view class="ch-val-row">
       <text class="ch-yen">¥</text>
       <text class="ch-val">{{cash.balanceFen / 100}}</text>
     </view>
+
+    <view class="c-weak" style="margin-top:12rpx">当前可提现：¥{{cash.withdrawableFen / 100}}（受冻结和入账冷却影响）</view>
 
     <view class="ch-stats">
       <view class="ch-stat">
@@ -31,7 +33,7 @@
     </view>
 
     <view class="ch-btn {{cash.canWithdraw && (cash.monthlyLeft == null || cash.monthlyLeft > 0) ? '' : 'ch-btn-dis'}}" bindtap="applyWithdraw">
-      {{cash.canWithdraw ? (cash.monthlyLeft == null || cash.monthlyLeft > 0 ? '立即提现' : '本月提现次数已用完') : '满 ¥' + (cash.thresholdFen / 100) + ' 即可立即提现'}}
+      {{cash.canWithdraw ? (cash.monthlyLeft == null || cash.monthlyLeft > 0 ? '申请提现' : '本月提现次数已用完') : '可提现余额需满 ¥' + (cash.thresholdFen / 100)}}
     </view>
   </view>
 
@@ -109,10 +111,10 @@
       <view class="ct">提现规则</view>
       <text class="rule-badge">须知</text>
     </view>
-    <view class="rule-list">
+    <view class="rule-list" wx:if="{{cash}}">
       <view class="rule-item">
         <text class="rule-k">可提现额度</text>
-        <text class="rule-v">无额外门槛，满微信零钱最低限额 ¥{{cash ? cash.thresholdFen / 100 : '—'}} 起即可提现，单次最高可提 ¥{{cash ? cash.perWithdrawMaxFen / 100 : '—'}}。</text>
+        <text class="rule-v">每次申请的可提现金额不低于 ¥{{cash ? cash.thresholdFen / 100 : '—'}}，单次最高 ¥{{cash ? cash.perWithdrawMaxFen / 100 : '—'}}。本页默认申请全部可提现余额，超过单次上限时请联系客服。</text>
       </view>
       <view class="rule-item">
         <text class="rule-k">提现次数</text>
@@ -120,11 +122,15 @@
       </view>
       <view class="rule-item">
         <text class="rule-k">提现时间</text>
-        <text class="rule-v">全天 24 小时随时可提交，余额达到起提额度即可提现。现金余额为历史存量奖励；广告完播奖励为贡献值（不可提现）。</text>
+        <text class="rule-v">正常情况下全天可提交申请。现金余额为历史存量奖励；广告完播奖励为贡献值，不可提现。</text>
       </view>
       <view class="rule-item">
         <text class="rule-k">到账时间</text>
-        <text class="rule-v">提交后系统自动打款至本人微信零钱；请在微信官方页面 24 小时内确认收款，确认后实时到账，超时未确认金额自动退回余额可重新提现。</text>
+        <text class="rule-v">提交后系统发起转账；如需确认，请在提现记录中按微信页面提示确认收款。到账时间以微信处理结果为准，不保证即时到账。</text>
+      </view>
+      <view class="rule-item">
+        <text class="rule-k">冻结与冷却</text>
+        <text class="rule-v">提现中金额和未过入账冷却期的奖励暂不可提现；{{cash && cash.cooldownHours != null ? '当前入账冷却期为 ' + cash.cooldownHours + ' 小时。' : '具体以页面可提现余额为准。'}}</text>
       </view>
       <view class="rule-item">
         <text class="rule-k">实名要求</text>
@@ -140,13 +146,14 @@
       </view>
       <view class="rule-item">
         <text class="rule-k">失败处理</text>
-        <text class="rule-v">打款失败，金额自动退回可提现余额，可重新申请。</text>
+        <text class="rule-v">可在提现记录查看状态；打款失败或未确认超时时按实际结果退回，处理异常请联系客服。</text>
       </view>
       <view class="rule-item">
         <text class="rule-k">客服</text>
         <text class="rule-v">提现问题请联系客服（电话/微信：17769217615，工作时间：9:00–18:00）。</text>
       </view>
     </view>
+    <view class="c-weak" wx:else>提现规则暂未加载，请稍后重试。</view>
   </view>
 
   <view class="c-tip">现金余额为历史存量奖励，只能申请提现到本人微信零钱，不可转赠。平台不承诺任何收益。</view>

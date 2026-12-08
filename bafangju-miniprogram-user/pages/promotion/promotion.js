@@ -35,6 +35,7 @@ Page({
       withdrawEnabled: p.withdrawEnabled,
     }));
     // 提现限额读服务端开关（拒审根因修复：不再写死金额，后台改开关后文案不失实）
+    this.setData({ limits: null });
     api.get('/api/user/withdraw/status?userId=' + userId).then((s) => this.setData({
       limits: s.limits ? { perTxn: api.fen2yuan(s.limits.perTxnFen), daily: api.fen2yuan(s.limits.dailyFen), min: api.fen2yuan(s.limits.minFen) } : null,
     })).catch(() => {});
@@ -96,7 +97,7 @@ Page({
   },
   // 降级模式分享不带推广参数（auditDowngrade 生效时不推广）
   onShareAppMessage() {
-    if (app.globalData.downgrade) return { title: '八方聚共享平台', path: '/pages/index/index' };
+    if (app.globalData.downgrade || !app.globalData.userId) return { title: '八方聚共享平台', path: '/pages/index/index' };
     return {
       title: '八方聚共享平台 · 阶梯优惠商城',
       path: '/pages/index/index?inviter=' + app.globalData.userId,
@@ -112,7 +113,7 @@ Page({
     const code = String(this.data.bindCodeInput || '').trim();
     if (!code) return wx.showToast({ title: '请输入好友邀请码', icon: 'none' });
     this.setData({ bindingCode: true });
-    api.post('/api/user/bind-referral', { userId: app.globalData.userId, inviterUserId: code })
+    api.post('/api/user/bind-referral', { userId: app.globalData.userId, inviterCode: code })
       .then(() => {
         wx.showToast({ title: '绑定成功', icon: 'success' });
         this.setData({ bindCodeInput: '', 'profile.hasInviter': true });

@@ -22,6 +22,7 @@ Page({
   },
   refresh() {
     const userId = app.globalData.userId;
+    this.setData({ limits: null });
     api.get('/api/user/withdraw/status?userId=' + userId).then((s) => this.setData({
       withdrawEnabled: s.withdrawEnabled,
       transferJsapi: s.transferJsapi || null,
