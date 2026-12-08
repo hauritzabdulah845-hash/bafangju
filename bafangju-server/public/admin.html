@@ -69,6 +69,10 @@
     <svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M2.2 5.4 4 2.4h8l1.8 3"/><path d="M2.6 5.4v8.2a1 1 0 0 0 1 1h8.8a1 1 0 0 0 1-1V5.4"/><path d="M6.2 5.4v-3h3.6v3"/><path d="M6.2 9.4h3.6"/></svg>
     商家管理<span class="nav-badge zero" id="badge-merchants">0</span>
   </div>
+  <div class="tab" data-pane="promotion" data-title="推广关系" data-sub="查看用户已绑定的直属分享人员（仅总账号）">
+    <svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><circle cx="8" cy="4" r="2.3"/><circle cx="3.5" cy="12" r="2"/><circle cx="12.5" cy="12" r="2"/><path d="M8 6.3v2.1M3.5 10V8.4h9V10"/></svg>
+    推广关系
+  </div>
   <div class="tab" data-pane="content" data-title="内容与运营" data-sub="首页运营位 / 文案配置（改内容不用发版）">
     <svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M2.4 2.6h11.2v8.4H8.6L5 14.2v-3.2H2.4z"/><path d="M5 6h6M5 8.4h4"/></svg>
     内容与运营
@@ -129,6 +133,22 @@
 <div class="page-h">
   <div><h2 id="pageTitle">经营看板</h2><div class="ph-sub" id="pageSub">平台实时经营数据与待办处理</div></div>
   <div class="muted" id="refreshHint"></div>
+</div>
+
+<!-- ============ 推广关系 ============ -->
+<div class="pane" id="pane-promotion">
+  <div class="card">
+    <h3>推广关系 <span class="h3-extra">仅展示已成功绑定的直属关系；转发但未绑定不会显示</span></h3>
+    <p class="muted">可按用户ID、展示名或邀请码搜索，点击「查看直属」逐层查看。实名姓名脱敏；历史记录没有绑定时间时显示「未知」。关系仅供查看，不能修改。</p>
+    <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin:12px 0">
+      <input id="promotionQuery" placeholder="用户ID / 展示名 / 邀请码" onkeydown="if(event.key==='Enter') searchPromotion()">
+      <button class="sm" onclick="searchPromotion()">搜索</button>
+      <button class="sm ghost" onclick="showAllPromotion()">全部用户</button>
+      <span id="promotionScope" class="muted"></span>
+    </div>
+    <div style="overflow-x:auto"><table id="promotionTable"><thead><tr><th>用户ID</th><th>展示名</th><th>邀请码</th><th>直属邀请人</th><th>绑定时间（北京时间）</th><th>直属人数</th><th>操作</th></tr></thead><tbody></tbody></table></div>
+    <div style="display:flex;gap:8px;align-items:center;margin-top:12px"><button class="sm ghost" id="promotionPrev" onclick="promotionPage(-1)">上一页</button><span id="promotionPageInfo" class="muted"></span><button class="sm ghost" id="promotionNext" onclick="promotionPage(1)">下一页</button></div>
+  </div>
 </div>
 
 <!-- ============ 经营看板 ============ -->
@@ -1159,6 +1179,7 @@
 <script src="js/admin-settings.js"></script>
 <script src="js/admin-audit.js"></script>
 <script src="js/admin-users.js"></script>
+<script src="js/admin-promotion.js"></script>
 <script src="js/admin-init.js"></script>
 </body>
 </html>

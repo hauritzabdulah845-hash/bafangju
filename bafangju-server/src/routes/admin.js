@@ -18,7 +18,7 @@ module.exports = function register(app, ctx) {
     db, audit, svc, adminAuth, loginLimiter, bizdate, wxmp, risk, coupon, ad, ladder, quarter, dividend,
     commission, earningLedger, transfer, merchant, fulfillment, orderIndex, orderArchive, withdraw, levelDomain, catalog, ops, content,
     fenToYuan, ensureWxRefund, PRIVATE_UPLOAD_DIR, UPLOAD_DIR, upload, adReward, adCenter, adminUsers,
-    refund, applyRefundResult, syncRefundOrder, contentSecurity, wxShipping, config,
+    refund, applyRefundResult, syncRefundOrder, contentSecurity, wxShipping, config, adminPromotion,
   } = ctx;
 
   // ---------- 管理后台鉴权（必须先于本文件所有 /api/admin/* 路由注册） ----------
@@ -114,6 +114,13 @@ module.exports = function register(app, ctx) {
       permissions: isSuper ? adminUsers.PERM_KEYS : req.admin.permissions,
       permCatalog: adminUsers.PERMS,
     });
+  });
+
+  // 推广关系含用户信息，当前仅总账号可访问（权限映射显式标记为 super）。
+  app.get('/api/admin/promotion-members', (req, res) => {
+    const result = adminPromotion.list(db, { parentId: req.query.parentId, query: req.query.q, page: req.query.page });
+    if (!result) return res.status(404).json({ error: '用户不存在' });
+    res.json(result);
   });
 
   // ---------- 子管理员账号管理（仅总账号；守卫按 /users → super 拦截） ----------

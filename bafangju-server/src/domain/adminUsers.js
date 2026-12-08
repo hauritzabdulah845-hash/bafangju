@@ -37,7 +37,7 @@ const PERMS = [
 const PERM_KEYS = PERMS.map((p) => p.key);
 
 /** 总账号专属（子管理员一律拒绝） */
-const SUPER_ONLY = ['/users'];
+const SUPER_ONLY = ['/users', '/promotion-members'];
 
 /** 所有登录者均可访问（安全自查 / 看板只读数据 / 登出） */
 const ANY_ROLES = ['/me', '/change-password', '/logout'];

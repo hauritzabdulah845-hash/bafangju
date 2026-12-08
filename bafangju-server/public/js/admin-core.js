@@ -7,7 +7,7 @@ const PANE_PERM = {
   orders: 'orders', catalog: 'catalog', merchants: 'merchants', adCenter: 'adCenter', content: 'content',
   withdraw: 'withdraw', queue: 'queue', reserve: 'reserve', jobs: 'jobs',
   switches: 'switches', risk: 'risk', messages: 'messages', settings: 'settings', audit: 'audit',
-  users: '__super',
+  users: '__super', promotion: '__super',
 };
 function can(perm) {
   if (MY.role === 'super' || MY.permissions === 'all') return true;
@@ -250,7 +250,7 @@ document.querySelectorAll('.sidebar .tab').forEach((t) => t.onclick = () => {
     withdraw: () => { loadWithdraws(); loadTransfers(); loadRewardWithdrawals(); },
     adCenter: () => { loadAdRewardPane(); loadAds(); },
     merchants: () => { loadMerchants(); loadEntryApps(); loadAlliance(); loadFeeBills(); },
-    users: loadAdminUsers, content: loadContent, risk: loadRisk, jobs: loadJobs,
+    users: loadAdminUsers, promotion: loadPromotion, content: loadContent, risk: loadRisk, jobs: loadJobs,
     messages: loadMessages, settings: loadSettings, audit: loadAudit,
     // 兜底式加载：这两个面板之前没有加载入口，切过去只见空白卡片
     switches: () => loadSwitches(),
