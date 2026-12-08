@@ -55,7 +55,7 @@ Page({
     }
     api.post('/api/user/bind-referral', { userId, inviterUserId: this.pendingInviter })
       .then(() => wx.showToast({ title: '已接受好友邀请', icon: 'success' }))
-      .catch(() => {}); // 已绑定/自邀等场景静默
+      .catch((e) => wx.showToast({ title: (e && e.message) || '邀请绑定失败', icon: 'none', duration: 2500 }));
     this.pendingInviter = '';
   },
   onShow() {

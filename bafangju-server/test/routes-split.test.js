@@ -112,6 +112,7 @@ GET /api/user/level
 GET /api/user/promotion/earnings
 GET /api/user/promotion/profile
 GET /api/user/promotion/qrcode
+GET /api/user/promotion/share-rewards
 GET /api/user/promotion/team
 GET /api/user/account/cancellation-check
 GET /api/user/profile

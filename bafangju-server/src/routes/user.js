@@ -278,6 +278,9 @@ module.exports = function register(app, ctx) {
   app.get('/api/user/promotion/earnings', requireUser, (req, res) => {
     res.json(promotion.promotionEarnings(db, req.user.id));
   });
+  app.get('/api/user/promotion/share-rewards', requireUser, (req, res) => {
+    res.json(promotion.shareRewardRecords(db, req.user.id));
+  });
   app.get('/api/user/promotion/qrcode', requireUser, async (req, res) => {
     try {
       // 配置来自后台「系统设置」或环境变量；未配置时返回 devMode（前端显示占位码 + 配置指引）

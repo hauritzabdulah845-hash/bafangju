@@ -1,6 +1,7 @@
 // 我的奖励（V4.0）：余额 / 实名认证 / 提现申请 / 明细流水
 // 合规文案口径：只说「奖励 / 提现申请」，不出现「赚钱 / 收益 / 日结」
 const api = require('../../utils/api');
+const time = require('../../utils/time');
 
 Page({
   data: {
@@ -26,7 +27,8 @@ Page({
     ])
       .then(([cash, wd]) => {
         this.setData({
-          cash,
+          // 已实名时展示本人姓名/脱敏证件号与实名时间（服务端仅对本人下发）
+          cash: { ...cash, realnameAtText: cash.realnameAt ? time.formatTime(cash.realnameAt) : '' },
           withdrawals: wd.withdrawals || [],
           transferJsapi: wd.transferJsapi || null,
           showRealname: !cash.realnamed,

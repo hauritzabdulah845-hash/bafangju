@@ -56,7 +56,7 @@ function bindReferral(db, { userId, inviterUserId }) {
     const acc = db.contributions.get(inviterUserId) || db.contributions.insert({ id: inviterUserId, weight: 0 });
     acc.weight += shareReward;
     const today = bizdate.today();
-    db.contributionFlows.insert({ userId: inviterUserId, taskType: 'share', reward: shareReward, date: today, ts: new Date().toISOString() });
+    db.contributionFlows.insert({ userId: inviterUserId, taskType: 'share', reward: shareReward, date: today, ts: new Date().toISOString(), inviteeUserId: userId });
   }
   audit(db, `user:${userId}`, 'promotion.bind_referral', { inviterUserId, shareReward });
   return { userId, inviterUserId, shareReward };
@@ -118,7 +118,7 @@ function teamMembers(db, userId) {
         nickname: u.nickname,
         displayName: displayNameOf(u),
         isMerchant: merchantUserIds.has(String(u.id)),
-        joinedAt: u.createdAt,
+        joinedAt: u.boundAt || u.createdAt, // 绑定时间（老数据无 boundAt 时回退注册时间）
         orderCount: orders.length,
         paidTotalYuan: fenToYuan(orders.reduce((s, o) => s + (o.paidFen || 0), 0)),
       };
@@ -147,4 +147,23 @@ function promotionEarnings(db, userId) {
 
 // 小程序码已迁移到 domain/wxmp.js（统一配置源 + access_token/图片缓存 + 失败降级），此处不再重复实现。
 
-module.exports = { bindReferral, referralProfile, teamMembers, promotionEarnings, resolveInviter, displayNameOf, ensureInviteCode };
+/** 分享奖励记录：本人因成功邀请好友绑定而获得的贡献值流水（taskType='share'），倒序。
+ *  inviteeUserId/inviteeName 为被邀请人（新绑定流水携带；历史流水无此字段时为 null）。 */
+function shareRewardRecords(db, userId) {
+  const uid = String(userId);
+  return db.contributionFlows.where((f) => f.userId === uid && f.taskType === 'share')
+    .sort((a, b) => (a.ts < b.ts ? 1 : -1))
+    .map((f) => {
+      const invitee = f.inviteeUserId ? db.users.get(String(f.inviteeUserId)) : null;
+      return {
+        id: f.id || null,
+        reward: f.reward,
+        date: f.date,
+        ts: f.ts,
+        inviteeUserId: f.inviteeUserId || null,
+        inviteeName: invitee ? displayNameOf(invitee) : null,
+      };
+    });
+}
+
+module.exports = { bindReferral, referralProfile, teamMembers, promotionEarnings, shareRewardRecords, resolveInviter, displayNameOf, ensureInviteCode };

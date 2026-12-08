@@ -324,7 +324,11 @@ function cashInfo(db, userId, now = Date.now()) {
     monthlyLeft: monthlyLimit > 0 ? Math.max(0, monthlyLimit - monthUsed) : null,
     perWithdrawMaxFen: switchVal(db, 'adRewardWithdrawMaxFen'),
     realnamed: !!u.realnameHash,
+    // 本人可见自己的实名信息（姓名全名 + 脱敏证件号 + 实名时间）；
+    // 他人视角一律走 promotion.displayNameOf 脱敏（只留姓氏首字），不在此处下发。
     realnameName: u.realnameName || '',
+    realnameMasked: u.realnameMasked || '',
+    realnameAt: u.realnameAt || null,
     ledger: db.cashLedger.where((l) => l.userId === uid)
       .sort((a, b) => (a.ts < b.ts ? 1 : -1)).slice(0, 50)
       .map((l) => ({ ...l, refId: l.refId || '' })),
