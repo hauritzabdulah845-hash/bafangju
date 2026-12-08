@@ -130,6 +130,7 @@ const AUDIT_META = {
   'catalog.product_update': ['info', '更新商品', 'config'],
   'catalog.product_submit': ['info', '商家提交商品', 'config'],
   'catalog.product_resubmit': ['info', '商家修改并重提商品', 'config'],
+  'catalog.product_stock_update': ['info', '商家调整库存（在售不回审）', 'config'],
   'catalog.product_review': ['warn', '商品审核', 'config'],
   'catalog.category_create': ['info', '创建类目', 'config'],
   'catalog.category_seed': ['info', '类目种子数据', 'config'],

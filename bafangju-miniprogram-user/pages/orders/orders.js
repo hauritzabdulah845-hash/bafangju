@@ -78,6 +78,9 @@ Page({
           canConfirm: o.status === 'shipped',
           showCode: o.deliveryType === 'store' && o.status === 'paid' && !!o.verifyCode,
           verifyCode: o.verifyCode || '',
+          // 服务日期 / 核销有效期（预约字段，服务端已下发，前端仅格式化展示）
+          serviceDateText: o.serviceDate || '',
+          verifyExpireText: o.verifyExpireAt ? fmtTime(o.verifyExpireAt) : '',
           expressText: o.expressNo ? (o.expressCompany || '快递') + ' ' + o.expressNo : '',
           afterSaleText: AFTER_SALE_TEXT[o.afterSaleStatus] || '',
           canAfterSale: o.payType !== 'FREE' && ['paid', 'shipped', 'done'].includes(o.status) && !o.afterSaleStatus

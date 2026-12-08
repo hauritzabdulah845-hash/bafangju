@@ -126,6 +126,7 @@ function renderProducts() {
         <div class="col-flex">
           <div class="row-between"><span class="li-title">${escHtml(p.name)}</span>${productStatusHtml(p)}</div>
           <div class="li-sub">售价 ${yuan(p.priceFen)} · 成本 ${yuan(p.costFen)} · ${p.deliveryType === 'store' ? '到店自提/核销' : '快递到家'}</div>
+          ${(p.stock != null || p.verifyValidDays || p.requireServiceDate) ? `<div class="li-sub">${p.stock != null ? '库存 ' + p.stock : ''}${p.verifyValidDays ? ' · 凭码 ' + p.verifyValidDays + ' 天有效' : ''}${p.requireServiceDate ? ' · 需选服务日期' : ''}</div>` : ''}
           ${p.sellingPoint ? `<div class="li-sub" style="color:#8F1F26">${escHtml(p.sellingPoint)}</div>` : ''}
           ${p.description ? `<div class="li-sub product-desc-preview">${escHtml(p.description)}</div>` : ''}
           ${p.status === 'rejected' && p.reviewReason ? `<div class="li-sub" style="color:#C5221F">驳回原因：${escHtml(p.reviewReason)}</div>` : ''}
@@ -155,6 +156,17 @@ function renderProducts() {
       <select id="pdDelivery" class="inp">
         <option value="express" ${editing && editing.deliveryType !== 'store' ? 'selected' : ''}>快递到家</option>
         <option value="store" ${editing && editing.deliveryType === 'store' ? 'selected' : ''}>到店自提/核销</option>
+      </select>
+      <div class="form-label">库存（件） / 核销有效期（天）</div>
+      <div style="display:flex;gap:10px">
+        <input id="pdStock" class="inp" type="number" min="0" step="1" placeholder="留空 = 不限库存" value="${editing && editing.stock != null ? editing.stock : ''}">
+        <input id="pdVerifyDays" class="inp" type="number" min="1" max="365" step="1" placeholder="留空 = 长期有效" value="${editing && editing.verifyValidDays != null ? editing.verifyValidDays : ''}">
+      </div>
+      <div class="t-weak" style="margin:-4px 0 10px">库存为 0 时用户端显示「已约满/售罄」；核销有效期仅到店商品生效（支付起算，过期不可核销）。</div>
+      <div class="form-label">下单须选服务日期（预约型商品）</div>
+      <select id="pdRequireDate" class="inp">
+        <option value="" ${editing && !editing.requireServiceDate ? 'selected' : ''}>否（普通商品）</option>
+        <option value="true" ${editing && editing.requireServiceDate ? 'selected' : ''}>是（用户下单必须选日期）</option>
       </select>
       <div class="form-label">商品图</div>
       <div class="img-picker">
@@ -215,6 +227,21 @@ async function submitProduct() {
   if (priceFen === null || priceFen <= 0) { toast('售价须大于 0 元，最多两位小数', 'err'); return; }
   if (costFen === null) { toast('请填写成本，最多两位小数', 'err'); return; }
   if (costFen >= priceFen) { toast('成本价需低于售价', 'err'); return; }
+  // 预约字段：留空 = 不限库存 / 长期有效（null 走服务端「清空」语义）
+  const stockRaw = String(document.getElementById('pdStock').value == null ? '' : document.getElementById('pdStock').value).trim();
+  let stock = null;
+  if (stockRaw !== '') {
+    const n = Number(stockRaw);
+    if (!Number.isSafeInteger(n) || n < 0 || !/^\d+$/.test(stockRaw)) { toast('库存须为非负整数（留空 = 不限库存）', 'err'); return; }
+    stock = n;
+  }
+  const vdRaw = String(document.getElementById('pdVerifyDays').value == null ? '' : document.getElementById('pdVerifyDays').value).trim();
+  let verifyValidDays = null;
+  if (vdRaw !== '') {
+    const n = Number(vdRaw);
+    if (!Number.isSafeInteger(n) || n < 1 || n > 365 || !/^\d+$/.test(vdRaw)) { toast('核销有效期须为 1~365 天（留空 = 长期有效）', 'err'); return; }
+    verifyValidDays = n;
+  }
   const body = {
     categoryId: document.getElementById('pdCat').value,
     name,
@@ -224,6 +251,9 @@ async function submitProduct() {
     costFen,
     deliveryType: document.getElementById('pdDelivery').value,
     imageUrl: P.imageUrl,
+    stock,
+    verifyValidDays,
+    requireServiceDate: document.getElementById('pdRequireDate').value === 'true',
   };
   const btn = document.getElementById('pdSubmit');
   btn.disabled = true;

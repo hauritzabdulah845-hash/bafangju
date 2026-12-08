@@ -887,6 +887,21 @@
                 <option value="store">到店自提 / 凭码核销</option>
               </select>
             </div>
+            <div class="prod-field">
+              <label><span>库存（件）</span><span class="muted">留空 = 不限</span></label>
+              <input id="prodStock" type="number" min="0" step="1" placeholder="如 10；0 = 售罄">
+            </div>
+            <div class="prod-field">
+              <label><span>核销有效期（天）</span><span class="muted">仅到店，1~365</span></label>
+              <input id="prodVerifyDays" type="number" min="1" max="365" step="1" placeholder="如 7；留空 = 长期">
+            </div>
+            <div class="prod-field full">
+              <label><span>下单须选服务日期</span><span class="muted">预约型商品（酒店/门票等）</span></label>
+              <select id="prodRequireDate">
+                <option value="">否（普通商品）</option>
+                <option value="true">是（用户下单必须选日期）</option>
+              </select>
+            </div>
           </div>
         </div>
 
@@ -1008,6 +1023,21 @@
               <select id="epDelivery" onchange="syncProductLivePreview('edit')">
                 <option value="express">快递到家（需用户填写收货地址）</option>
                 <option value="store">到店自提 / 凭码核销</option>
+              </select>
+            </div>
+            <div class="prod-field">
+              <label><span>库存（件）</span><span class="muted">留空 = 不限</span></label>
+              <input id="epStock" type="number" min="0" step="1" placeholder="如 10；0 = 售罄">
+            </div>
+            <div class="prod-field">
+              <label><span>核销有效期（天）</span><span class="muted">仅到店，1~365</span></label>
+              <input id="epVerifyDays" type="number" min="1" max="365" step="1" placeholder="如 7；留空 = 长期">
+            </div>
+            <div class="prod-field full">
+              <label><span>下单须选服务日期</span><span class="muted">预约型商品（酒店/门票等）</span></label>
+              <select id="epRequireDate">
+                <option value="">否（普通商品）</option>
+                <option value="true">是（用户下单必须选日期）</option>
               </select>
             </div>
           </div>

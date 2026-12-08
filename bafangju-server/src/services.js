@@ -61,11 +61,46 @@ function deriveAttribution(db, userId) {
 }
 
 /**
+ * 服务日期（预约型商品：酒店/门票/家政等）：YYYY-MM-DD，北京时间自然日口径。
+ * - 商品 requireServiceDate=true 时必填；未要求但传了则同样校验并留存；
+ * - 区间：今天 ~ 今天 + 365 天（防误填年份/远期占坑）；
+ * - Date.parse 会把 2026-02-30 这类不存在的日期滚动到下月，故必须回转比对。
+ */
+function normalizeServiceDate(raw, required) {
+  const s = String(raw == null ? '' : raw).trim();
+  if (!s) {
+    if (required) throw new Error('请选择服务日期');
+    return null;
+  }
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(s)) throw new Error('服务日期格式应为 YYYY-MM-DD');
+  const ts = Date.parse(`${s}T00:00:00+08:00`);
+  if (!Number.isFinite(ts)) throw new Error('服务日期无效');
+  if (new Date(ts + 8 * 3600 * 1000).toISOString().slice(0, 10) !== s) throw new Error('服务日期无效');
+  const today = bizdate.today();
+  if (s < today) throw new Error('服务日期不能早于今天');
+  if (s > bizdate.dayOffset(365)) throw new Error('服务日期不能超过 365 天');
+  return s;
+}
+
+/**
+ * 归还下单时占用的库存（取消/退款时调用）。
+ * 只有 stockHeld=true 的订单才占过位（旧订单/不限库存单不占）；归还后清标记，防重复归还。
+ * 商品已改为不限库存（stock 非数字）时只清标记不回加。
+ */
+function releaseHeldStock(db, order) {
+  if (!order || !order.stockHeld) return;
+  const p = order.productId ? db.products.get(order.productId) : null;
+  if (p && typeof p.stock === 'number') db.products.update(p.id, { stock: p.stock + 1 });
+  db.orders.update(order.id, { stockHeld: false });
+}
+
+/**
  * 创建订单（预占步位，15 分钟未支付自动释放由外部定时任务调用 releaseOrder）。
  * 返回应付金额（分）；步位范围 1..m+4（全价段 m 单 + 让利段 4 单），无免单步位。
  * 幂等键必填且按用户隔离（致命-2）；分佣归属一律服务端推导（致命-3），不接受客户端传参。
+ * 预约型扩展：服务日期校验落单；限库存商品下单即占位（同事务，任一后续校验失败随事务回滚归还）。
  */
-function createOrder(db, { userId, productId, addressId, idempotencyKey }) {
+function createOrder(db, { userId, productId, addressId, idempotencyKey, serviceDate: rawServiceDate }) {
   const key = String(idempotencyKey == null ? '' : idempotencyKey).trim();
   if (!key) throw new Error('idempotencyKey 必填（下单幂等键，缺失不受理）');
   const { value: order, replay } = db.idempotency.run(`create:${String(userId)}:${key}`, () => {
@@ -73,6 +108,16 @@ function createOrder(db, { userId, productId, addressId, idempotencyKey }) {
     if (!product || product.status !== 'on_sale') throw new Error('商品不可售');
     const category = db.categories.get(product.categoryId);
     if (!category) throw new Error('类目不存在');
+    // 服务日期：requireServiceDate 商品必填；校验失败直接抛错（占位清除，可重试）
+    const serviceDate = normalizeServiceDate(rawServiceDate, product.requireServiceDate === true);
+    // 库存占位：限库存商品（stock 为数字）下单即 -1；本闭包运行在 db.transaction 内，
+    // 后续地址/金额校验抛错会连同本扣减一起回滚，不存在"扣了库存没下单"的窗口。
+    let stockHeld = false;
+    if (product.stock != null) {
+      if (product.stock <= 0) throw new Error('该商品已约满/售罄');
+      db.products.update(product.id, { stock: product.stock - 1 });
+      stockHeld = true;
+    }
     // 收货信息：快递到家商品必须选择地址簿地址（订单快照固化，后续改地址不追溯）
     let receiver = null;
     if ((product.deliveryType || 'express') === 'express') {
@@ -123,6 +168,13 @@ function createOrder(db, { userId, productId, addressId, idempotencyKey }) {
       // 履约归属：商品归属商家（平台自营为 null）；到店订单生成 6 位核销码
       merchantId: product.merchantId || null,
       verifyCode: (product.deliveryType || 'express') === 'store' ? fulfillment.makeVerifyCode() : null,
+      // 预约型扩展（快照下单时点，商品后续改动不追溯）：
+      // serviceDate 服务日期（未要求且未传为 null）；stockHeld 是否占用库存（取消/退款时归还）；
+      // verifyValidDays 核销有效期天数（仅到店单快照），支付成功时据此落 verifyExpireAt。
+      serviceDate,
+      stockHeld,
+      verifyValidDays: (product.deliveryType || 'express') === 'store'
+        ? (product.verifyValidDays ?? null) : null,
       ...(receiver || {}), // 收货人快照（express 时必有）
       createdAt: new Date().toISOString(),
       expireAt: Date.now() + 15 * 60 * 1000,
@@ -132,13 +184,14 @@ function createOrder(db, { userId, productId, addressId, idempotencyKey }) {
   return { order, replay };
 }
 
-/** 释放超时未支付订单（归还步位由"计数仅在支付后累计"保证，无需显式回退） */
+/** 释放超时未支付订单（归还步位由"计数仅在支付后累计"保证，无需显式回退；占用的库存一并归还） */
 function releaseOrder(db, orderId) {
   const order = db.orders.get(orderId);
   // 老订单未记录尝试状态时按已尝试处理；不得把可能在微信付款的单直接取消。
   if (order && order.payType === 'WX_PAY' && (order.wxPaymentAttempted !== false || order.payProvider === 'wxpay' || order.wxPrepayStartedAt) && !order.wxClosedConfirmedAt) return;
   if (order && order.status === 'pending_pay' && Date.now() > order.expireAt) {
     db.orders.update(orderId, { status: 'cancelled' });
+    releaseHeldStock(db, db.orders.get(orderId)); // 取消即归还下单时占用的库存（stockHeld 标记防重复）
     audit(db, 'system', 'order.release', { orderId });
   }
 }
@@ -153,7 +206,11 @@ function onPaid(db, { orderId, wxTransactionId }) {
     const order = db.orders.get(orderId);
     if (!order) throw new Error('订单不存在');
     if (order.payType !== 'WX_PAY') throw new Error('订单状态不可支付');
-    db.orders.update(orderId, { status: 'paid', wxTransactionId, paidAt: new Date().toISOString() });
+    // 核销有效期：支付成功起算（下单时快照的 verifyValidDays 天），到期后不可核销
+    const verifyPatch = (order.verifyValidDays != null && (order.deliveryType || 'express') === 'store')
+      ? { verifyExpireAt: new Date(Date.now() + order.verifyValidDays * 86400000).toISOString() }
+      : {};
+    db.orders.update(orderId, { status: 'paid', wxTransactionId, paidAt: new Date().toISOString(), ...verifyPatch });
     const category = db.categories.get(order.categoryId);
     const n = ladder.stepCount(category.r);
     const p = ensureProgress(db, order.userId, category, n);
@@ -255,6 +312,7 @@ function refundOrderInner(db, { orderId, operator = 'system' }) {
       audit(db, operator, 'dividend.clawback', { userId: order.userId, orderId, fen: revoked.paidFen });
     }
     db.orders.update(orderId, { status: 'refunded' });
+    releaseHeldStock(db, db.orders.get(orderId)); // 退款即归还下单时占用的库存
     audit(db, operator, 'order.refund_free', { orderId, periodVoided: true, revokedSlots: revoked.slots, clawedBackFen: revoked.paidFen });
     return { ok: true, kind: 'free_void_period', revokedSlots: revoked.slots, clawedBackFen: revoked.paidFen };
   }
@@ -264,6 +322,7 @@ function refundOrderInner(db, { orderId, operator = 'system' }) {
     throw new Error('微信退款处理中，尚未到账；请待退款结果返回后再完成本地退款入账');
   }
   db.orders.update(orderId, { status: 'refunded' });
+  releaseHeldStock(db, db.orders.get(orderId)); // 退款即归还下单时占用的库存
   // 进度回退：仅移出该单计数（其后未发生步位自然顺延；已过售后期的低价单不追差）
   const p = db.progress.get(order.periodId);
   if (p && p.done > 0) p.done -= 1;

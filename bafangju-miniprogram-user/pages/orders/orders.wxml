@@ -41,6 +41,8 @@
           <view class="t-weak" wx:if="{{item.step}}">第 {{item.step}} 单专享价</view>
           <view class="t-weak" wx:else>平台统一发货 · 到店凭证</view>
           <view class="t-weak code-line" wx:if="{{item.showCode}}" catchtap="copyVerifyCode" data-code="{{item.verifyCode}}">消费码 {{item.verifyCode}} · 点击复制</view>
+          <view class="t-weak" wx:if="{{item.serviceDateText}}">服务日期 {{item.serviceDateText}}</view>
+          <view class="t-weak" wx:if="{{item.verifyExpireText}}">核销有效期至 {{item.verifyExpireText}}</view>
           <view class="t-weak" wx:if="{{item.expressText}}">{{item.expressText}}</view>
           <view class="t-weak aftersale-line" wx:if="{{item.afterSaleText}}">售后：{{item.afterSaleText}}</view>
         </view>
