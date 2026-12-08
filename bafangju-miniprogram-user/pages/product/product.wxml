@@ -18,6 +18,10 @@
     <view class="p-selling" wx:if="{{p.sellingPoint}}">{{p.sellingPoint}}</view>
     <view class="row p-tags">
       <text class="tag tag-gray">已购 {{p.soldCount || 0}} 件</text>
+      <!-- 库存：设了库存才显示；0 = 已约满/售罄 -->
+      <text class="tag tag-promo" wx:if="{{p.stock != null}}">{{p.stock > 0 ? '仅剩 ' + p.stock + ' 件' : '已约满/售罄'}}</text>
+      <!-- 核销有效期：到店商品设了才显示 -->
+      <text class="tag tag-gray" wx:if="{{p.deliveryType === 'store' && p.verifyValidDays}}">凭码 {{p.verifyValidDays}} 天内有效</text>
       <block wx:if="{{p.deliveryType !== 'store'}}">
         <text class="tag tag-gray">全场包邮</text>
         <text class="tag tag-gray">7天无理由</text>
@@ -92,6 +96,17 @@
 
   <!-- 收货信息：快递到家需选地址；到店商品提示核销 -->
   <view class="card">
+    <!-- 服务日期（预约型商品必选）：picker 限制 北京今天 ~ +365 天 -->
+    <picker wx:if="{{p.requireServiceDate}}" mode="date" start="{{dateMin}}" end="{{dateMax}}"
+            value="{{serviceDate}}" bindchange="onServiceDate">
+      <view class="addr-row">
+        <view>
+          <view class="addr-line1">服务日期<text class="t-accent" wx:if="{{p.requireServiceDate}}"> *</text></view>
+          <view class="addr-detail {{serviceDate ? '' : 'muted'}}">{{serviceDate || '请选择到店/服务日期'}}</view>
+        </view>
+        <text class="addr-arrow">›</text>
+      </view>
+    </picker>
     <view class="addr-row" wx:if="{{p.deliveryType !== 'store'}}" bindtap="goAddress">
       <view>
         <view wx:if="{{selectedAddress}}" class="addr-line1">{{selectedAddress.name}} {{selectedAddress.phone}}</view>

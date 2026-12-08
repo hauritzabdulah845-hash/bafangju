@@ -107,6 +107,10 @@ function verifyStoreOrder(db, { orderId, verifyCode, operator = 'system', mercha
   if ((order.deliveryType || 'express') !== 'store') throw new Error('该订单为快递订单，请走发货流程');
   if (order.status !== 'paid') throw new Error('订单状态不可核销（仅待核销可核）');
   if (order.afterSaleStatus === 'applying') throw new Error('该订单有进行中的售后申请，暂不可核销');
+  // 核销有效期（支付成功起算 verifyValidDays 天）：过期订单不可核销，引导走售后退款
+  if (order.verifyExpireAt && Date.now() > Date.parse(order.verifyExpireAt)) {
+    throw new Error('核销码已过期，无法核销（请用户申请售后退款）');
+  }
   if (String(verifyCode).trim() !== String(order.verifyCode || '')) throw new Error('核销码不正确');
   const now = new Date().toISOString();
   db.orders.update(order.id, { status: 'done', storeVerifiedAt: now, storeVerifiedBy: operator, doneAt: now });

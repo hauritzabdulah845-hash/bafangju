@@ -3,9 +3,20 @@ const bizdate = require('../../utils/bizdate');
 const app = getApp();
 
 Page({
-  data: { p: null, ladder: [], agreed: false, submitting: false, selectedAddress: null, ads: [] },
+  data: {
+    p: null, ladder: [], agreed: false, submitting: false, selectedAddress: null, ads: [],
+    // 预约型商品：服务日期选择（min=北京今天，max=+365 天，与服务端校验一致）
+    serviceDate: '', dateMin: '', dateMax: '',
+  },
   onLoad(q) {
     this.productId = q.id;
+    const today = bizdate.today(); // 北京今天 YYYY-MM-DD
+    // 最晚可约 +365 天（与服务端 normalizeServiceDate 上限一致）；Date.UTC 自动进位月份
+    const [y, m, d] = today.split('-').map(Number);
+    this.setData({
+      dateMin: today,
+      dateMax: new Date(Date.UTC(y, m - 1, d + 365)).toISOString().slice(0, 10),
+    });
     this.browseStarted = false;
     this.browseTimer = null;
     // 广告归因：从视频观看页跳转时带来源；否则读 24 小时内最近一次观看（超时不归因）
@@ -114,10 +125,15 @@ Page({
   },
   goRules() { wx.navigateTo({ url: '/pages/rules/rules?from=order' }); },
   goAddress() { wx.navigateTo({ url: '/pages/address/address?mode=select' }); },
-  // 下单前统一校验：已登录 + 规则确认 + 快递商品已选地址
+  // 下单前统一校验：已登录 + 规则确认 + 预约商品已选服务日期 + 快递商品已选地址
   precheck() {
     if (!this.data.agreed) { wx.showToast({ title: '请先阅读并确认规则', icon: 'none' }); return false; }
     const p = this.data.p;
+    // 预约型商品必须选服务日期（服务端同样强校验，此处先给即时反馈）
+    if (p && p.requireServiceDate && !this.data.serviceDate) {
+      wx.showToast({ title: '请选择服务日期', icon: 'none' });
+      return false;
+    }
     if (p && (p.deliveryType || 'express') === 'express' && !this.data.selectedAddress) {
       wx.showToast({ title: '请先选择收货地址', icon: 'none' });
       this.goAddress();
@@ -144,6 +160,8 @@ Page({
         userId, productId: this.productId, addressId,
         idempotencyKey: 'mp' + Date.now(),
         sourceVideoId: this.sourceVideoId || '',
+        // 服务日期：预约型必填；非预约用户选了也带上（服务端校验后留存，订单卡可展示）
+        serviceDate: this.data.serviceDate || '',
       }))
       .then(({ order }) => {
         if (this.sourceVideoId) { try { wx.removeStorageSync('bfj_source_video'); } catch (_) { /* 忽略 */ } }

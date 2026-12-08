@@ -13,7 +13,7 @@ Page({
       api.get('/api/user/level').catch(() => null),
     ]).then(([list, level]) => {
       this.setData({
-        members: (list || []).map((m, i) => ({ ...m, idx: i + 1 })),
+        members: (list || []).map((m, i) => ({ ...m, idx: i + 1, joinedText: time.formatTime(m.joinedAt) })),
         level: level || null,
         loading: false,
       });

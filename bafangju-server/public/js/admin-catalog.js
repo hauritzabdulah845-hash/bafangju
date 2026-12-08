@@ -33,6 +33,23 @@ function productPriceFields(priceRaw, costRaw, opRaw) {
   if (costFen >= priceFen) throw new Error('成本必须低于标价');
   return { priceFen, costFen, opCostFen };
 }
+// 预约字段解析：留空 = 不限库存 / 长期有效（返回 null，服务端按「清空」语义处理）
+function parseOptionalStock(raw) {
+  const text = String(raw == null ? '' : raw).trim();
+  if (!text) return null;
+  if (!/^\d+$/.test(text)) throw new Error('库存须为非负整数（留空 = 不限库存）');
+  const n = Number(text);
+  if (!Number.isSafeInteger(n)) throw new Error('库存数值过大');
+  return n;
+}
+function parseOptionalVerifyDays(raw) {
+  const text = String(raw == null ? '' : raw).trim();
+  if (!text) return null;
+  if (!/^\d+$/.test(text)) throw new Error('核销有效期须为 1~365 的整数天（留空 = 长期有效）');
+  const n = Number(text);
+  if (!Number.isSafeInteger(n) || n < 1 || n > 365) throw new Error('核销有效期须为 1~365 天（留空 = 长期有效）');
+  return n;
+}
 
 document.querySelectorAll('#pane-catalog .tr-item').forEach((el) => el.onclick = () => {
   document.querySelectorAll('#pane-catalog .tr-item').forEach((x) => x.classList.remove('on'));
@@ -109,6 +126,9 @@ function showProductDetail(id) {
     row('让利率 r', p.r ?? '-') +
     row('原价单数 n', p.n ?? '-') +
     row('配送方式', p.deliveryType === 'store' ? '到店自提/核销' : '快递到家') +
+    row('库存', p.stock == null ? '不限' : p.stock) +
+    row('核销有效期', p.verifyValidDays == null ? '长期有效' : p.verifyValidDays + ' 天') +
+    row('下单须选服务日期', p.requireServiceDate ? '是' : '否') +
     row('商品卖点', p.sellingPoint ? escHtml(p.sellingPoint) : '-') +
     row('商品详情', p.description ? `<div style="white-space:pre-wrap;line-height:1.7">${escHtml(p.description)}</div>` : '-') +
     row('状态', `<span class="tag ${p.status === 'on_sale' ? 'green' : 'accent'}">${p.status === 'on_sale' ? '在售' : '已下架'}</span>`) +
@@ -338,7 +358,8 @@ function syncCreateLivePreview() { syncProductLivePreview('create'); }
 
 function resetProductForm() {
   DETAIL_IMAGE_FORMS.create = []; renderDetailImages('create');
-  ['prodName', 'prodPrice', 'prodCost', 'prodTaxRate', 'prodOpCost', 'prodImg', 'prodSellingPoint', 'prodDesc'].forEach((id) => {
+  ['prodName', 'prodPrice', 'prodCost', 'prodTaxRate', 'prodOpCost', 'prodImg', 'prodSellingPoint', 'prodDesc',
+    'prodStock', 'prodVerifyDays', 'prodRequireDate'].forEach((id) => {
     const el = document.getElementById(id); if (el) el.value = '';
   });
   const pv = document.getElementById('prodImgPreview');
@@ -361,6 +382,12 @@ async function createProduct() {
   let amounts;
   try { amounts = productPriceFields(document.getElementById('prodPrice').value, document.getElementById('prodCost').value, opRaw); }
   catch (e) { toast(e.message, 'err'); return; }
+  // 预约字段：留空 = 不限库存 / 长期有效（null 走服务端「清空」语义）
+  let stockVal = null, vdVal = null;
+  try { stockVal = parseOptionalStock(document.getElementById('prodStock').value); }
+  catch (e) { toast(e.message, 'err'); return; }
+  try { vdVal = parseOptionalVerifyDays(document.getElementById('prodVerifyDays').value); }
+  catch (e) { toast(e.message, 'err'); return; }
   const body = {
     categoryId: document.getElementById('prodCat').value,
     name: document.getElementById('prodName').value.trim(),
@@ -374,6 +401,9 @@ async function createProduct() {
     description: document.getElementById('prodDesc').value.trim(),
     taxFeeRate: taxRaw === '' ? undefined : Number(taxRaw),
     opCostFen: amounts.opCostFen,
+    stock: stockVal,
+    verifyValidDays: vdVal,
+    requireServiceDate: document.getElementById('prodRequireDate').value === 'true',
   };
   submit.disabled = true;
   let res;
@@ -417,6 +447,9 @@ function editProduct(id) {
   setVal('epSellingPoint', p.sellingPoint || '');
   setVal('epDesc', p.description || '');
   setVal('epImg', p.imageUrl || '');
+  setVal('epStock', p.stock == null ? '' : String(p.stock));
+  setVal('epVerifyDays', p.verifyValidDays == null ? '' : String(p.verifyValidDays));
+  setVal('epRequireDate', p.requireServiceDate ? 'true' : '');
   const pv = document.getElementById('epImgPreview');
   if (pv) {
     if (p.imageUrl) { pv.src = p.imageUrl; pv.style.display = ''; }
@@ -441,6 +474,12 @@ async function saveProductEdit() {
   let amounts;
   try { amounts = productPriceFields(document.getElementById('epPrice').value, document.getElementById('epCost').value, opRaw); }
   catch (e) { toast(e.message, 'err'); return; }
+  // 预约字段：表单已回填现值，留空 = 用户主动清空（不限库存 / 长期有效）
+  let stockVal = null, vdVal = null;
+  try { stockVal = parseOptionalStock(document.getElementById('epStock').value); }
+  catch (e) { toast(e.message, 'err'); return; }
+  try { vdVal = parseOptionalVerifyDays(document.getElementById('epVerifyDays').value); }
+  catch (e) { toast(e.message, 'err'); return; }
   const body = {
     id: EDIT_PRODUCT_ID,
     name: document.getElementById('epName').value.trim(),
@@ -455,6 +494,9 @@ async function saveProductEdit() {
     description: document.getElementById('epDesc').value,
     imageUrl: document.getElementById('epImg').value.trim(),
     detailImages: [...DETAIL_IMAGE_FORMS.edit],
+    stock: stockVal,
+    verifyValidDays: vdVal,
+    requireServiceDate: document.getElementById('epRequireDate').value === 'true',
   };
   const res = await post('/api/admin/catalog/products/update', body);
   if (res.error) { toast('保存失败：' + res.error, 'err'); return; }

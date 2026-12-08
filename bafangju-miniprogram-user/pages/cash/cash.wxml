@@ -35,6 +35,29 @@
     </view>
   </view>
 
+  <!-- 已实名：本人可见自己的姓名与脱敏证件号（此前提交成功后卡片直接消失，用户以为没实名成功） -->
+  <view class="card" wx:if="{{cash && cash.realnamed && !showRealname}}">
+    <view class="card-h">
+      <view class="ct">实名信息</view>
+      <text class="c-count">已实名</text>
+    </view>
+    <view class="wd-row" style="padding:12rpx 0">
+      <view class="wd-t">姓名（仅本人可见）</view>
+      <view class="c-weak">{{cash.realnameName || '—'}}</view>
+    </view>
+    <view class="wd-row" style="padding:12rpx 0">
+      <view class="wd-t">证件号（脱敏）</view>
+      <view class="c-weak">{{cash.realnameMasked || '—'}}</view>
+    </view>
+    <view class="wd-row" style="padding:12rpx 0" wx:if="{{cash.realnameAtText}}">
+      <view class="wd-t">实名时间</view>
+      <view class="c-weak">{{cash.realnameAtText}}</view>
+    </view>
+    <view class="c-weak" style="margin-top:12rpx">
+      你的姓名只在本人页面显示；在团队、客户、分享记录等他人可见的列表里，按隐私规则只显示姓氏首字（如「张*」），并非未实名或显示异常。
+    </view>
+  </view>
+
   <!-- 实名认证（未实名时展示；提交前单独弹窗同意，见 cash.js） -->
   <view class="card" wx:if="{{showRealname}}">
     <view class="card-h">

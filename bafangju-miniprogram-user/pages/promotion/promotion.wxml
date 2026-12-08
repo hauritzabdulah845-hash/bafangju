@@ -30,6 +30,11 @@
         <view class="t3 t-accent" bindtap="copyCode">复制 ›</view>
       </view>
 
+      <!-- 降级模式下分享不带邀请参数，好友点开也不会绑定：提前说明，避免"分享了却没人进团队"的误解 -->
+      <view class="notice" style="margin:16rpx 0 0;background:#FFF7E6;color:#8A5A00" wx:if="{{downgrade}}">
+        当前为审核降级模式：转发不携带邀请参数，好友点开不会自动绑定。请改用下方邀请码让好友手动填写。
+      </view>
+
       <!-- 小程序码：配置 AppID/Secret 后由服务端生成真实码（scene=邀请码，扫码进首页自动绑定）；
            未生成真实码时整块隐藏（高-14：不展示占位码与后台配置提示），仅保留邀请码复制/分享 -->
       <view class="qr-box" style="margin-top:24rpx" wx:if="{{qrLoading || (qrcode && !qrcode.devMode)}}">
@@ -143,6 +148,23 @@
           <text class="t-weak" style="margin-left:12rpx">{{item.text}}</text>
         </view>
       </view>
+    </view>
+
+    <!-- 分享奖励记录：好友点开分享并绑定成功后，这里会出现一条 +N 贡献值记录 -->
+    <view class="card">
+      <view class="row-between">
+        <view class="t1">分享奖励记录</view>
+        <text class="t-weak">{{shareRewards.length}} 条</text>
+      </view>
+      <view class="row" wx:for="{{shareRewards}}" wx:key="index" style="padding:14rpx 0;font-size: 24rpx">
+        <text class="t2">{{item.timeText}}</text>
+        <view class="row">
+          <text class="t2" wx:if="{{item.inviteeName}}">邀请 {{item.inviteeName}}</text>
+          <text class="t2 t-bold t-accent">+{{item.reward}} 贡献值</text>
+        </view>
+      </view>
+      <view class="t-weak" wx:if="{{!shareRewards.length}}" style="margin-top:12rpx">暂无记录；好友点开你的分享并绑定后，这里会出现 +贡献值 记录。</view>
+      <view class="t-weak" wx:if="{{shareRewards.length}}" style="margin-top:12rpx">好友姓名按隐私规则只显示姓氏首字（如「张*」）。</view>
     </view>
 
     <view class="notice">{{ct['promotion.note'] || '推广收益为平台营销补贴，不构成投资回报承诺；邀请关系一经绑定不可变更。'}}</view>

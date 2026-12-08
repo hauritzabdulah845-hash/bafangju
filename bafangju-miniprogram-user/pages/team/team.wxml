@@ -15,9 +15,10 @@
 
 <view class="card">
   <view class="title">我邀请的好友（{{members.length}}）</view>
+  <view class="muted" style="margin-bottom:8rpx">为保护好友隐私，已实名的好友只显示姓氏首字（如「张*」）；未实名的显示其昵称。</view>
   <view class="row" wx:for="{{members}}" wx:key="id">
     <text>{{item.idx}}. {{item.displayName || item.nickname}}<text class="merchant-tag" wx:if="{{item.isMerchant}}">商家</text></text>
-    <text class="muted">{{item.orderCount}} 单 · ¥{{item.paidTotalYuan}}</text>
+    <text class="muted">{{item.orderCount}} 单 · ¥{{item.paidTotalYuan}} · 绑定 {{item.joinedText}}</text>
   </view>
   <view class="muted" wx:if="{{!members.length && !loading}}">还没有邀请好友；分享邀请码或转发商城给好友，好友注册后就算你的团队成员</view>
 </view>
