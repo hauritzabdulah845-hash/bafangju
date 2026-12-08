@@ -111,7 +111,7 @@ Page({
     if (c.monthlyLeft != null && c.monthlyLeft <= 0) return wx.showToast({ title: '本月提现次数已用完', icon: 'none' });
     wx.showModal({
       title: '确认提现',
-      content: `本次提现 ¥${(c.withdrawableFen / 100).toFixed(2)} 至本人微信零钱，确认立即提现？`,
+      content: `本次申请提现 ¥${(c.withdrawableFen / 100).toFixed(2)} 至本人微信零钱，实际到账以微信处理结果为准。确认提交？`,
       success: (r) => {
         if (!r.confirm) return;
         this.setData({ withdrawing: true });

@@ -315,6 +315,7 @@ function cashInfo(db, userId, now = Date.now()) {
     frozenFen,
     recentGrantFen,
     withdrawableFen,
+    cooldownHours: switchVal(db, 'adRewardTPlus1Hours'),
     thresholdFen: minFen,
     canWithdraw: withdrawableFen >= minFen,
     gapToFen: Math.max(0, minFen - withdrawableFen),

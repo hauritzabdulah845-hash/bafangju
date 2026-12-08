@@ -267,7 +267,11 @@ module.exports = function register(app, ctx) {
   app.post('/api/user/bind-referral', requireUser, (req, res) => {
     try {
       res.json({ ok: true, ...promotion.bindReferral(db, { ...req.body, userId: req.user.id }) });
-    } catch (e) { res.status(400).json({ error: e.message }); }
+    } catch (e) {
+      if (e.code === 'REFERRAL_INVALID') return res.status(400).json({ error: e.message });
+      console.error('[referral] 绑定失败', e);
+      res.status(500).json({ error: '邀请绑定暂时失败，请稍后重试' });
+    }
   });
   app.get('/api/user/promotion/profile', requireUser, (req, res) => {
     res.json(promotion.referralProfile(db, req.user.id));
