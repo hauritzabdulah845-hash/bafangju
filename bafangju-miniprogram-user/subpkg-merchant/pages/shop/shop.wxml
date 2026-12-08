@@ -58,7 +58,7 @@
     </view>
   </view>
 
-  <view class="notice">门店名称与入驻资质需联系平台修改；门头照、营业时间、电话、地址、简介可随时自行更新，保存后立即在用户端生效。</view>
+  <view class="notice">门店名称与入驻资质需联系平台修改；选择门头照和位置后，请点击下方「保存门店主页」；保存成功后才会在用户端生效。</view>
 
   <view class="btn btn-block {{saving ? 'disabled' : ''}}" bindtap="save">{{saving ? '保存中…' : '保存门店主页'}}</view>
 </view>
