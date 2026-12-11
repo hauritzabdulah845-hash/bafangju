@@ -73,8 +73,26 @@ async function reviewEntry(id, approved, isChange) {
 let MERCHANT_CACHE = [];
 let MD_CURRENT_ID = '';
 async function loadMerchants() {
-  const list = await authed('/api/admin/merchants').then((r) => r.json());
+  const val = (id) => { const el = document.getElementById(id); return el ? el.value.trim() : ''; };
+  const chk = (id) => { const el = document.getElementById(id); return el && el.checked ? '1' : ''; };
+  const qs = new URLSearchParams();
+  if (val('mchQ')) qs.set('q', val('mchQ'));
+  if (val('mchStatus')) qs.set('status', val('mchStatus'));
+  if (val('mchCategory')) qs.set('category', val('mchCategory'));
+  if (chk('mchUnlocated')) qs.set('unlocated', '1');
+  if (chk('mchUnbound')) qs.set('unbound', '1');
+  const list = await authed('/api/admin/merchants' + (qs.toString() ? '?' + qs : '')).then((r) => r.json());
   MERCHANT_CACHE = Array.isArray(list) ? list : [];
+  const cnt = document.getElementById('mchCount');
+  if (cnt) cnt.textContent = `共 ${MERCHANT_CACHE.length} 家`;
+  // 类目下拉从当前结果补齐（保留已选值，不覆盖正在筛选的类目）
+  const catSel = document.getElementById('mchCategory');
+  if (catSel) {
+    const cur = catSel.value;
+    const cats = [...new Set([...catSel.options].map((o) => o.value).concat(MERCHANT_CACHE.map((m) => m.category || '')))].filter(Boolean);
+    catSel.innerHTML = '<option value="">全部类目</option>' + cats.map((c) => `<option value="${escHtml(c)}">${escHtml(c)}</option>`).join('');
+    catSel.value = cur;
+  }
   document.querySelector('#merchants tbody').innerHTML = MERCHANT_CACHE.map((m) =>
     `<tr><td>${escHtml(m.name)}<div class="muted">${escHtml(m.id)}</div></td>
       <td>${escHtml(m.username || m.name)}${m.mustChangePassword ? ' <span class="tag orange">初始密码</span>' : ''}</td>
@@ -86,7 +104,7 @@ async function loadMerchants() {
       <td><button class="sm plain" data-act="openMerchantModal" data-id="${escHtml(m.id)}">编辑</button>
           <button class="sm ghost" data-act="toggleMerchant" data-id="${escHtml(m.id)}" data-p1="${escHtml(m.status)}">${m.status === 'active' ? '停用' : '启用'}</button>
           <button class="sm ghost" data-act="resetPassword" data-id="${escHtml(m.id)}">重置密码</button></td></tr>`).join('')
-    || '<tr><td colspan="8"><div class="empty"><div class="e-icon">🏪</div>暂无商家</div></td></tr>';
+    || '<tr><td colspan="8"><div class="empty"><div class="e-icon">🏪</div>暂无符合条件的商家</div></td></tr>';
   // 弹窗开着时同步刷新账号区（停用 / 重置密码后状态要立刻反映，不覆盖正在填的表单）
   if (MD_CURRENT_ID && document.getElementById('merchantModal').classList.contains('on')) renderMerchantAccount();
 }
@@ -115,6 +133,8 @@ function openMerchantModal(id) {
   mmSet('mmUsername', ''); mmSet('mmPassword', ''); mmSet('mmBoundUserRef', '');
   document.getElementById('mmAccountCreate').style.display = m ? 'none' : '';
   document.getElementById('mmAccountEdit').style.display = m ? '' : 'none';
+  const auditEl = document.getElementById('mmAuditList');
+  if (auditEl) auditEl.innerHTML = '';
   if (m) renderMerchantAccount();
   syncMerchantThumb();
   renderMerchantPreview();
@@ -149,7 +169,8 @@ function renderMerchantAccount() {
     (m.boundUserId ? '' : `<button class="sm ghost" data-act="bindMerchantUser" data-id="${escHtml(m.id)}">绑定用户账号</button>`) +
     `<button class="sm ghost" data-act="toggleMerchant" data-id="${escHtml(m.id)}" data-p1="${escHtml(m.status)}">${m.status === 'active' ? '停用商家' : '启用商家'}</button>
      <button class="sm ghost" data-act="resetPassword" data-id="${escHtml(m.id)}">重置密码</button>
-     <button class="sm plain" data-act="resetToken" data-id="${escHtml(m.id)}">重置 token</button>`;
+     <button class="sm plain" data-act="resetToken" data-id="${escHtml(m.id)}">重置 token</button>
+     <button class="sm plain" data-act="loadMerchantAudit" data-id="${escHtml(m.id)}">查看审计</button>`;
 }
 function syncMerchantThumb() {
   const url = mmVal('mmCoverUrl');
@@ -335,6 +356,7 @@ async function payFeeMonth() {
 async function bindMerchantUser(id) {
   const ref = prompt('绑定用户账号：输入该用户的邀请码 / 用户ID / 手机号。绑定后不可更换，一个用户只能绑一个商家。', '');
   if (ref === null || !ref.trim()) return;
+  if (!confirm(`确认把商家 ${id} 绑定到用户「${ref.trim()}」？绑定后不可更换。`)) return;
   const r = await post('/api/admin/merchants/bind-user', { merchantId: String(id), userRef: ref.trim() });
   if (r.error) { toast('失败：' + r.error, 'err'); return; }
   toast('已绑定用户：' + ((r.boundUser && r.boundUser.displayName) || ''));
@@ -343,6 +365,7 @@ async function bindMerchantUser(id) {
 async function resetPassword(id) {
   const pwd = prompt('设置新密码（留空自动生成，至少 6 位）：', '');
   if (pwd === null) return;
+  if (!confirm(`确认重置商家 ${id} 的登录密码？其现有会话将立即失效，须用新密码重新登录。`)) return;
   const r = await post('/api/admin/merchants/reset-password', { merchantId: String(id), password: pwd.trim() });
   if (r.error) { toast('失败：' + r.error, 'err'); return; }
   showSecret('商家密码已重置', [
@@ -353,7 +376,9 @@ async function resetPassword(id) {
 }
 async function toggleMerchant(id, status) {
   const to = status === 'active' ? 'disabled' : 'active';
-  if (to === 'disabled' && !confirm(`确认为停用商家 ${id}？其登录与接口访问将立即失效。`)) return;
+  if (!confirm(to === 'disabled'
+    ? `确认为停用商家 ${id}？其登录与接口访问将立即失效。`
+    : `确认重新启用商家 ${id}？启用后可正常登录经营。`)) return;
   const r = await post('/api/admin/merchants/status', { merchantId: id, status: to });
   r.error ? toast('失败：' + r.error, 'err') : toast(`已${to === 'active' ? '启用' : '停用'}`);
   loadMerchants();
@@ -366,3 +391,16 @@ async function resetToken(id) {
   loadMerchants();
 }
 
+
+/** 商家审计查询（PR3）：弹窗账号区展示该商家最近操作留痕 */
+async function loadMerchantAudit(id) {
+  const el = document.getElementById('mmAuditList');
+  if (!el) return;
+  el.innerHTML = '<span class="muted">审计加载中…</span>';
+  const list = await authed('/api/admin/merchants/audit?merchantId=' + encodeURIComponent(id)).then((r) => r.json()).catch(() => null);
+  if (!Array.isArray(list)) { el.innerHTML = '<span class="muted">审计加载失败</span>'; return; }
+  const ACT = { 'merchant.create': '建档', 'merchant.update': '编辑资料', 'merchant.status': '启停', 'merchant.reset_password': '重置密码', 'merchant.reset_token': '重置 token', 'merchant.bind_user': '绑定用户', 'merchant.license_backfill': '证照回填', 'merchant.entry_approved': '入驻通过', 'merchant.profile_change_approved': '资质变更通过' };
+  el.innerHTML = '<b>操作审计（最近 ' + list.length + ' 条）</b>' + (list.map((e) =>
+    `<div class="muted" style="font-size:12px;margin-top:4px">${escHtml(String(e.ts || '').slice(0, 16).replace('T', ' '))} · ${escHtml(ACT[e.action] || e.action)} · 操作者 ${escHtml(e.actor || '-')}${e.detail && e.detail.changes ? ' · 变更 ' + escHtml(Object.keys(e.detail.changes).join('、')) : ''}</div>`).join('')
+    || '<div class="muted" style="font-size:12px;margin-top:4px">暂无记录</div>');
+}

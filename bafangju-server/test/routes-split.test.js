@@ -45,6 +45,7 @@ GET /api/admin/ops-slides
 GET /api/admin/level-config
 GET /api/admin/merchant-applications
 GET /api/admin/merchants
+GET /api/admin/merchants/audit
 GET /api/admin/merchants/detail
 GET /api/admin/merchants/daily-settlement
 GET /api/admin/merchants/settlement

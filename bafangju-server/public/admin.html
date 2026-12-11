@@ -275,7 +275,15 @@
   </div>
   <div class="card">
     <h3>商家列表 <span class="h3-extra">停用后登录与既有 token 立即失效；点「编辑」在弹窗里修改全部资料与图片，收款 / 券数等只读信息也在弹窗内</span></h3>
-    <button class="sm" onclick="loadMerchants()">刷新</button>
+    <div class="frow">
+      <div class="field"><div class="f-label">搜索（名称/账号/联系人/电话）</div><input id="mchQ" placeholder="输入关键词" style="width:190px" oninput="loadMerchants()"></div>
+      <div class="field"><div class="f-label">状态</div><select id="mchStatus" onchange="loadMerchants()"><option value="">全部</option><option value="active">正常</option><option value="disabled">已停用</option></select></div>
+      <div class="field"><div class="f-label">类目</div><select id="mchCategory" onchange="loadMerchants()"><option value="">全部类目</option></select></div>
+      <label class="muted" style="align-self:flex-end"><input type="checkbox" id="mchUnlocated" onchange="loadMerchants()"> 只看未选点</label>
+      <label class="muted" style="align-self:flex-end"><input type="checkbox" id="mchUnbound" onchange="loadMerchants()"> 只看未绑定</label>
+      <button class="sm" onclick="loadMerchants()">刷新</button>
+      <span id="mchCount" class="muted" style="align-self:flex-end"></span>
+    </div>
     <table id="merchants" style="margin-top:10px;"><thead><tr><th>名称</th><th>登录账号</th><th>联系人</th><th>状态</th><th>余额</th><th>挂账（欠款）</th><th>绑定用户</th><th style="width:230px">操作</th></tr></thead><tbody></tbody></table>
   </div>
   <div class="card">
@@ -932,6 +940,7 @@
         <div class="prod-section" id="mmAccountEdit" style="display:none">
           <div class="prod-sec-title"><span class="prod-sec-num">4</span>账号与状态（只读信息 + 专用操作）</div>
           <div id="mmAccountInfo"></div>
+          <div id="mmAuditList" style="margin-top:10px"></div>
           <div class="prod-upload-actions" style="margin-top:12px" id="mmAccountActs"></div>
           <p class="muted" style="font-size:12px;margin:10px 0 0">登录账号、状态、绑定用户、收款微信属账户/资金字段，不随资料表单保存，分别用上方专用操作变更并留审计。</p>
         </div>

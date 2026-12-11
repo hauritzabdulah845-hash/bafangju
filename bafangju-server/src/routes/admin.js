@@ -654,7 +654,14 @@ module.exports = function register(app, ctx) {
 
   // ---------- 商家管理（建档 / 启停 / 重置 token / 重置口令） ----------
   app.get('/api/admin/merchants', (req, res) => {
-    res.json(merchant.adminListMerchants(db));
+    res.json(merchant.adminListMerchants(db, req.query || {}));
+  });
+
+  // 商家相关审计（PR3）：弹窗内查看该商家建档/编辑/启停/重置/绑定等留痕
+  app.get('/api/admin/merchants/audit', (req, res) => {
+    try {
+      res.json(merchant.merchantAuditLogs(db, { merchantId: req.query.merchantId || req.query.id, limit: req.query.limit }));
+    } catch (e) { res.status(400).json({ error: e.message }); }
   });
 
   app.post('/api/admin/merchants/create', (req, res) => {
@@ -745,14 +752,14 @@ module.exports = function register(app, ctx) {
 
   app.post('/api/admin/merchants/status', (req, res) => {
     try {
-      const m = merchant.adminSetMerchantStatus(db, req.body || {});
+      const m = merchant.adminSetMerchantStatus(db, { ...(req.body || {}), operator: req.admin.username });
       res.json({ ok: true, merchant: { id: m.id, name: m.name, status: m.status } });
     } catch (e) { res.status(400).json({ error: e.message }); }
   });
 
   app.post('/api/admin/merchants/reset-token', (req, res) => {
     try {
-      const m = merchant.adminResetMerchantToken(db, req.body || {});
+      const m = merchant.adminResetMerchantToken(db, { ...(req.body || {}), operator: req.admin.username });
       res.json({ ok: true, merchantId: m.id, token: m.token }); // 新 token 仅本次返回
     } catch (e) { res.status(400).json({ error: e.message }); }
   });
