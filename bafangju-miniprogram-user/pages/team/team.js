@@ -6,8 +6,18 @@ const app = getApp();
 
 Page({
   data: { members: [], level: null, loading: true, error: '', ct: {} },
-  onShow() {
-    if (!app.globalData.userId) { setTimeout(() => this.onShow(), 600); return; }
+  onShow(waitAttempt) {
+    // 重试按钮 bindtap 会传入事件对象，只有内部定时重试传数字次数
+    const attempt = typeof waitAttempt === 'number' ? waitAttempt : 0;
+    if (!app.globalData.userId) {
+      // 登录等待设上限（约 6 秒），超时进入错误状态供手动重试，避免无限“加载中”
+      if (attempt >= 10) {
+        this.setData({ loading: false, error: '登录状态确认超时，请重试' });
+        return;
+      }
+      setTimeout(() => this.onShow(attempt + 1), 600);
+      return;
+    }
     this.setData({ loading: true, error: '' });
     content.ready().then(() => this.applyContent());
     return Promise.all([
