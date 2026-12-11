@@ -10,6 +10,8 @@ page { padding-bottom: calc(124rpx + env(safe-area-inset-bottom)); box-sizing: b
   font-size: 48rpx; color: #FFFFFF;
 }
 
+.grad-header .hero-avatar { width: 88rpx; height: 88rpx; border-radius: 50%; display: block; }
+
 /* 上浮状态卡内的头像（缩小到 72rpx，白底浅品牌色描边） */
 .hero-card .avatar {
   width: 72rpx; height: 72rpx; border-radius: 50%; flex-shrink: 0;
