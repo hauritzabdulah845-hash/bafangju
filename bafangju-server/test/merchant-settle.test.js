@@ -40,11 +40,12 @@ function expectedShare(db, order) {
   assert.ok(rec, '应有分佣记录');
   const s = rec.splitFen;
   const distributed = (s.platform || 0) + (s.direct || 0) + (s.indirect || 0) + (s.leader || 0) + (s.indirectToPool || 0);
-  return order.paidFen - distributed - (rec.unattributedFen || 0);
+  return order.paidFen - distributed;
 }
 
 test('商家应得口径：22 号单实付 286 分，分佣 50 分，商家应得 236 分', () => {
   const db = createStore();
+  db.merchants.insert({ id: '1', name: '商家' });
   db.orders.insert({ id: '22', merchantId: '1', payType: 'WX_PAY', paidFen: 286, status: 'done' });
   db.commissionRecords.insert({
     orderId: '22', baseFen: 50, status: 'frozen',
@@ -55,7 +56,7 @@ test('商家应得口径：22 号单实付 286 分，分佣 50 分，商家应�
   assert.strictEqual(commission.merchantShareOf(db, order), 236);
   const r = commission.settleMerchantOrder(db, '22');
   assert.strictEqual(r.fen, 236);
-  assert.strictEqual(db.earnings.get('1').balanceFen, 236);
+  assert.strictEqual(db.earnings.get('merchant:1').balanceFen, 236);
   assert.strictEqual(db.orders.get('22').merchantSettledFen, 236);
 });
 
@@ -68,16 +69,17 @@ test('快递单：确认收货时结算商家货款，资金守恒（商家 + �
   assert.strictEqual(done.status, 'done');
   const share = expectedShare(db, done);
   assert.ok(share > 0);
-  assert.strictEqual(db.earnings.get('m1').balanceFen, share);
+  assert.strictEqual(db.earnings.get('merchant:m1').balanceFen, share);
   assert.strictEqual(done.merchantSettledFen, share);
-  const flow = db.earningFlows.where((f) => f.userId === 'm1' && f.status === 'merchant_settle')[0];
+  const flow = db.earningFlows.where((f) => f.userId === 'merchant:m1' && f.status === 'merchant_settle')[0];
   assert.ok(flow);
   assert.strictEqual(flow.fen, share);
   // 资金守恒：商家应得 + 分佣记录已分 + 入池/留存 = 实付（以分佣记录为准）
   const rec = db.commissionRecords.where((r) => r.orderId === order.id)[0];
   const s = rec.splitFen;
   const distributed = (s.platform || 0) + (s.direct || 0) + (s.indirect || 0) + (s.leader || 0) + (s.indirectToPool || 0);
-  assert.strictEqual(share + distributed + (rec.unattributedFen || 0), order.paidFen);
+  assert.strictEqual(share + distributed, order.paidFen);
+  assert.ok(rec.unattributedFen > 0, '验证无归属部分被包含且没有重复扣除');
 });
 
 test('重复结算幂等：第二次返回 replay，余额不变', () => {
@@ -85,10 +87,10 @@ test('重复结算幂等：第二次返回 replay，余额不变', () => {
   const order = paidExpressOrder(db, express, addr, 'k-settle-2');
   fulfillment.shipOrder(db, { orderId: order.id, company: '顺丰速运', trackingNo: 'SF123456789', merchantId: 'm1' });
   fulfillment.confirmReceipt(db, { orderId: order.id, userId: 'u1' });
-  const before = db.earnings.get('m1').balanceFen;
+  const before = db.earnings.get('merchant:m1').balanceFen;
   const r = commission.settleMerchantOrder(db, order.id);
   assert.strictEqual(r.replay, true);
-  assert.strictEqual(db.earnings.get('m1').balanceFen, before);
+  assert.strictEqual(db.earnings.get('merchant:m1').balanceFen, before);
 });
 
 test('到店核销完成时同样结算商家货款', () => {
@@ -99,7 +101,7 @@ test('到店核销完成时同样结算商家货款', () => {
   fulfillment.verifyStoreOrder(db, { orderId: order.id, verifyCode: code, merchantId: 'm1' });
   const done = db.orders.get(order.id);
   assert.strictEqual(done.status, 'done');
-  assert.strictEqual(db.earnings.get('m1').balanceFen, expectedShare(db, done));
+  assert.strictEqual(db.earnings.get('merchant:m1').balanceFen, expectedShare(db, done));
 });
 
 test('退款扣回：余额扣回为 0；已提现的不足部分挂账并限制提现', () => {
@@ -110,10 +112,10 @@ test('退款扣回：余额扣回为 0；已提现的不足部分挂账并限制
   const share = db.orders.get(order.id).merchantSettledFen;
   assert.ok(share > 0);
   svc.refundOrder(db, { orderId: order.id });
-  const acc = db.earnings.get('m1');
+  const acc = db.earnings.get('merchant:m1');
   assert.strictEqual(acc.balanceFen, 0);
   assert.strictEqual(db.orders.get(order.id).merchantSettledAt, null);
-  const flow = db.earningFlows.where((f) => f.userId === 'm1' && f.status === 'merchant_rollback')[0];
+  const flow = db.earningFlows.where((f) => f.userId === 'merchant:m1' && f.status === 'merchant_rollback')[0];
   assert.ok(flow);
   assert.strictEqual(flow.fen, share);
 
@@ -122,9 +124,9 @@ test('退款扣回：余额扣回为 0；已提现的不足部分挂账并限制
   fulfillment.shipOrder(db, { orderId: order2.id, company: '顺丰速运', trackingNo: 'SF123456790', merchantId: 'm1' });
   fulfillment.confirmReceipt(db, { orderId: order2.id, userId: 'u1' });
   const share2 = db.orders.get(order2.id).merchantSettledFen;
-  db.earnings.get('m1').balanceFen = 0; // 模拟已提现
+  db.earnings.get('merchant:m1').balanceFen = 0; // 模拟已提现
   svc.refundOrder(db, { orderId: order2.id });
-  const acc2 = db.earnings.get('m1');
+  const acc2 = db.earnings.get('merchant:m1');
   assert.strictEqual(acc2.debtFen, share2);
   assert.strictEqual(acc2.withdrawBlocked, true);
 });

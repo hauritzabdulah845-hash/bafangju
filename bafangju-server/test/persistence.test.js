@@ -45,7 +45,7 @@ test('重启恢复：业务数据、自增序列、开关、幂等键、审计�
   assert.strictEqual(db2.orders.all().length, ordersCountBefore);
   assert.strictEqual(db2.orders.get(order.id).status, 'pending_pay');
   // 自增序列恢复：新插入不冲突
-  const { order: order2, replay } = svc.createOrder(db2, { userId: 'u1', productId: 'p1', idempotencyKey: 'k2' });
+  const { order: order2, replay } = svc.createOrder(db2, { userId: 'u2', productId: 'p1', idempotencyKey: 'k2' });
   assert.strictEqual(replay, false);
   assert.notStrictEqual(String(order2.id), String(order.id));
   // 幂等键恢复：旧 key 重放返回首次结果
@@ -78,7 +78,7 @@ test('重启后完整业务链路可继续（周期收口跨重启）', () => {
   assert.strictEqual(order.paidFen, 600);
   svc.onPaid(db2, { orderId: order.id });
   assert.strictEqual(db2.queueSlots.all().length, 1);
-  assert.strictEqual(db2.progress.get('u1:c1').done, 0); // 新周期
+  assert.strictEqual(db2.progress.get(svc.productProgressKey('u1', 'p1')).done, 0); // 新周期
 });
 
 test('内存驱动默认值不受影响（测试隔离）', () => {

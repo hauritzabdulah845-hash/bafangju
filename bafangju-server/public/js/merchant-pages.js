@@ -13,8 +13,8 @@ async function loadHome() {
       <div class="grad-head">
         <div style="font-size:14px;opacity:.9">${escHtml(MERCHANT.name)}，欢迎回来</div>
         <div style="display:flex;margin-top:16px;text-align:center">
-          <div style="flex:1"><div style="font-size:22px;font-weight:700">${yuan(ov.balanceFen)}</div><div style="font-size:12px;opacity:.85;margin-top:3px">可提现余额</div></div>
-          <div style="flex:1"><div style="font-size:22px;font-weight:700">${yuan(ov.frozenFen)}</div><div style="font-size:12px;opacity:.85;margin-top:3px">冻结中</div></div>
+          <div style="flex:1"><div style="font-size:22px;font-weight:700">${ov.financialReview ? '待核对' : yuan(ov.balanceFen)}</div><div style="font-size:12px;opacity:.85;margin-top:3px">可提现余额</div></div>
+          <div style="flex:1"><div style="font-size:22px;font-weight:700">${ov.financialReview ? '待核对' : yuan(ov.frozenFen)}</div><div style="font-size:12px;opacity:.85;margin-top:3px">冻结中</div></div>
         </div>
       </div>
       <div class="stat-grid">

@@ -7,6 +7,7 @@ Page({
     p: null, ladder: [], agreed: false, submitting: false, selectedAddress: null, ads: [],
     // 预约型商品：服务日期选择（min=北京今天，max=+365 天，与服务端校验一致）
     serviceDate: '', dateMin: '', dateMax: '',
+    dividendAvailableFen: 0, dividendAvailableYuan: '0.00', dividendUse: '',
   },
   onLoad(q) {
     this.productId = q.id;
@@ -30,6 +31,7 @@ Page({
   },
   onShow() {
     this.load();
+    this.loadDividendBalance();
     this.startBrowseTask();
     // 从地址页选择返回
     if (app.globalData.selectedAddress) {
@@ -59,7 +61,7 @@ Page({
     api.get(`/api/products/${this.productId}?userId=${userId}`).then((raw) => {
       const p = {
         ...raw,
-        nextPayYuan: api.fen2yuan(raw.nextPayFen),
+        nextPayYuan: raw.pricingReview ? '待核对' : api.fen2yuan(raw.nextPayFen),
         priceYuan: api.fen2yuan(raw.priceFen),
         img: raw.imageUrl ? api.BASE_URL + raw.imageUrl : '',
         detailImagesFull: (Array.isArray(raw.detailImages) ? raw.detailImages : []).filter((url) => typeof url === 'string' && /^\/(img|uploads)\/[\w\-./]+$/i.test(url) && !url.includes('..')).map((url) => api.BASE_URL + url),
@@ -93,6 +95,14 @@ Page({
       this.loadAds();
     });
   },
+  loadDividendBalance() {
+    if (!app.globalData.userId) return;
+    api.get('/api/dividend/my').then((r) => {
+      const fen = Number.isSafeInteger(r.dividendBalanceFen) ? Math.max(0, r.dividendBalanceFen) : 0;
+      this.setData({ dividendAvailableFen: fen, dividendAvailableYuan: api.fen2yuan(fen) });
+    }).catch(() => this.setData({ dividendAvailableFen: 0, dividendAvailableYuan: '0.00', dividendUse: '' }));
+  },
+  onDividendInput(e) { this.setData({ dividendUse: String(e.detail.value || '') }); },
   // 详情页广告位（商家投放，曝光上报一次）
   loadAds() {
     const userId = app.globalData.userId;
@@ -127,8 +137,16 @@ Page({
   goAddress() { wx.navigateTo({ url: '/pages/address/address?mode=select' }); },
   // 下单前统一校验：已登录 + 规则确认 + 预约商品已选服务日期 + 快递商品已选地址
   precheck() {
+    if (!this.data.p) { wx.showToast({ title: '商品信息加载中', icon: 'none' }); return false; }
     if (!this.data.agreed) { wx.showToast({ title: '请先阅读并确认规则', icon: 'none' }); return false; }
     const p = this.data.p;
+    const use = String(this.data.dividendUse || '').trim();
+    if (use && !/^\d+(?:\.\d{0,2})?$/.test(use)) { wx.showToast({ title: '抵扣金额最多两位小数', icon: 'none' }); return false; }
+    const useFen = use ? Math.round(Number(use) * 100) : 0;
+    if (!Number.isSafeInteger(useFen) || useFen > this.data.dividendAvailableFen || (p && useFen >= p.nextPayFen)) {
+      wx.showToast({ title: '余额不足或微信实付少于1分', icon: 'none' }); return false;
+    }
+    if (p && p.pricingReview) { wx.showToast({ title: '历史进度或价格待核对，请联系客服', icon: 'none' }); return false; }
     // 预约型商品必须选服务日期（服务端同样强校验，此处先给即时反馈）
     if (p && p.requireServiceDate && !this.data.serviceDate) {
       wx.showToast({ title: '请选择服务日期', icon: 'none' });
@@ -155,22 +173,32 @@ Page({
     const userId = app.globalData.userId;
     const addressId = (this.data.selectedAddress || {}).id;
     // 记录规则版本确认（V3.3 §5.2-1：首次下单强制，留档版本号）；服务端未确认会拒绝下单
-    api.post('/api/user/rules/confirm', { version: app.globalData.rulesVersion || '', source: 'order' })
+    api.post('/api/user/rules/confirm', { version: app.globalData.rulesVersion || '', source: 'order', clientRevision: 'product-wallet-1' })
       .then(() => api.post('/api/orders', {
-        userId, productId: this.productId, addressId,
+        userId, productId: this.productId, addressId, clientRevision: 'product-wallet-1',
         idempotencyKey: 'mp' + Date.now(),
         sourceVideoId: this.sourceVideoId || '',
         // 服务日期：预约型必填；非预约用户选了也带上（服务端校验后留存，订单卡可展示）
         serviceDate: this.data.serviceDate || '',
+        dividendUseFen: this.data.dividendUse ? Math.round(Number(this.data.dividendUse) * 100) : 0,
       }))
       .then(({ order }) => {
         if (this.sourceVideoId) { try { wx.removeStorageSync('bfj_source_video'); } catch (_) { /* 忽略 */ } }
-        return this.pay(order.id);
+        const balance = api.fen2yuan(order.dividendUseFen || 0);
+        const wechat = api.fen2yuan(order.paidFen);
+        return new Promise((resolve) => wx.showModal({
+          title: '确认订单支付',
+          content: `微信支付 ¥${wechat}，消费余额抵扣 ¥${balance}。取消后订单仍待支付，余额暂时占用，超时关单后释放。`,
+          confirmText: '微信支付',
+          success: (r) => { if (r.confirm) resolve(this.pay(order.id)); else { wx.navigateTo({ url: '/pages/orders/orders' }); resolve(); } },
+          fail: () => { wx.navigateTo({ url: '/pages/orders/orders' }); resolve(); },
+        }));
       })
       .catch((e) => {
         wx.showToast({ title: e.message, icon: 'none' });
         if (e.message && e.message.includes('规则')) app.loadConfig();
         if (e.message && e.message.includes('登录')) app.globalData.token = '';
+        this.loadDividendBalance();
       })
       .finally(() => this.setData({ submitting: false }));
   },

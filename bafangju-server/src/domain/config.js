@@ -8,6 +8,8 @@ const DEFAULTS = {
   indirectReferralEnabled: false,
   // 排队分红发放开关（审核风险预案：可暂停发放，池内资金留存、队位保留）
   queueDividendEnabled: true,
+  // 财务应急暂停：仅由管理员主动开启。阻止新提现、待发补发与分红发放；在途转账仍需查单对账。
+  financialSafetyHold: false,
   // 审核降级开关：开启时前端隐藏"我的分红/我的团队"入口、规则页降级（资金侧照常记账）
   auditDowngrade: false,
   // 免单订单特殊退款通道（默认关闭；开启后退款则周期作废、进度清零、队位收回）

@@ -251,8 +251,8 @@ Page({
         // 搜索占位词：取当前在售「下一单实付最低」的商品做引流词，保证搜它一定有结果；
         // 仅在未选类目（全量列表）时刷新，避免切换类目后占位词指向别的类目的商品
         if (!catId && list && list.length) {
-          const cheapest = list.slice().sort((a, b) => (a.nextPayFen || a.priceFen) - (b.nextPayFen || b.priceFen))[0];
-          this.setData({ searchPh: '搜 ' + cheapest.name + ' ' + api.fen2yuan(cheapest.nextPayFen) + ' 元' });
+          const cheapest = list.filter((p) => !p.pricingReview).sort((a, b) => (a.nextPayFen || a.priceFen) - (b.nextPayFen || b.priceFen))[0];
+          if (cheapest) this.setData({ searchPh: '搜 ' + cheapest.name + ' ' + api.fen2yuan(cheapest.nextPayFen) + ' 元' });
         }
       })
       .catch((e) => {
@@ -299,7 +299,7 @@ Page({
   // 商品装饰：价格换算 + 整数/小数拆分（价格层级排版）+ 色块轮换 + 已购件数兜底 + 商品图 URL 拼接
   decorate(list) {
     return list.map((p, i) => {
-      const yuan = api.fen2yuan(p.nextPayFen);
+      const yuan = p.pricingReview ? '待核对' : api.fen2yuan(p.nextPayFen);
       const dot = String(yuan).indexOf('.');
       return {
         ...p, nextPayYuan: yuan, priceYuan: api.fen2yuan(p.priceFen),

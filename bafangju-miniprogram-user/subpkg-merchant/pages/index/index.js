@@ -32,8 +32,8 @@ Page({
         this.setData({
           ov: { ...ov, trend },
           trendMax,
-          balanceYuan: api.fen2yuan(ov.balanceFen),
-          frozenYuan: api.fen2yuan(ov.frozenFen),
+          balanceYuan: ov.financialReview ? '待核对' : api.fen2yuan(ov.balanceFen),
+          frozenYuan: ov.financialReview ? '待核对' : api.fen2yuan(ov.frozenFen),
         });
       })
       .catch(() => {});

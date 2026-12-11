@@ -66,6 +66,7 @@ GET /api/admin/user-cancellations
 GET /api/admin/withdraw/channel-status
 GET /api/admin/withdraw/requests
 GET /api/admin/withdraw/transfers
+GET /api/admin/withdraw/transfer-review
 GET /api/ads
 GET /api/ads/videos
 GET /api/ads/videos/:id/product

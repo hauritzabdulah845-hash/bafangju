@@ -12,12 +12,12 @@
   <view class="card hero-card" bindtap="goWithdraw" hover-class="none">
     <view class="gh-label">累计推广收益（元）</view>
     <view style="margin-top:8rpx">
-      <text class="gh-num">{{profile.earnedYuan || '0.00'}}</text>
+      <text class="gh-num">{{profile.financialReview ? '待核对' : (profile.earnedYuan || '0.00')}}</text>
     </view>
     <view style="margin-top:16rpx;display:flex;flex-wrap:wrap;justify-content:center">
       <text class="gh-chip">已邀请 {{profile.directCount || 0}} 人</text>
       <text class="gh-chip">活跃 {{profile.activeDirectCount || 0}} 人</text>
-      <text class="gh-chip">待结算 ¥{{profile.frozenYuan || '0.00'}}</text>
+      <text class="gh-chip">{{profile.financialReview ? '收益待核对' : ('待结算 ¥' + (profile.frozenYuan || '0.00'))}}</text>
     </view>
   </view>
 
@@ -62,6 +62,8 @@
       <view class="notice" style="margin:16rpx 0 0">好友扫码进入首页即自动绑定邀请关系（一次性、不可更改）；也可分享页面给好友。</view>
     </view>
 
+    <view class="notice" wx:if="{{profile.financialReview}}">历史收益账目正在核对，暂不可提现，请联系客服。</view>
+
     <!-- 收益卡 -->
     <view class="card">
       <view class="row-between">
@@ -70,15 +72,15 @@
       </view>
       <view class="stat-row">
         <view class="stat">
-          <view class="price-row"><text class="price-symbol">¥</text><text class="price-num sm">{{profile.earnedYuan || '0.00'}}</text></view>
+          <view class="price-row"><text class="price-symbol">¥</text><text class="price-num sm">{{profile.financialReview ? '待核对' : (profile.earnedYuan || '0.00')}}</text></view>
           <view class="t-weak">累计到账</view>
         </view>
         <view class="stat">
-          <view class="price-row"><text class="price-symbol">¥</text><text class="price-num sm">{{profile.frozenYuan || '0.00'}}</text></view>
+          <view class="price-row"><text class="price-symbol">¥</text><text class="price-num sm">{{profile.financialReview ? '待核对' : (profile.frozenYuan || '0.00')}}</text></view>
           <view class="t-weak">待结算</view>
         </view>
         <view class="stat">
-          <view class="price-row"><text class="price-symbol">¥</text><text class="price-num sm">{{withdrawYuan}}</text></view>
+          <view class="price-row"><text class="price-symbol">¥</text><text class="price-num sm">{{profile.financialReview ? '待核对' : withdrawYuan}}</text></view>
           <view class="t-weak">可提现余额</view>
         </view>
       </view>

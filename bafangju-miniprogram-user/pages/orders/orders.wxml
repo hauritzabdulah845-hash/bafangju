@@ -54,6 +54,7 @@
           <block wx:else>
             <view class="price-row">
               <text class="price-symbol">¥</text><text class="price-num sm">{{item.paidYuan}}</text>
+              <text wx:if="{{item.dividendUseFen}}">（微信；另用消费余额 ¥{{item.dividendUseYuan}}）</text>
             </view>
             <view class="price-origin" wx:if="{{item.paidFen < item.priceFen}}">原价 ¥{{item.priceYuan}}</view>
           </block>

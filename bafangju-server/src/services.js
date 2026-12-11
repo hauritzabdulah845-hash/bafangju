@@ -3,6 +3,7 @@
  * 业务编排层：订单（含免单）/复购进度/退款/周期与队位/贡献值/任务。
  * 合规要点见各方法注释；全部资金操作走幂等键 + 审计。
  */
+const crypto = require('node:crypto');
 const ladder = require('./domain/ladder');
 const userAccount = require('./domain/userAccount');
 const { yuanToFen } = require('./domain/money');
@@ -15,10 +16,15 @@ const bizdate = require('./domain/bizdate');
 const wxTradeNo = require('./domain/wxTradeNo');
 const { audit } = require('./store');
 const ledger = require('./domain/earningLedger');
+const financialAccounts = require('./domain/financialAccounts');
 
 /** 计算用户在某类目的当前步位（1..n+4），周期完成后回 1 */
-function currentStep(db, userId, categoryId) {
-  const p = db.progress.get(`${String(userId)}:${categoryId}`);
+function productProgressKey(userId, productId) {
+  return 'product:' + JSON.stringify([String(userId), String(productId)]);
+}
+function currentStep(db, userId, categoryId, productId) {
+  const key = productId == null ? `${String(userId)}:${categoryId}` : productProgressKey(userId, productId);
+  const p = db.progress.get(key);
   if (!p) return { step: 1, done: 0, periodId: null };
   // 旧模型遗留：已领取免单的周期视为已收口，从第 1 步开新周期
   if (p.status === 'free_claimed') return { step: 1, done: 0, periodId: p.periodId };
@@ -26,11 +32,26 @@ function currentStep(db, userId, categoryId) {
   return { step: Math.min(p.done + 1, total), done: p.done, periodId: p.periodId, n: p.n, total, status: p.status };
 }
 
-function ensureProgress(db, userId, category, n) {
-  const key = `${String(userId)}:${category.id}`;
+function productPricingReview(db, userId, product) {
+  if (!userId || !product) return false;
+  const legacy = db.progress.get(`${String(userId)}:${product.categoryId}`);
+  if (legacy && (legacy.done || 0) > 0) return true;
+  const p = db.progress.get(productProgressKey(userId, product.id));
+  if (p && p.done > 0 && p.cycleTerms) {
+    const taxFeeRate = Number.isFinite(product.taxFeeRate) ? product.taxFeeRate : Number(db.switches.get('defaultTaxFeeRate') || 0);
+    const opCostFen = Number.isInteger(product.opCostFen) ? product.opCostFen : Number(db.switches.get('defaultOpCostFen') || 0);
+    if (JSON.stringify(p.cycleTerms) !== JSON.stringify({ priceFen: product.priceFen, costFen: product.costFen || 0, taxFeeRate, opCostFen })) return true;
+  }
+  return db.orders.where((o) => String(o.userId) === String(userId) && String(o.categoryId) === String(product.categoryId)
+    && (o.productCycleVersion !== 1 || String(o.productId) === String(product.id))
+    && ((o.progressReview && o.status !== 'refunded') || o.progressRefundNeedsReview || o.dividendRefundNeedsReview)).length > 0;
+}
+
+function ensureProgress(db, userId, category, n, productId = null) {
+  const key = productId == null ? `${String(userId)}:${category.id}` : productProgressKey(userId, productId);
   let p = db.progress.get(key);
   if (!p) {
-    p = db.progress.insert({ id: key, userId, categoryId: category.id, done: 0, n, status: 'accumulating', periodId: null });
+    p = db.progress.insert({ id: key, userId, categoryId: category.id, ...(productId == null ? {} : { productId: String(productId), scope: 'product' }), done: 0, n, status: 'accumulating', periodId: null });
   }
   return p;
 }
@@ -100,7 +121,7 @@ function releaseHeldStock(db, order) {
  * 幂等键必填且按用户隔离（致命-2）；分佣归属一律服务端推导（致命-3），不接受客户端传参。
  * 预约型扩展：服务日期校验落单；限库存商品下单即占位（同事务，任一后续校验失败随事务回滚归还）。
  */
-function createOrder(db, { userId, productId, addressId, idempotencyKey, serviceDate: rawServiceDate }) {
+function createOrder(db, { userId, productId, addressId, idempotencyKey, serviceDate: rawServiceDate, dividendUseFen = 0 }) {
   const key = String(idempotencyKey == null ? '' : idempotencyKey).trim();
   if (!key) throw new Error('idempotencyKey 必填（下单幂等键，缺失不受理）');
   const { value: order, replay } = db.idempotency.run(`create:${String(userId)}:${key}`, () => {
@@ -108,6 +129,19 @@ function createOrder(db, { userId, productId, addressId, idempotencyKey, service
     if (!product || product.status !== 'on_sale') throw new Error('商品不可售');
     const category = db.categories.get(product.categoryId);
     if (!category) throw new Error('类目不存在');
+    // 历史类目进度不能自动拆到商品；保留原数据，存在未完成周期时暂停该类目并人工核对。
+    const legacyProgress = db.progress.get(`${String(userId)}:${category.id}`);
+    if (legacyProgress && (legacyProgress.done || 0) > 0) throw new Error('历史类目进度待核对，暂不能切换商品周期');
+    const review = db.orders.where((o) => String(o.userId) === String(userId) && String(o.categoryId) === String(category.id)
+      && (o.productCycleVersion !== 1 || String(o.productId) === String(productId))
+      && ((o.progressReview && o.status !== 'refunded') || o.progressRefundNeedsReview || o.dividendRefundNeedsReview))[0];
+    if (review) throw new Error('该商品历史订单进度待核对，请联系客服');
+    // 每商品独立占位；历史类目待支付单仍须先安全关闭或查单。
+    for (const pending of db.orders.where((o) => String(o.userId) === String(userId) && String(o.categoryId) === String(category.id) && o.status === 'pending_pay'
+      && (o.productCycleVersion !== 1 || String(o.productId) === String(productId)))) {
+      if (pending.expireAt && Date.now() > pending.expireAt) releaseOrder(db, pending.id);
+      if (db.orders.get(pending.id).status === 'pending_pay') throw new Error('该商品已有待支付订单，请先完成支付或等待订单安全关闭');
+    }
     // 服务日期：requireServiceDate 商品必填；校验失败直接抛错（占位清除，可重试）
     const serviceDate = normalizeServiceDate(rawServiceDate, product.requireServiceDate === true);
     // 库存占位：限库存商品（stock 为数字）下单即 -1；本闭包运行在 db.transaction 内，
@@ -124,21 +158,47 @@ function createOrder(db, { userId, productId, addressId, idempotencyKey, service
       if (!addressId) throw new Error('请先选择收货地址');
       receiver = userAccount.resolveReceiver(db, userId, addressId);
     }
-    const n = ladder.stepCount(category.r); // 全价段单数 m
-    const { step } = currentStep(db, userId, category.id);
-    const paidFen = ladder.priceAtStep(product.priceFen, n, step);
+    const progress = db.progress.get(productProgressKey(userId, productId));
+    const n = progress && progress.done > 0 && progress.n ? progress.n : ladder.stepCount(category.r);
+    const cycleSequence = progress ? (progress.periodCount || 0) : 0;
+    const { step } = currentStep(db, userId, category.id, productId);
+    const grossPaidFen = ladder.priceAtStep(product.priceFen, n, step);
+    if (!Number.isSafeInteger(dividendUseFen) || dividendUseFen < 0 || dividendUseFen >= grossPaidFen) {
+      throw new Error('消费余额抵扣须为非负整数分，且每单微信实付至少1分');
+    }
+    if (dividendUseFen > 0) {
+      if (db.switches.get('financialSafetyHold') === true) throw new Error('财务安全暂停中，暂不可使用消费余额');
+      financialAccounts.assertUnambiguous(db, userId);
+      const acc = db.earnings.get(String(userId));
+      if (!acc || !Number.isSafeInteger(acc.dividendBalanceFen) || acc.dividendBalanceFen < dividendUseFen) throw new Error('消费余额不足');
+      if ((acc.debtFen || 0) > 0 || acc.withdrawBlocked) throw new Error('账户存在挂账，暂不可使用消费余额');
+    }
+    const paidFen = grossPaidFen - dividendUseFen;
     // ===== 成本项与分佣基数系数快照（V3.4 财务修正）=====
     // 税费/通道费按实付比例、运营成本按分/单；缺配置时取系统默认，避免"漏配即超发"
     const taxFeeRate = Number.isFinite(product.taxFeeRate) ? product.taxFeeRate : Number(db.switches.get('defaultTaxFeeRate') || 0);
     const opCostFen = Number.isInteger(product.opCostFen) ? product.opCostFen : Number(db.switches.get('defaultOpCostFen') || 0);
     const costFen = product.costFen || 0;
+    const terms = { priceFen: product.priceFen, costFen, taxFeeRate, opCostFen };
+    if (progress && progress.done > 0 && progress.cycleTerms && JSON.stringify(progress.cycleTerms) !== JSON.stringify(terms)) {
+      throw new Error('商品价格或成本已变化，本轮优惠需核对后继续');
+    }
     const taxAndFeeFen = Math.round(paidFen * (Number.isFinite(taxFeeRate) ? taxFeeRate : 0));
     const allocFen = paidFen - costFen - taxAndFeeFen - opCostFen;
     // 周期系数：把"免单那张负单"的成本摊回本周期每一单，使分佣总额不超过周期真实可分配收益
     const econ = ladder.cycleEconomics({ priceFen: product.priceFen, n, costFen, taxFeeRate: Number.isFinite(taxFeeRate) ? taxFeeRate : 0, opCostFen });
     const retainRate = Math.min(0.9, Math.max(0, Number(db.switches.get('commissionPlatformRetainRate') ?? 0) || 0));
     const commissionFactor = econ.factor * (1 - retainRate);
+    if (dividendUseFen > 0) {
+      // 不让余额抵扣把整个商品周期变成负利润却保留已计提的分佣；未发生后续单按不使用余额估算。
+      const previousAlloc = progress ? (progress.cycleAllocFen || 0) : 0;
+      const previousBase = progress ? (progress.cycleBaseFen || 0) : 0;
+      const proposedBase = Math.min(Math.floor(Math.max(0, allocFen) * commissionFactor), Math.max(0, previousAlloc + allocFen - previousBase));
+      const futureAlloc = econ.rows.slice(step).reduce((sum, row) => sum + row.allocFen, 0);
+      if (previousAlloc + allocFen + futureAlloc < previousBase + proposedBase) throw new Error('本轮可用优惠资金不足，暂不能使用该金额的消费余额');
+    }
     const snap = ladder.makeSnapshot({ productId, categoryId: category.id, priceYuan: product.priceFen / 100, r: category.r });
+    snap.n = n; snap.total = n + ladder.REBATE_RATES.length;
     snap.step = step;
     snap.paidFen = paidFen;
     snap.allocFen = allocFen;
@@ -151,8 +211,15 @@ function createOrder(db, { userId, productId, addressId, idempotencyKey, service
       wxPaymentAttempted: false, // 先持久化尝试标记，再向微信请求预下单
       status: 'pending_pay', // pending_pay -> paid -> shipped -> done | refunded | cancelled
       priceFen: product.priceFen,
+      grossPaidFen,
+      dividendUseFen,
+      dividendReservationStatus: dividendUseFen ? 'held' : null,
       paidFen,
       step,
+      cycleSequence,
+      productCycleVersion: 1,
+      cycleTerms: terms,
+      cycleN: n,
       snapshotId: snap.id,
       periodId: null,
       // 分佣归属：服务端按绑定关系链推导（致命-3，客户端传参一律忽略）
@@ -179,6 +246,13 @@ function createOrder(db, { userId, productId, addressId, idempotencyKey, service
       createdAt: new Date().toISOString(),
       expireAt: Date.now() + 15 * 60 * 1000,
     });
+    if (dividendUseFen > 0) {
+      const acc = db.earnings.get(String(userId));
+      acc.dividendBalanceFen -= dividendUseFen;
+      acc.dividendOrderFrozenFen = (acc.dividendOrderFrozenFen || 0) + dividendUseFen;
+      ledger.recordFlow(db, { userId, fen: dividendUseFen, status: 'dividend_order_hold', ref: `order:${order.id}` });
+      audit(db, `user:${userId}`, 'dividend.order_hold', { orderId: order.id, fen: dividendUseFen });
+    }
     return order;
   });
   return { order, replay };
@@ -186,14 +260,58 @@ function createOrder(db, { userId, productId, addressId, idempotencyKey, service
 
 /** 释放超时未支付订单（归还步位由"计数仅在支付后累计"保证，无需显式回退；占用的库存一并归还） */
 function releaseOrder(db, orderId) {
+  return db.transaction(() => releaseOrderInner(db, orderId));
+}
+function releaseOrderInner(db, orderId) {
   const order = db.orders.get(orderId);
   // 老订单未记录尝试状态时按已尝试处理；不得把可能在微信付款的单直接取消。
   if (order && order.payType === 'WX_PAY' && (order.wxPaymentAttempted !== false || order.payProvider === 'wxpay' || order.wxPrepayStartedAt) && !order.wxClosedConfirmedAt) return;
   if (order && order.status === 'pending_pay' && Date.now() > order.expireAt) {
     db.orders.update(orderId, { status: 'cancelled' });
+    releaseDividendOrderHold(db, db.orders.get(orderId));
     releaseHeldStock(db, db.orders.get(orderId)); // 取消即归还下单时占用的库存（stockHeld 标记防重复）
     audit(db, 'system', 'order.release', { orderId });
   }
+}
+
+/** 仅微信确认未支付/关单后才释放消费余额占用。 */
+function releaseDividendOrderHold(db, order) {
+  if (!order.dividendUseFen || order.dividendReservationStatus !== 'held') return;
+  const acc = db.earnings.get(String(order.userId));
+  if (!acc || (acc.dividendOrderFrozenFen || 0) < order.dividendUseFen) throw new Error('消费余额冻结记录异常，须人工核对');
+  acc.dividendOrderFrozenFen -= order.dividendUseFen;
+  acc.dividendBalanceFen = (acc.dividendBalanceFen || 0) + order.dividendUseFen;
+  db.orders.update(order.id, { dividendReservationStatus: 'released' });
+  ledger.recordFlow(db, { userId: order.userId, fen: order.dividendUseFen, status: 'dividend_order_release', ref: `order:${order.id}` });
+  audit(db, 'system', 'dividend.order_release', { orderId: order.id, fen: order.dividendUseFen });
+}
+function settleDividendOrderHold(db, order) {
+  if (!order.dividendUseFen) return true;
+  const acc = db.earnings.get(String(order.userId));
+  if (order.dividendReservationStatus !== 'held' || !acc || (acc.dividendOrderFrozenFen || 0) < order.dividendUseFen) {
+    // 收到真实付款必须确认收款事实，但不能重复扣除已释放或归属不清的余额。
+    db.orders.update(order.id, { dividendReservationStatus: 'review', dividendPaymentNeedsReview: true });
+    audit(db, 'system', 'dividend.order_needs_review', { orderId: order.id, reason: 'hold_missing' });
+    return false;
+  }
+  acc.dividendOrderFrozenFen -= order.dividendUseFen;
+  db.orders.update(order.id, { dividendReservationStatus: 'spent' });
+  ledger.recordFlow(db, { userId: order.userId, fen: order.dividendUseFen, status: 'dividend_order_spend', ref: `order:${order.id}` });
+  audit(db, 'system', 'dividend.order_spend', { orderId: order.id, fen: order.dividendUseFen });
+  return true;
+}
+function refundDividendOrderSpend(db, order) {
+  if (!order.dividendUseFen) return;
+  if (order.dividendReservationStatus !== 'spent') {
+    db.orders.update(order.id, { dividendRefundNeedsReview: true });
+    audit(db, 'system', 'dividend.order_needs_review', { orderId: order.id, reason: 'refund_source_unknown' });
+    return;
+  }
+  const acc = ledger.ensureEarningAccount(db, order.userId);
+  acc.dividendBalanceFen += order.dividendUseFen;
+  db.orders.update(order.id, { dividendReservationStatus: 'refunded' });
+  ledger.recordFlow(db, { userId: order.userId, fen: order.dividendUseFen, status: 'dividend_order_refund', ref: `order:${order.id}` });
+  audit(db, 'system', 'dividend.order_refund', { orderId: order.id, fen: order.dividendUseFen });
 }
 
 /**
@@ -211,12 +329,32 @@ function onPaid(db, { orderId, wxTransactionId }) {
       ? { verifyExpireAt: new Date(Date.now() + order.verifyValidDays * 86400000).toISOString() }
       : {};
     db.orders.update(orderId, { status: 'paid', wxTransactionId, paidAt: new Date().toISOString(), ...verifyPatch });
+    if (!settleDividendOrderHold(db, db.orders.get(orderId))) {
+      db.orders.update(orderId, { progressReview: true, progressReviewReason: '消费余额占用异常', progressReviewAt: new Date().toISOString() });
+      return { orderId, step: order.step, progressReview: true };
+    }
     const category = db.categories.get(order.categoryId);
-    const n = ladder.stepCount(category.r);
-    const p = ensureProgress(db, order.userId, category, n);
+    const snap = order.snapshotId && db.snapshots.get(order.snapshotId);
+    if (order.productCycleVersion !== 1) {
+      db.orders.update(orderId, { progressReview: true, progressReviewReason: '历史类目订单支付待核对', progressReviewAt: new Date().toISOString() });
+      audit(db, 'system', 'order.progress_needs_review', { orderId, reason: 'legacy_category_order' });
+      return { orderId, step: order.step, progressReview: true };
+    }
+    const existing = db.progress.get(productProgressKey(order.userId, order.productId));
+    const n = order.cycleN || (snap && snap.n) || (existing && existing.done > 0 && existing.n) || ladder.stepCount(category.r);
+    const p = ensureProgress(db, order.userId, category, n, order.productId);
+    const currentSequence = p.periodCount || 0;
+    const expectedStep = Math.min((p.done || 0) + 1, n + ladder.REBATE_RATES.length);
+    // 历史重复待支付单、延迟回调或退款导致的步位变化：先确认已收款，但不猜测进度、不结算分佣/货款。
+    if ((order.cycleSequence != null && order.cycleSequence !== currentSequence) || order.step !== expectedStep || (p.done > 0 && p.n !== n)) {
+      db.orders.update(orderId, { progressReview: true, progressReviewReason: '支付步位或周期不一致', progressReviewAt: new Date().toISOString() });
+      audit(db, 'system', 'order.progress_needs_review', { orderId, orderStep: order.step, expectedStep, orderCycle: order.cycleSequence ?? null, currentCycle: currentSequence });
+      return { orderId, step: order.step, progressReview: true };
+    }
+    if (p.done === 0) p.cycleTerms = order.cycleTerms;
     p.done += 1;
     p.n = n;
-    db.orders.update(orderId, { periodId: p.id });
+    db.orders.update(orderId, { periodId: p.id, cycleSequence: currentSequence, cycleN: n });
     audit(db, 'system', 'order.paid', { orderId, paidFen: order.paidFen, step: order.step });
 
     // ===== 分佣记账 =====
@@ -255,6 +393,7 @@ function onPaid(db, { orderId, wxTransactionId }) {
         db.platformFlows.insert({ direction: 'in', type: 'cycle_retain', orderId, fen: retainFen, ts: new Date().toISOString() });
       }
       const slot = dividend.grantQueueSlot(db, order.userId, p.id);
+      db.queueSlots.update(slot.id, { cycleSequence: currentSequence });
       const queued = db.queueSlots.where((s) => ['waiting', 'skipped'].includes(s.status)).length;
       db.messages.insert({ userId: order.userId, type: 'cycle_completed', title: '一轮购买完成', body: `恭喜！这一轮 ${total} 单全部买完了（最后 4 单已便宜 10%~40%），还获得 1 个分红排队号。下一单开始新一轮。`, ts: new Date().toISOString(), read: false });
       db.messages.insert({ userId: order.userId, type: 'queue_granted', title: '获得 1 个分红排队号', body: `排队号已生效，当前全场第 ${queued} 位。分红按大家完成轮次的先后发放；池内余额不足时会留到后面再发，排队号不会作废。`, ts: new Date().toISOString(), read: false });
@@ -263,6 +402,7 @@ function onPaid(db, { orderId, wxTransactionId }) {
       p.done = 0;
       p.cycleAllocFen = 0;
       p.cycleBaseFen = 0;
+      p.cycleTerms = null;
       p.periodCount = (p.periodCount || 0) + 1;
     }
     return { orderId, step: order.step };
@@ -289,32 +429,36 @@ function refundOrderInner(db, { orderId, operator = 'system' }) {
     if (db.switches.get('freeOrderRefundEnabled') !== true) {
       throw new Error('免单订单默认不支持退款');
     }
+    if (order.status === 'refunded') throw new Error('免单订单已退款');
     const p = db.progress.get(order.periodId);
+    const relatedSlots = db.queueSlots.where((s) => s.periodId === order.periodId && s.status !== 'revoked');
+    // 历史数据周期号复用，存在后续轮次时不能识别应该撤销哪一个队位。
+    if ((p && (p.periodCount || 0) > 0) || relatedSlots.length > 1 || relatedSlots.some((s) => s.cycleSequence != null)) {
+      throw new Error('历史免单周期归属不明，请人工核对后处理');
+    }
     if (p) { p.status = 'voided'; p.done = 0; p.cycleAllocFen = 0; p.cycleBaseFen = 0; }
     const revoked = dividend.revokeSlotsByPeriod(db, order.periodId);
+    let clawedFen = 0, debtFen = 0;
     if (revoked.paidFen > 0) {
-      // §4.7-3 / §4.12-3：已发放分红从后续收益扣回（先扣分红余额，再扣可用余额，不足挂账并限制提现）
-      const acc = db.earnings.get(order.userId);
-      if (acc) {
-        let left = revoked.paidFen;
-        const fromDiv = Math.min(acc.dividendBalanceFen || 0, left);
-        acc.dividendBalanceFen = (acc.dividendBalanceFen || 0) - fromDiv; left -= fromDiv;
-        const fromBal = Math.min(acc.balanceFen || 0, left);
-        acc.balanceFen = (acc.balanceFen || 0) - fromBal; left -= fromBal;
-        if (left > 0) { acc.debtFen = (acc.debtFen || 0) + left; acc.withdrawBlocked = true; }
-        // 中-14：FREE 扣回补写 earningFlows（此前只扣余额无流水，无法对账）
-        const clawedFen = fromDiv + fromBal;
-        if (clawedFen > 0) {
-          ledger.recordFlow(db, { userId: order.userId, fen: clawedFen, status: 'rollback', ref: `order:${orderId}:free_clawback` });
-        }
+      // 未收回金额记应收挂账，不能把欠款伪装为已回池现金。
+      const acc = ledger.ensureEarningAccount(db, order.userId);
+      let left = revoked.paidFen;
+      const fromDiv = Math.min(acc.dividendBalanceFen || 0, left);
+      acc.dividendBalanceFen = (acc.dividendBalanceFen || 0) - fromDiv; left -= fromDiv;
+      const fromBal = Math.min(acc.balanceFen || 0, left);
+      acc.balanceFen = (acc.balanceFen || 0) - fromBal; left -= fromBal;
+      if (left > 0) { acc.debtFen = (acc.debtFen || 0) + left; acc.withdrawBlocked = true; }
+      clawedFen = fromDiv + fromBal; debtFen = left;
+      if (clawedFen > 0) {
+        ledger.recordFlow(db, { userId: order.userId, fen: clawedFen, status: 'rollback', ref: `order:${orderId}:free_clawback` });
+        db.dividendPoolFlows.insert({ direction: 'in', fen: clawedFen, ref: 'dividend_clawback', orderId, ts: new Date().toISOString() });
       }
-      db.dividendPoolFlows.insert({ direction: 'in', fen: revoked.paidFen, ref: 'dividend_clawback', orderId, ts: new Date().toISOString() });
-      audit(db, operator, 'dividend.clawback', { userId: order.userId, orderId, fen: revoked.paidFen });
+      audit(db, operator, 'dividend.clawback', { userId: order.userId, orderId, fen: revoked.paidFen, recoveredFen: clawedFen, debtFen });
     }
-    db.orders.update(orderId, { status: 'refunded' });
-    releaseHeldStock(db, db.orders.get(orderId)); // 退款即归还下单时占用的库存
-    audit(db, operator, 'order.refund_free', { orderId, periodVoided: true, revokedSlots: revoked.slots, clawedBackFen: revoked.paidFen });
-    return { ok: true, kind: 'free_void_period', revokedSlots: revoked.slots, clawedBackFen: revoked.paidFen };
+    db.orders.update(orderId, { status: 'refunded', dividendClawbackDebtFen: debtFen });
+    releaseHeldStock(db, db.orders.get(orderId));
+    audit(db, operator, 'order.refund_free', { orderId, periodVoided: true, revokedSlots: revoked.slots, clawedBackFen: clawedFen, debtFen });
+    return { ok: true, kind: 'free_void_period', revokedSlots: revoked.slots, clawedBackFen: clawedFen, debtFen };
   }
   if (!['paid', 'shipped', 'done'].includes(order.status)) throw new Error('订单状态不可退款');
   // S4：微信退款仍在处理中时，不得提前落退款完成态、不回滚分佣/分红（等终态后再执行本函数）
@@ -322,12 +466,19 @@ function refundOrderInner(db, { orderId, operator = 'system' }) {
     throw new Error('微信退款处理中，尚未到账；请待退款结果返回后再完成本地退款入账');
   }
   db.orders.update(orderId, { status: 'refunded' });
+  refundDividendOrderSpend(db, db.orders.get(orderId));
   releaseHeldStock(db, db.orders.get(orderId)); // 退款即归还下单时占用的库存
   // 进度回退：仅移出该单计数（其后未发生步位自然顺延；已过售后期的低价单不追差）
   const p = db.progress.get(order.periodId);
-  if (p && p.done > 0) p.done -= 1;
-  // 周期口径同步回退：把该单的可分配收益与已计提基数从"进行中周期"扣回（已收口的周期不动）
-  if (p && p.status === 'accumulating') {
+  // 旧订单未记录周期序号，不能把它归到当前周期；只标记待核对，不擅自改进度。
+  const sameCycle = p && !order.progressReview && Number.isInteger(order.cycleSequence) && order.cycleSequence === (p.periodCount || 0);
+  if (p && !order.progressReview && !Number.isInteger(order.cycleSequence)) {
+    db.orders.update(orderId, { progressRefundNeedsReview: true });
+    audit(db, operator, 'order.progress_refund_needs_review', { orderId, periodId: order.periodId });
+  }
+  if (sameCycle && p.done > 0) p.done -= 1;
+  // 周期口径同步回退：只有该订单属于当前未收口周期时才改变当前累计。
+  if (sameCycle && p.status === 'accumulating') {
     if (Number.isInteger(order.allocFen)) p.cycleAllocFen = (p.cycleAllocFen || 0) - order.allocFen;
     const rec = db.commissionRecords.where((r) => r.orderId === orderId)[0];
     if (rec && Number.isInteger(rec.baseFen)) p.cycleBaseFen = Math.max(0, (p.cycleBaseFen || 0) - rec.baseFen);
@@ -344,6 +495,8 @@ function refundOrderInner(db, { orderId, operator = 'system' }) {
   if (flow) {
     db.dividendPoolFlows.update(flow.id, { rolledBack: true });
     db.dividendPoolFlows.insert({ direction: 'out', orderId, fen: flow.fen, ref: 'refund_rollback', ts: new Date().toISOString() });
+    const net = poolBalanceFen(db);
+    if (net < 0) audit(db, operator, 'dividend.pool_shortfall', { orderId, shortfallFen: -net });
   }
   // 团队长辅导池按单回滚（高-9：已分配部分从归属团队长扣回，池永不为负）
   const lflow = db.leaderPoolFlows.where((f) => f.orderId === orderId && f.direction === 'in' && !f.rolledBack)[0];
@@ -509,10 +662,16 @@ function computeQuarterCandidates(db, { quarterLabel }) {
   // G11：季度归属按支付/完成时间（paidAt，缺省回退 createdAt），不再只看下单时间
   const paidTimeOf = (o) => o.paidAt || o.receivedAt || o.createdAt;
   const paidOrders = db.orders.where((o) => o.payType === 'WX_PAY'
-    && ['paid', 'shipped', 'done'].includes(o.status) && inRange(paidTimeOf(o)));
+    && !o.progressReview && ['paid', 'shipped', 'done'].includes(o.status) && inRange(paidTimeOf(o)));
   // G11：广告投放只统计有效状态——已上线/已结束可计；未生效、被驳回、已取消一律排除
   const validAdBookings = db.adBookings.where((b) => (b.reviewStatus || 'approved') === 'approved'
     && ['active', 'expired'].includes(b.status || 'active') && !!b.startAt && inRange(b.startAt));
+  // 广告归属不能靠商家 ID 与用户 ID 相同来推断，只采用商家已验证绑定的用户。
+  const adUserId = (booking) => {
+    const merchant = db.merchants.get(String(booking.merchantId || ''));
+    const id = merchant && merchant.boundUserId ? String(merchant.boundUserId) : null;
+    return id && db.users.get(id) ? id : null;
+  };
   // 团队成员：本人 + 直推用户
   const teamMap = new Map(); // userId -> Set(memberIds)
   const teamOf = (u) => {
@@ -526,10 +685,13 @@ function computeQuarterCandidates(db, { quarterLabel }) {
     return teamMap.get(u);
   };
   const users = new Set();
-  for (const o of paidOrders) users.add(String(o.userId));
-  for (const a of validAdBookings) users.add(String(a.merchantId));
+  for (const o of paidOrders) {
+    if (db.users.get(String(o.userId))) users.add(String(o.userId));
+    if (o.directUserId && db.users.get(String(o.directUserId))) users.add(String(o.directUserId));
+  }
+  for (const a of validAdBookings) { const uid = adUserId(a); if (uid) users.add(uid); }
   const activeDatesByUser = new Map();
-  for (const s of db.activitySnapshots.where((x) => inRange(`${x.date}T00:00:00.000Z`))) {
+  for (const s of db.activitySnapshots.where((x) => x.active === true && inRange(`${x.date}T00:00:00.000Z`))) {
     if (!activeDatesByUser.has(s.userId)) activeDatesByUser.set(s.userId, new Set());
     activeDatesByUser.get(s.userId).add(s.date);
   }
@@ -538,9 +700,10 @@ function computeQuarterCandidates(db, { quarterLabel }) {
     const members = teamOf(u);
     const consumption = paidOrders.filter((o) => members.has(String(o.userId))).reduce((s, o) => s + o.paidFen, 0);
     const activeMembers = [...members].filter((m) => activeDatesByUser.has(m)).length;
-    const adSpend = validAdBookings.filter((b) => String(b.merchantId) === u).reduce((s, b) => s + b.feeFen, 0);
+    const adSpend = validAdBookings.filter((b) => adUserId(b) === u).reduce((s, b) => s + b.feeFen, 0);
     candidates.push({
       userId: u,
+      level: levelProfile(db, u).level,
       quarterConsumptionFen: consumption,
       activeUserRatio: members.size > 0 ? activeMembers / members.size : 0,
       adSpendFen: adSpend,
@@ -551,14 +714,30 @@ function computeQuarterCandidates(db, { quarterLabel }) {
   return candidates;
 }
 
+/** 资格依据变动时阻止使用过期快照；顺序变化不应触发误报。 */
+function quarterAssessmentFingerprint(candidates, thresholds) {
+  function canonical(value) {
+    if (Array.isArray(value)) return value.map(canonical);
+    if (value && typeof value === 'object') return Object.fromEntries(Object.keys(value).sort().map((k) => [k, canonical(value[k])]));
+    return value;
+  }
+  const rows = [...candidates].sort((a, b) => String(a.userId).localeCompare(String(b.userId)));
+  return crypto.createHash('sha256').update(JSON.stringify(canonical({ candidates: rows, thresholds }))).digest('hex');
+}
+
 /** 季度资格核算跑批：真实数据 + 后台门槛配置 -> 资格快照（不接受手工候选，B2） */
 function runQuarterAssessment(db, { quarterLabel, operator = 'admin' }) {
   const thresholds = db.switches.get('quarterThresholds');
   if (!thresholds || typeof thresholds !== 'object') throw new Error('季度门槛配置缺失（quarterThresholds）');
   const candidates = computeQuarterCandidates(db, { quarterLabel });
-  const results = quarter.assessQuarterEligibility(db, { quarter: quarterLabel, candidates, thresholds, userLevels: {} });
-  audit(db, operator, 'quarter.assess', { quarter: quarterLabel, candidates: candidates.length, eligible: results.filter((r) => r.eligible).length });
-  return results;
+  return db.transaction(() => {
+    // 整批快照必须原子落库，包括零候选批次；否则旧资格会被误认为仍然有效。
+    const batch = db.quarterAssessments.insert({ quarter: quarterLabel, operator, fingerprint: quarterAssessmentFingerprint(candidates, thresholds), ts: new Date().toISOString() });
+    const userLevels = Object.fromEntries(candidates.map((c) => [c.userId, c.level]));
+    const results = quarter.assessQuarterEligibility(db, { quarter: quarterLabel, candidates, thresholds, userLevels, assessmentId: batch.id });
+    audit(db, operator, 'quarter.assess', { quarter: quarterLabel, assessmentId: batch.id, candidates: candidates.length, eligible: results.filter((r) => r.eligible).length });
+    return results;
+  });
 }
 
 /**
@@ -596,6 +775,7 @@ function buildScaleCoefficients(db, rows, overrides = {}) {
  * - 无达标用户 / 池不足时不落批次，避免"0 元批次"把该季度锁死。
  */
 function runQuarterPayout(db, { quarterLabel, operator = 'admin' }) {
+  if (db.switches.get('financialSafetyHold') === true) throw new Error('财务安全暂停中，暂不可发放季度分红');
   quarterRange(quarterLabel); // 季度格式前置校验
   const existing = db.quarterPayouts.where((p) => p.quarter === quarterLabel)[0];
   if (existing) {
@@ -604,15 +784,19 @@ function runQuarterPayout(db, { quarterLabel, operator = 'admin' }) {
     }
     return { replay: true, paidFen: existing.paidFen, paidCount: existing.paidCount, note: `本季度已发放（批次 ${existing.id}），跳过` };
   }
-  const eligible = db.quarterEligibility.where((r) => r.quarter === quarterLabel && r.eligible);
-  if (eligible.length === 0) return { replay: false, paidFen: 0, paidCount: 0, note: '无达标用户，本季度不分红' };
-  // 同一用户多次核算取最近一次快照
-  const latest = new Map();
-  for (const r of eligible) {
-    const prev = latest.get(r.userId);
-    if (!prev || r.ts > prev.ts) latest.set(r.userId, r);
+  // 以完整核算批次为准而非先筛 eligible：重新核算后不达标或消失的人都不得使用旧资格。
+  const assessments = db.quarterAssessments.where((r) => r.quarter === quarterLabel);
+  const assessment = assessments[assessments.length - 1];
+  if (!assessment && db.quarterEligibility.where((r) => r.quarter === quarterLabel).length) {
+    throw new Error('历史季度资格缺少完整核算批次，请重新核算后再发放');
   }
-  const rows = [...latest.values()];
+  if (assessment) {
+    const thresholds = db.switches.get('quarterThresholds');
+    const current = quarterAssessmentFingerprint(computeQuarterCandidates(db, { quarterLabel }), thresholds);
+    if (!assessment.fingerprint || assessment.fingerprint !== current) throw new Error('季度资格依据已变化或历史批次不完整，请重新核算后再发放');
+  }
+  const rows = assessment ? db.quarterEligibility.where((r) => r.quarter === quarterLabel && r.assessmentId === assessment.id && r.eligible === true) : [];
+  if (rows.length === 0) return { replay: false, paidFen: 0, paidCount: 0, note: '无达标用户，本季度不分红' };
   const sumPerf = rows.reduce((s, r) => s + r.quarterConsumptionFen, 0);
   const sumAct = rows.reduce((s, r) => s + r.activeUserRatio, 0);
   const sumAd = rows.reduce((s, r) => s + r.adSpendFen, 0);
@@ -748,13 +932,14 @@ function rebuyOverview(db, userId) {
     if (!p) continue;
     const cat = db.categories.get(p.categoryId);
     if (!cat) continue;
-    const n = ladder.stepCount(cat.r);
-    const cur = currentStep(db, uid, cat.id);
+    const cur = currentStep(db, uid, cat.id, p.id);
+    const n = cur.done > 0 && cur.n ? cur.n : ladder.stepCount(cat.r);
     const step = cur.step || 1;
+    const pricingReview = productPricingReview(db, uid, p);
     products.push({
       productId, name: p.name, imageUrl: p.imageUrl || '', priceFen: p.priceFen,
       categoryId: cat.id, categoryName: cat.name, n, total: n + ladder.REBATE_RATES.length, step,
-      nextPayFen: ladder.priceAtStep(p.priceFen, n, step),
+      pricingReview, nextPayFen: pricingReview ? null : ladder.priceAtStep(p.priceFen, n, step),
       buyCount: agg.count, lastPaidAt: agg.lastAt,
     });
   }
@@ -766,7 +951,7 @@ function rebuyOverview(db, userId) {
     const n = p.n || ladder.stepCount(c.r); // 全价段单数 m
     const total = n + ladder.REBATE_RATES.length;
     const done = p.done || 0;
-    return { categoryId: c.id, name: c.name, done, n, total, remaining: Math.max(0, total - done), status: p.status };
+    return { categoryId: c.id, productId: p.productId || null, name: p.productId ? ((db.products.get(p.productId) || {}).name || p.productId) : c.name, financialReview: !p.productId, done, n, total, remaining: Math.max(0, total - done), status: p.status };
   }).filter(Boolean);
 
   return { products, categories };
@@ -788,18 +973,16 @@ function returnPlans(db, userId) {
     // 旧模型遗留：已领取免单的周期视为已收口，从第 1 步开新周期
     const step = p.status === 'free_claimed' ? 1 : Math.min((p.done || 0) + 1, total);
 
-    const last = db.orders
-      .where((o) => o.userId === uid && o.categoryId === p.categoryId && o.status !== 'cancelled')
-      .sort((a, b) => (a.createdAt < b.createdAt ? 1 : -1))[0];
-    const ref = (last && db.products.get(last.productId))
-      || db.products.where((x) => x.categoryId === p.categoryId && x.status === 'on_sale')
-        .sort((a, b) => a.priceFen - b.priceFen)[0];
-    const refPriceFen = ref ? ref.priceFen : null;
+    const ref = p.productId ? db.products.get(p.productId) : null;
+    const pricingReview = ref ? productPricingReview(db, uid, ref) : true;
+    const refPriceFen = ref && !pricingReview ? ref.priceFen : null;
     const table = refPriceFen ? ladder.ladderTable(refPriceFen, n) : [];
 
     return {
       categoryId: p.categoryId,
-      categoryName: cat.name || p.categoryId,
+      productId: p.productId || null,
+      financialReview: !p.productId || pricingReview,
+      categoryName: ref ? ref.name : (cat.name || p.categoryId),
       done: p.done || 0,
       n,
       total,
@@ -816,7 +999,7 @@ function returnPlans(db, userId) {
   // 累计少付 = Σ(标价 - 实付)，只统计已支付/已发货/已完成（不含待支付与已取消，避免虚高）
   const savedFen = db.orders
     .where((o) => o.userId === uid && ['paid', 'shipped', 'done'].includes(o.status) && o.payType === 'WX_PAY')
-    .reduce((s, o) => s + (o.priceFen - o.paidFen), 0);
+    .reduce((s, o) => s + (o.priceFen - (o.grossPaidFen ?? o.paidFen)), 0);
 
   return { progress, savedFen };
 }
@@ -826,7 +1009,8 @@ function returnPlans(db, userId) {
 /** 当前规则版本（后台可改，改版后用户需重新确认） */
 function currentRules(db) {
   return {
-    version: String(db.switches.get('rulesVersion') || '2026-10-24'),
+    version: String(db.switches.get('rulesVersion') || '2026-10-24') + '-product-wallet-1',
+    clientRevision: 'product-wallet-1',
     updatedAt: String(db.switches.get('rulesUpdatedAt') || ''),
   };
 }
@@ -838,7 +1022,7 @@ function currentRules(db) {
 function confirmRules(db, { userId, version, source = 'order' }) {
   const uid = String(userId);
   const cur = currentRules(db);
-  const v = String(version || cur.version);
+  const v = String(version || '');
   if (v !== cur.version) {
     const e = new Error(`规则已更新到 ${cur.version}，请阅读后重新确认`);
     e.code = 'RULES_VERSION_CHANGED';
@@ -929,4 +1113,4 @@ function levelProfile(db, userId, opts = {}) {
   return { ...level.levelProfileOf(c.validUsers, db.switches.get('levelThresholds')), teamSize: c.teamSize };
 }
 
-module.exports = { currentStep, createOrder, releaseOrder, onPaid, refundOrder, completeTask, snapshotActivity, poolBalanceFen, platformBalanceFen, isUserActive, ensureProgress, quarterRange, computeQuarterCandidates, runQuarterAssessment, runQuarterPayout, startBrowse, finishBrowse, contribution30d, teamUserIds, validUserCount, levelProfile, taskRewardOf, startAdTask, finishAdTask, runTaskStreakBonus, broadcastMessage, currentRules, confirmRules, assertRulesConfirmed, rebuyOverview, returnPlans };
+module.exports = { productProgressKey, productPricingReview, currentStep, createOrder, releaseOrder, onPaid, refundOrder, completeTask, snapshotActivity, poolBalanceFen, platformBalanceFen, isUserActive, ensureProgress, quarterRange, computeQuarterCandidates, runQuarterAssessment, runQuarterPayout, startBrowse, finishBrowse, contribution30d, teamUserIds, validUserCount, levelProfile, taskRewardOf, startAdTask, finishAdTask, runTaskStreakBonus, broadcastMessage, currentRules, confirmRules, assertRulesConfirmed, rebuyOverview, returnPlans };

@@ -10,7 +10,7 @@ Page({
         products: (d.products || []).map((p) => ({
           ...p,
           img: p.imageUrl ? api.BASE_URL + p.imageUrl : '',
-          nextPayYuan: ((p.nextPayFen || 0) / 100).toFixed(2),
+          nextPayYuan: p.pricingReview ? '待核对' : ((p.nextPayFen || 0) / 100).toFixed(2),
         })),
         categories: d.categories || [],
         loading: false,

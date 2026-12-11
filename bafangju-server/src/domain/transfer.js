@@ -231,6 +231,17 @@ async function syncTransferState(db, { transferId, userId } = {}) {
   return t; // ACCEPTED/PROCESSING/WAIT_USER_CONFIRM/TRANSFERING 等中间态：保持待确认
 }
 
+/** 仅查询微信，不修改转账、冻结或余额；供历史归属待核对单人工对账。 */
+async function queryTransferForReview(db, transferId) {
+  const t = db.withdrawTransfers.get(String(transferId || ''));
+  if (!t) throw new Error('转账记录不存在');
+  const provider = db._transferProvider;
+  if (!provider || provider.name !== 'wechat') throw new Error('未挂接真实转账通道，无法查单确认');
+  if (!t.transferNo) throw new Error('转账单号缺失，须人工联系微信核查');
+  const remote = await provider.queryBill({ outBillNo: t.transferNo });
+  return { transferId: t.id, localStatus: t.status, remoteState: String((remote && remote.state) || '') || null };
+}
+
 /**
  * 将 provider 挂接到存储层：发放记账后自动提交转账。
  * - wechat：真实提交，回填微信转账单号与 package_info（前端拉起官方确认页用）；
@@ -288,12 +299,16 @@ function attachIfConfigured(db, env = process.env) {
 
 /** 重试提交失败的转账跑批（补录 receiverOpenid 后调用；重试前刷新最新收款绑定） */
 function retryFailedTransfers(db) {
+  if (db.switches.get('financialSafetyHold') === true) throw new Error('财务安全暂停中，暂不可重试转账');
   const failed = db.withdrawTransfers.where((t) => t.status === 'submit_failed');
   const results = [];
   for (const t of failed) {
     // 已自动退回余额的失败笔不再重试（防重复出款），用户重新申请即可
     if (t.refundedAt) { results.push({ transferId: t.id, retried: false, reason: '已自动退回余额，请重新申请' }); continue; }
     if (!db._transferHook) { results.push({ transferId: t.id, retried: false, reason: '未挂接真实转账通道' }); continue; }
+    // 历史重号且归属待核对的转账不得自动重发。
+    try { require('./financialAccounts').assertUnambiguous(db, t.userId); }
+    catch (_) { results.push({ transferId: t.id, retried: false, reason: '历史账目待核对' }); continue; }
     // 刷新收款绑定（补录后重试的关键步骤）
     const acc = db.earnings.get(t.userId);
     t.receiverOpenid = (acc && acc.receiverOpenid) || null;
@@ -310,5 +325,5 @@ function retryFailedTransfers(db) {
 module.exports = {
   getTransferProvider, wechatTransferProvider, mockTransferProvider, unconfiguredTransferProvider,
   wxTransferConfigFromEnv, transferChannelStatus, transferJsapiParams, attachIfConfigured, retryFailedTransfers,
-  assertProductionTransferConfig, syncTransferState,
+  assertProductionTransferConfig, syncTransferState, queryTransferForReview,
 };

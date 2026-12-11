@@ -59,15 +59,15 @@
     <!-- 各类目进度：一行一档，只给「下一单价 + 步数」，不再堆重复的卡片 -->
     <view class="card" wx:if="{{others.length}}">
       <view class="row-between" style="margin-bottom:8rpx">
-        <view class="t1">各类商品进度</view>
+        <view class="t1">各商品独立进度</view>
         <view class="t-weak" bindtap="goRebuy">常买清单 ›</view>
       </view>
 
-      <view class="crow" wx:for="{{others}}" wx:key="categoryId">
+      <view class="crow" wx:for="{{others}}" wx:key="productId">
         <view class="crow-top">
           <text class="crow-nm">{{item.categoryName}}</text>
           <text class="crow-next num" wx:if="{{!item.voided && item.nextPayYuan}}">下一单 ¥{{item.nextPayYuan}}</text>
-          <text class="tag tag-gray" wx:elif="{{item.voided}}">已作废</text>
+          <text class="tag tag-gray" wx:elif="{{item.voided}}">{{item.financialReview ? '待核对' : '已作废'}}</text>
           <text class="crow-go" wx:else bindtap="goShop">去逛逛 ›</text>
         </view>
         <view class="crow-bar">

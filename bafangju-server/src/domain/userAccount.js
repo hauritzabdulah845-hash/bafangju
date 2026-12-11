@@ -89,7 +89,7 @@ function cancellationBlockers(db, userId) {
   if (activeOrders) blockers.push({ code: 'ACTIVE_ORDERS', message: `还有 ${activeOrders} 个进行中的订单，请完成支付、收货、售后或退款后再注销` });
 
   const acc = db.earnings.get(uid) || {};
-  const funds = ['balanceFen', 'frozenFen', 'dividendBalanceFen', 'withdrawFrozenFen']
+  const funds = ['balanceFen', 'frozenFen', 'dividendBalanceFen', 'dividendOrderFrozenFen', 'withdrawFrozenFen']
     .reduce((sum, k) => sum + Math.max(0, Number(acc[k]) || 0), 0) + Math.max(0, Number(u.cashBalanceFen) || 0);
   if (funds > 0) blockers.push({ code: 'UNSETTLED_FUNDS', message: '账号仍有余额、冻结资金或待结算权益，请先处理完毕' });
 

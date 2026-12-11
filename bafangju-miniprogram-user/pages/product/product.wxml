@@ -9,9 +9,9 @@
   <view class="card price-card">
     <view class="row">
       <view class="price-row">
-        <text class="price-symbol">¥</text><text class="price-num">{{p.nextPayYuanText || p.nextPayYuan}}</text>
+        <text class="price-symbol" wx:if="{{!p.pricingReview}}">¥</text><text class="price-num">{{p.nextPayYuanText || p.nextPayYuan}}</text>
       </view>
-      <view class="tag tag-promo">第 {{p.myStep}} 单专享</view>
+      <view class="tag tag-promo">{{p.pricingReview ? '历史进度待核对' : ('第 ' + p.myStep + ' 单专享')}}</view>
       <view class="price-origin">原价 ¥{{p.priceYuan}}</view>
     </view>
     <view class="p-name">{{p.name}}</view>
@@ -67,8 +67,8 @@
       <view class="progress-fill" style="width:{{p.myStep / p.total * 100}}%"></view>
     </view>
     <view class="row-between" style="margin-top:14rpx">
-      <view class="t-weak">第 {{p.myStep}} / 共 {{p.total}} 单</view>
-      <view class="t-weak" wx:if="{{p.myStep < p.total}}">再买 {{p.total - p.myStep}} 单完成这一轮 · 最后 4 单便宜 10%~40%</view>
+      <view class="t-weak" wx:if="{{!p.pricingReview}}">第 {{p.myStep}} / 共 {{p.total}} 单</view>
+      <view class="t-weak" wx:if="{{!p.pricingReview && p.myStep < p.total}}">再买 {{p.total - p.myStep}} 单完成这一轮 · 最后 4 单便宜 10%~40%</view>
       <view class="t-gold t-bold" wx:else>本单支付后这一轮完成，获 1 个分红排队号</view>
     </view>
   </view>
@@ -124,6 +124,13 @@
     </view>
   </view>
 
+  <view class="card" wx:if="{{dividendAvailableFen > 0 && !p.pricingReview}}">
+    <view class="t1">消费余额抵扣</view>
+    <view class="t-weak">可用 ¥{{dividendAvailableYuan}}；每单微信至少支付 ¥0.01。退款按原支付方式退回。</view>
+    <input type="digit" placeholder="输入抵扣金额（不填则不用）" value="{{dividendUse}}" bindinput="onDividendInput" />
+    <view class="t-weak">抵扣额以订单确认为准；仅微信实付参与佣金和季度业绩。</view>
+  </view>
+
   <!-- 规则确认 -->
   <view class="card">
     <view bindtap="toggleAgree" class="row">
@@ -135,6 +142,6 @@
   <!-- 底部操作栏：单独购买（描边）/ 立即购买（渐变） -->
   <view class="action-bar">
     <view class="ab-btn ab-outline" bindtap="submit">单独购买 ¥{{p.priceYuan}}</view>
-    <view class="ab-btn ab-primary {{agreed ? '' : 'disabled'}}" bindtap="submit">{{submitting ? '提交中…' : '立即购买 ¥' + (p.nextPayYuanText || p.nextPayYuan)}}</view>
+    <view class="ab-btn ab-primary {{agreed ? '' : 'disabled'}}" bindtap="submit">{{p.pricingReview ? '进度待核对' : (submitting ? '提交中…' : '立即购买 ¥' + (p.nextPayYuanText || p.nextPayYuan))}}</view>
   </view>
 </view>

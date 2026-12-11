@@ -126,10 +126,12 @@ test('服务日期：必填缺失/过去/非法格式/超远期均拒绝，合�
   });
   const { order: o1 } = svc.createOrder(db, { userId: 'u1', productId: rice.id, addressId: addr.id, idempotencyKey: 'sd7' });
   assert.strictEqual(o1.serviceDate, null);
+  svc.onPaid(db, { orderId: o1.id });
   const { order: o2 } = svc.createOrder(db, {
     userId: 'u1', productId: rice.id, addressId: addr.id, idempotencyKey: 'sd8', serviceDate: bizdate.dayOffset(3),
   });
   assert.strictEqual(o2.serviceDate, bizdate.dayOffset(3));
+  svc.onPaid(db, { orderId: o2.id });
   assert.throws(
     () => svc.createOrder(db, { userId: 'u1', productId: rice.id, addressId: addr.id, idempotencyKey: 'sd9', serviceDate: 'not-a-date' }),
     /YYYY-MM-DD/
@@ -149,7 +151,7 @@ test('库存：下单占位、售罄拒单、取消/退款归还、不限库存�
 
   // 售罄拒单（且不消耗幂等占位以外的状态：商品库存保持 0）
   assert.throws(
-    () => svc.createOrder(db, { userId: 'u1', productId: hotel.id, idempotencyKey: 'st2', serviceDate: day }),
+    () => svc.createOrder(db, { userId: 'u2', productId: hotel.id, idempotencyKey: 'st2', serviceDate: day }),
     /约满|售罄/
   );
   assert.strictEqual(db.products.get(hotel.id).stock, 0);
@@ -253,7 +255,7 @@ test('POST /api/orders 透传 serviceDate；商品详情下发预约字段', asy
     await fetch(base + '/api/user/rules/confirm', {
       method: 'POST',
       headers: { 'content-type': 'application/json', authorization: 'Bearer ' + token },
-      body: JSON.stringify({ version: rules.version, source: 'order' }),
+      body: JSON.stringify({ version: rules.version, source: 'order', clientRevision: 'product-wallet-1' }),
     });
 
     // 服务端 db 是独立实例：补种商家/类目后建商品
@@ -272,7 +274,7 @@ test('POST /api/orders 透传 serviceDate；商品详情下发预约字段', asy
     const miss = await fetch(base + '/api/orders', {
       method: 'POST',
       headers: { 'content-type': 'application/json', authorization: 'Bearer ' + token },
-      body: JSON.stringify({ productId: hotel.id, idempotencyKey: 'http1' }),
+      body: JSON.stringify({ productId: hotel.id, clientRevision: 'product-wallet-1', idempotencyKey: 'http1' }),
     });
     assert.strictEqual(miss.status, 400);
     assert.match((await miss.json()).error, /服务日期/);
@@ -281,7 +283,7 @@ test('POST /api/orders 透传 serviceDate；商品详情下发预约字段', asy
     const ok = await fetch(base + '/api/orders', {
       method: 'POST',
       headers: { 'content-type': 'application/json', authorization: 'Bearer ' + token },
-      body: JSON.stringify({ productId: hotel.id, idempotencyKey: 'http2', serviceDate: day }),
+      body: JSON.stringify({ productId: hotel.id, clientRevision: 'product-wallet-1', idempotencyKey: 'http2', serviceDate: day }),
     });
     assert.strictEqual(ok.status, 200);
     const body = await ok.json();

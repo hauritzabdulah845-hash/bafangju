@@ -30,10 +30,10 @@ test('周期完成：第 10 单支付后进度重置、发放队位、站内消�
     const { order } = svc.createOrder(db, { userId: 'u1', productId: 'p1', idempotencyKey: `k${i}` });
     svc.onPaid(db, { orderId: order.id });
   }
-  const cur = svc.currentStep(db, 'u1', 'c1');
+  const cur = svc.currentStep(db, 'u1', 'c1', 'p1');
   assert.strictEqual(cur.step, 1); // 周期重置
   assert.strictEqual(cur.done, 0);
-  assert.strictEqual(db.progress.get('u1:c1').periodCount, 1);
+  assert.strictEqual(db.progress.get(svc.productProgressKey('u1', 'p1')).periodCount, 1);
   assert.strictEqual(db.queueSlots.where((s) => s.userId === 'u1' && s.status === 'waiting').length, 1);
   const types = db.messages.where((m) => m.userId === 'u1').map((m) => m.type);
   assert.ok(types.includes('cycle_completed'));
@@ -53,10 +53,10 @@ test('退款：移出进度、仅影响其后步位；分佣与池按单回滚�
     svc.onPaid(db, { orderId: order.id });
     orders.push(order);
   }
-  assert.strictEqual(svc.currentStep(db, 'u1', 'c1').done, 3);
+  assert.strictEqual(svc.currentStep(db, 'u1', 'c1', 'p1').done, 3);
   const poolBefore = svc.poolBalanceFen(db);
   svc.refundOrder(db, { orderId: orders[1].id }); // 退第 2 单（800）
-  assert.strictEqual(svc.currentStep(db, 'u1', 'c1').done, 2);
+  assert.strictEqual(svc.currentStep(db, 'u1', 'c1', 'p1').done, 2);
   // 池入账回滚
   assert.ok(svc.poolBalanceFen(db) < poolBefore);
   // 分佣回滚

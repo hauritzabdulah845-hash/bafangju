@@ -99,7 +99,7 @@
         <view class="todo-dot td-gold"></view>
         <view>
           <view class="t2">待结算收益（售后保障期内）</view>
-          <view class="t-weak">¥{{frozenYuan}}，用户售后保障期结束后自动转为可提现</view>
+          <view class="t-weak">{{ov.financialReview ? '历史账目待核对，请联系平台' : ('¥' + frozenYuan + '，用户售后保障期结束后自动转为可提现')}}</view>
         </view>
       </view>
       <text class="t-accent t3">查看 ›</text>

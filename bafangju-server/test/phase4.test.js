@@ -169,6 +169,9 @@ test('团队长池分配跑批：按贡献权重发放至收益余额，池守�
 
 test('季度自动核算：真实订单/广告数据 -> 三门槛 -> 发放（储备扣减守恒、每季度幂等）', () => {
   const db = createStore();
+  for (const id of ['u1', 'u2', 'u3']) db.users.insert({ id });
+  db.merchants.insert({ id: 'm-u1', boundUserId: 'u1' });
+  require('./helpers/quarter-level')(db, 'u1');
   // 2026Q3：u1 消费 6000 元（达标 5000）、团队 2 人全活跃、广告 200 元 → 三门槛全过
   // u2 消费 1000 元（不达标）
   for (const [uid, price] of [['u1', 600000], ['u2', 100000]]) {
@@ -178,7 +181,7 @@ test('季度自动核算：真实订单/广告数据 -> 三门槛 -> 发放（�
   db.orders.insert({ userId: 'u3', payType: 'WX_PAY', status: 'done', priceFen: 10000, paidFen: 10000, directUserId: 'u1', createdAt: '2026-08-02T00:00:00.000Z' });
   db.activitySnapshots.insert({ date: '2026-08-15', userId: 'u1', active: true });
   db.activitySnapshots.insert({ date: '2026-08-15', userId: 'u3', active: true });
-  db.adBookings.insert({ slotId: 's', merchantId: 'u1', feeFen: 20000, days: 7, status: 'active', startAt: '2026-08-03T00:00:00.000Z' });
+  db.adBookings.insert({ slotId: 's', merchantId: 'm-u1', feeFen: 20000, days: 7, status: 'active', startAt: '2026-08-03T00:00:00.000Z' });
   quarter.reserveDeposit(db, { source: 'ad_revenue', fen: 1000000, ref: 'seed' }); // 储备 1 万元
 
   const results = svc.runQuarterAssessment(db, { quarterLabel: '2026Q3' });
@@ -203,6 +206,8 @@ test('季度自动核算：真实订单/广告数据 -> 三门槛 -> 发放（�
 
 test('G11：季度归属按支付/完成时间；广告投放仅统计有效状态', () => {
   const db = createStore();
+  db.users.insert({ id: 'p1' }); db.users.insert({ id: 'p2' });
+  db.merchants.insert({ id: 'm-p1', boundUserId: 'p1' });
   // 下单在 Q2、支付在 Q3 → 计入 Q3
   db.orders.insert({
     userId: 'p1', payType: 'WX_PAY', status: 'done', priceFen: 600000, paidFen: 600000,
@@ -210,10 +215,10 @@ test('G11：季度归属按支付/完成时间；广告投放仅统计有效状�
   });
   db.activitySnapshots.insert({ date: '2026-08-15', userId: 'p1', active: true });
   // 有效投放计入；未生效 / 被驳回 / 已取消一律排除
-  db.adBookings.insert({ slotId: 's', merchantId: 'p1', feeFen: 20000, days: 7, status: 'active', reviewStatus: 'approved', startAt: '2026-08-03T00:00:00.000Z' });
-  db.adBookings.insert({ slotId: 's', merchantId: 'p1', feeFen: 90000, days: 7, status: 'pending', reviewStatus: 'pending', startAt: '2026-08-03T00:00:00.000Z' });
-  db.adBookings.insert({ slotId: 's', merchantId: 'p1', feeFen: 90000, days: 7, status: 'rejected', reviewStatus: 'rejected', startAt: '2026-08-03T00:00:00.000Z' });
-  db.adBookings.insert({ slotId: 's', merchantId: 'p1', feeFen: 90000, days: 7, status: 'cancelled', reviewStatus: 'approved', startAt: '2026-08-03T00:00:00.000Z' });
+  db.adBookings.insert({ slotId: 's', merchantId: 'm-p1', feeFen: 20000, days: 7, status: 'active', reviewStatus: 'approved', startAt: '2026-08-03T00:00:00.000Z' });
+  db.adBookings.insert({ slotId: 's', merchantId: 'm-p1', feeFen: 90000, days: 7, status: 'pending', reviewStatus: 'pending', startAt: '2026-08-03T00:00:00.000Z' });
+  db.adBookings.insert({ slotId: 's', merchantId: 'm-p1', feeFen: 90000, days: 7, status: 'rejected', reviewStatus: 'rejected', startAt: '2026-08-03T00:00:00.000Z' });
+  db.adBookings.insert({ slotId: 's', merchantId: 'm-p1', feeFen: 90000, days: 7, status: 'cancelled', reviewStatus: 'approved', startAt: '2026-08-03T00:00:00.000Z' });
   // 只有未生效广告的商家不应进入候选人
   db.adBookings.insert({ slotId: 's', merchantId: 'm_pending', feeFen: 1000, days: 7, status: 'pending', reviewStatus: 'pending', startAt: '2026-08-03T00:00:00.000Z' });
 
@@ -249,9 +254,12 @@ test('季度发放幂等（B2）：0 元跑批不锁季；已发放后重跑不�
   assert.strictEqual(empty.paidFen, 0);
   assert.strictEqual(db.quarterPayouts.all().length, 0, '0 元跑批不得锁定季度');
 
+  db.users.insert({ id: 'q1' });
+  db.merchants.insert({ id: 'm-q1', boundUserId: 'q1' });
+  require('./helpers/quarter-level')(db, 'q1');
   db.orders.insert({ userId: 'q1', payType: 'WX_PAY', status: 'done', priceFen: 600000, paidFen: 600000, createdAt: '2026-08-01T00:00:00.000Z' });
   db.activitySnapshots.insert({ date: '2026-08-15', userId: 'q1', active: true });
-  db.adBookings.insert({ slotId: 's', merchantId: 'q1', feeFen: 20000, days: 7, status: 'active', startAt: '2026-08-03T00:00:00.000Z' });
+  db.adBookings.insert({ slotId: 's', merchantId: 'm-q1', feeFen: 20000, days: 7, status: 'active', startAt: '2026-08-03T00:00:00.000Z' });
   quarter.reserveDeposit(db, { source: 'ad_revenue', fen: 1000000, ref: 'seed' });
   svc.runQuarterAssessment(db, { quarterLabel: '2026Q3' });
 

@@ -403,6 +403,7 @@ function taxFenFor(db, userId, grossFen) {
 
 /** 申请提现（默认全额可提余额，可指定金额）；校验：开关/实名（前置）/门槛/单次上限/月次数（0=不限）/T+1 */
 function applyRewardWithdraw(db, { userId, fen, idempotencyKey }) {
+  if (db.switches.get('financialSafetyHold') === true) throw new Error('财务安全暂停中，暂不可发放奖励提现');
   const uid = String(userId);
   if (switchVal(db, 'adRewardEnabled') !== true) throw new Error('提现通道维护中，请稍后再试');
   // 实名前置到申请环节（规则明示：首次提现前需完成实名认证，姓名与微信实名一致）
@@ -445,6 +446,7 @@ function applyRewardWithdraw(db, { userId, fen, idempotencyKey }) {
  *   管理员可用 payRewardWithdraw 复核重试（发起人为 system:auto，独立性校验照常）。
  */
 async function autoPayRewardWithdraw(db, { withdrawalId }) {
+  if (db.switches.get('financialSafetyHold') === true) throw new Error('财务安全暂停中，暂不可发放奖励提现');
   const w = db.rewardWithdrawals.get(String(withdrawalId));
   if (!w) throw new Error('提现单不存在');
   if (w.status !== 'pending_review') return db.rewardWithdrawals.get(w.id);
@@ -537,6 +539,9 @@ function confirmRewardWithdraw(db, { withdrawalId, userId }) {
 
 /** 待确认超时退回跑批：pending_confirm 超确认时限 → failed 并退回余额（与佣金链路 expire 同口径） */
 function expireRewardWithdrawals(db, { now = Date.now() } = {}) {
+  if (db.switches.get('financialSafetyHold') === true) return { expiredCount: 0, paused: true };
+  // 微信真实转账须查到 FAIL/CANCELLED 才退回，不凭本地超时直接加回余额。
+  if (db._transferProvider && db._transferProvider.name === 'wechat') return { expiredCount: 0, needsRemoteVerification: true };
   const stale = db.rewardWithdrawals.where((w) => w.status === 'pending_confirm' && w.confirmDeadline && w.confirmDeadline < now);
   for (const w of stale) {
     w.status = 'failed';
@@ -656,6 +661,7 @@ function assertIndependentReviewer(db, {
  * 开关关闭期间线上流程不可用（存量走线下打款复核通道）。
  */
 async function approveRewardWithdraw(db, { withdrawalId, operator = 'admin', operatorId = '' }) {
+  if (db.switches.get('financialSafetyHold') === true) throw new Error('财务安全暂停中，暂不可发放奖励提现');
   if (switchVal(db, 'adRewardEnabled') !== true) {
     throw new Error('广告奖励提现功能已关闭，存量提现请走「登记线下打款 → 第二人复核」通道');
   }
@@ -684,6 +690,7 @@ async function approveRewardWithdraw(db, { withdrawalId, operator = 'admin', ope
  * - 成功：置 paid + 写 delta=0 终态流水 + 站内通知，两步均有审计。
  */
 async function payRewardWithdraw(db, { withdrawalId, operator = 'admin', operatorId = '' }) {
+  if (db.switches.get('financialSafetyHold') === true) throw new Error('财务安全暂停中，暂不可发放奖励提现');
   if (switchVal(db, 'adRewardEnabled') !== true) {
     throw new Error('广告奖励提现功能已关闭，线上打款两步均不可用；存量请走线下打款复核通道');
   }

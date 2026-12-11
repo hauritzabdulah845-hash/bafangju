@@ -35,6 +35,7 @@ test('周期完成 + 队位获得：第 10 单支付后产生两条消息', () =
 test('分红发放：每席发放产生一条消息', () => {
   const db = setup();
   db.queueSlots.insert({ userId: 'u1', periodId: 'p1', status: 'waiting', grantedAt: new Date().toISOString() });
+  db.dividendPoolFlows.insert({ direction: 'in', fen: 10000 });
   const r = dividend.dailyPayout(db, {
     date: '2026-10-30', poolBalanceFen: 10000, dailyRatio: 0.05, maxSeats: 100, isUserActive: () => true,
   });
@@ -47,6 +48,7 @@ test('分红发放：每席发放产生一条消息', () => {
 test('分红顺延：不活跃跳过并发提醒，7 天内不重复', () => {
   const db = setup();
   db.queueSlots.insert({ userId: 'u1', periodId: 'p1', status: 'waiting', grantedAt: new Date().toISOString() });
+  db.dividendPoolFlows.insert({ direction: 'in', fen: 10000 });
   dividend.dailyPayout(db, { date: '2026-10-30', poolBalanceFen: 10000, dailyRatio: 0.05, maxSeats: 100, isUserActive: () => false });
   assert.strictEqual(db.messages.where((m) => m.userId === 'u1' && m.type === 'dividend_deferred').length, 1);
   // 次日再次跳过（同一天内重复跑批也应幂等，这里直接再跑一次）

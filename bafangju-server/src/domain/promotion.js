@@ -7,6 +7,7 @@ const { audit } = require('../store');
 const { fenToYuan } = require('./money');
 const bizdate = require('./bizdate');
 const { isPlaceholderNickname } = require('./auth');
+const financialAccounts = require('./financialAccounts');
 
 // 6 位去混淆字母数字邀请码（去掉 0/O/1/I，32^6 > 10 亿容量），持久化到 user.inviteCode
 const INVITE_ALPHABET = '23456789ABCDEFGHJKLMNPQRSTUVWXYZ';
@@ -97,7 +98,9 @@ function bindReferral(db, { userId, inviterUserId, inviterId, inviterCode }) {
 /** 推广中心概览：邀请码、直推人数、推广收益汇总、绑卡状态 */
 function referralProfile(db, userId) {
   const directs = db.users.where((u) => u.directUserId === String(userId));
-  const flows = db.earningFlows.where((f) => f.userId === String(userId));
+  let financialReview = false;
+  try { financialAccounts.assertUnambiguous(db, userId); } catch (_) { financialReview = true; }
+  const flows = financialReview ? [] : db.earningFlows.where((f) => f.userId === String(userId));
   const totalFen = flows.reduce((s, f) => s + (f.status === 'balance' ? f.fen : 0), 0);
   const frozenFen = flows.reduce((s, f) => s + (f.status === 'frozen' ? f.fen : 0), 0);
   const acc = db.earnings.get(String(userId)) || {};
@@ -114,10 +117,11 @@ function referralProfile(db, userId) {
     hasInviter: !!self.directUserId,
     directCount: directs.length,
     activeDirectCount: activeDirects.size,
-    earnedYuan: (totalFen / 100).toFixed(2),
-    frozenYuan: (frozenFen / 100).toFixed(2),
-    balanceFen: acc.balanceFen || 0,
-    withdrawEnabled: db.switches.get('withdrawEnabled') === true,
+    financialReview,
+    earnedYuan: financialReview ? null : (totalFen / 100).toFixed(2),
+    frozenYuan: financialReview ? null : (frozenFen / 100).toFixed(2),
+    balanceFen: financialReview ? null : (acc.balanceFen || 0),
+    withdrawEnabled: !financialReview && db.switches.get('withdrawEnabled') === true,
   };
 }
 
@@ -160,6 +164,8 @@ function teamMembers(db, userId) {
 /** 推广收益明细：本人作为直推/间推角色的分佣记录 + 收益流水 */
 function promotionEarnings(db, userId) {
   const uid = String(userId);
+  try { financialAccounts.assertUnambiguous(db, uid); }
+  catch (_) { return { commissions: [], flows: [], financialReview: true }; }
   const commissions = db.commissionRecords
     .where((c) => c.directUserId === uid || c.indirectUserId === uid)
     .sort((a, b) => (a.createdAt < b.createdAt ? 1 : -1))
