@@ -14,6 +14,7 @@
  * 本模块不改变既有余额数值口径：无挂账时与旧直改余额完全一致。
  */
 const { audit } = require('../store');
+const financialAccounts = require('./financialAccounts');
 
 function ensureEarningAccount(db, userId) {
   let acc = db.earnings.get(userId);
@@ -68,6 +69,7 @@ function creditDividend(db, { userId, fen, status, ref }) {
  * 核销额超过挂账时按挂账全额核销（不产生负挂账）。
  */
 function writeOffDebt(db, { userId, fen, operator = 'admin', note = '' }) {
+  financialAccounts.assertUnambiguous(db, userId);
   return db.transaction(() => {
     assertPositiveFen(fen);
     const acc = db.earnings.get(userId);

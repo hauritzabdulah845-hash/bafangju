@@ -47,9 +47,9 @@ function contributionUnitValueFen(db) {
  * @param {object} p.thresholds    {consumptionFenByLevel:{V1:500000,...}, activeRatio:0.15, adSpendFenByLevel:{...}}
  * @param {object} p.userLevels    {userId: 'V1'|'V2'...}
  */
-function assessQuarterEligibility(db, { quarter, candidates, thresholds, userLevels }) {
+function assessQuarterEligibility(db, { quarter, candidates, thresholds, userLevels, assessmentId = null }) {
   const results = candidates.map((c) => {
-    const level = userLevels[c.userId] || 'V1';
+    const level = userLevels[c.userId] || 'V0';
     const needConsumption = (thresholds.consumptionFenByLevel || {})[level] ?? Infinity;
     const needAdSpend = (thresholds.adSpendFenByLevel || {})[level] ?? 0;
     const okPerformance = c.quarterConsumptionFen >= needConsumption;
@@ -57,7 +57,7 @@ function assessQuarterEligibility(db, { quarter, candidates, thresholds, userLev
     const okAd = c.adSpendFen >= needAdSpend;
     const eligible = okPerformance && okActivity && okAd;
     const row = db.quarterEligibility.insert({
-      quarter, userId: c.userId, level,
+      quarter, userId: c.userId, level, assessmentId,
       quarterConsumptionFen: c.quarterConsumptionFen, activeUserRatio: c.activeUserRatio, adSpendFen: c.adSpendFen,
       okPerformance, okActivity, okAd, eligible,
       ts: new Date().toISOString(),
@@ -74,6 +74,7 @@ function assessQuarterEligibility(db, { quarter, candidates, thresholds, userLev
  * @param {object} [p.weightConfig] 权重配置，默认读 quarterWeights 开关
  */
 function quarterPayout(db, { quarter, poolFen, weights, scaleCoefficients, weightConfig }) {
+  if (db.switches.get('financialSafetyHold') === true) throw new Error('财务安全暂停中，暂不可发放季度分红');
   // 高-6：逐人入账整段事务（嵌套于 runQuarterPayout 时为 SAVEPOINT），中途中断不留半截入账
   return db.transaction(() => quarterPayoutInner(db, { quarter, poolFen, weights, scaleCoefficients, weightConfig }));
 }

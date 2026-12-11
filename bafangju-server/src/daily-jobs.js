@@ -57,17 +57,18 @@ module.exports = function createDailyJobs(ctx) {
     runStep('snapshotActivity', () => svc.snapshotActivity(db, yesterday));
     // 30 天完成奖励（V3.15）：近 N 天有 N 个不同日期完成任务 → 奖励贡献值，每窗口只发一次
     runStep('taskStreakBonus', () => svc.runTaskStreakBonus(db, { date: today }));
-    runStep('dailyPayout', () => dividend.dailyPayout(db, {
+    // 暂停不占用当日幂等键；解除暂停后同日仍可执行。
+    if (db.switches.get('financialSafetyHold') !== true) runStep('dailyPayout', () => dividend.dailyPayout(db, {
       date: today,
       poolBalanceFen: svc.poolBalanceFen(db),
       dailyRatio: db.switches.get('queueDividendDailyRatio'),
       maxSeats: db.switches.get('queueDividendDailySeats'),
       isUserActive: (userId, d) => svc.isUserActive(db, userId, d),
     }));
-    runStep('expireStaleTransfers', () => withdraw.expireStaleTransfers(db, { date: today }));
+    if (db.switches.get('financialSafetyHold') !== true) runStep('expireStaleTransfers', () => withdraw.expireStaleTransfers(db, { date: today }));
     // 奖励提现待确认超时退回（拒审根因修复：与佣金链路 expire 同口径）
-    runStep('expireRewardWithdrawals', () => adReward.expireRewardWithdrawals(db, {}));
-    runStep('withdrawIssue', () => {
+    if (db.switches.get('financialSafetyHold') !== true) runStep('expireRewardWithdrawals', () => adReward.expireRewardWithdrawals(db, {}));
+    if (db.switches.get('financialSafetyHold') !== true) runStep('withdrawIssue', () => {
       // 逐单隔离：一单发放失败不拖垮其余单；有失败则整步抛错，下分钟重试（已发单靠剩余额度幂等不重发）
       const errors = [];
       let issued = 0;

@@ -29,14 +29,24 @@ Page({
 
   onShow() {
     const merchantId = app.globalData.merchantId;
-    if (!merchantId) { wx.reLaunch({ url: '/pages/login/login' }); return; }
-    this.load();
+    if (!merchantId) {
+      this._shopMerchantId = null;
+      this._loadVersion = (this._loadVersion || 0) + 1;
+      wx.reLaunch({ url: '/pages/login/login' });
+      return;
+    }
+    // 地图/相册返回可能触发 onShow；同一商家不应重载覆盖未保存的门头照和表单。
+    if (this._shopMerchantId === String(merchantId)) return;
+    this._shopMerchantId = String(merchantId);
+    return this.load();
   },
 
   load() {
+    const version = this._loadVersion = (this._loadVersion || 0) + 1;
     this.setData({ loading: true, error: '' });
-    api.get('/api/merchant/profile')
+    return api.get('/api/merchant/profile')
       .then((m) => {
+        if (version !== this._loadVersion) return;
         // 营业时间拆成两个 picker 值；格式异常时回退默认
         let start = '09:00';
         let end = '21:00';
@@ -59,6 +69,7 @@ Page({
         });
       })
       .catch((e) => {
+        if (version !== this._loadVersion) return;
         // 原始错误只进控制台，界面给固定可读文案（不暴露后端地址/内部细节）
         console.error('[shop] 门店信息加载失败 → ' + String((e && e.message) || '未知错误'));
         this.setData({ loading: false, error: '门店信息加载失败，请稍后重试' });
@@ -73,17 +84,20 @@ Page({
       success: (res) => {
         const path = res.tempFiles[0].tempFilePath;
         // 先本地预览，用户能立刻看到选了哪张
-        this.setData({ coverPreview: path });
+        this.setData({ coverPreview: path, uploading: true });
         wx.getFileSystemManager().readFile({
           filePath: path, encoding: 'base64',
           success: (f) => {
-            this.setData({ uploading: true });
             wx.showLoading({ title: '上传中', mask: true });
             api.post('/api/upload', { dataBase64: f.data, ext: path.split('.').pop(), purpose: 'material' })
               .then((r) => {
                 wx.hideLoading();
                 this.setData({ uploading: false, coverUrl: r.url, coverPreview: path });
-                wx.showToast({ title: '门头照已上传', icon: 'none' });
+                if (r.securityStatus === 'review') {
+                  wx.showModal({ title: '门头照待审核', content: r.warning || '图片需要人工审核，审核通过后才能保存使用。', showCancel: false });
+                } else {
+                  wx.showToast({ title: '已上传，请保存', icon: 'none' });
+                }
               })
               .catch((e) => {
                 wx.hideLoading();
@@ -92,7 +106,7 @@ Page({
               });
           },
           fail: () => {
-            this.setData({ coverPreview: this.data.coverUrl ? api.BASE_URL + this.data.coverUrl : '' });
+            this.setData({ uploading: false, coverPreview: this.data.coverUrl ? api.BASE_URL + this.data.coverUrl : '' });
             wx.showToast({ title: '读取图片失败', icon: 'none' });
           },
         });
@@ -100,7 +114,10 @@ Page({
     });
   },
 
-  clearCover() { this.setData({ coverUrl: '', coverPreview: '' }); },
+  clearCover() {
+    if (this.data.uploading) return wx.showToast({ title: '图片上传中，请稍候', icon: 'none' });
+    this.setData({ coverUrl: '', coverPreview: '' });
+  },
 
   pickTime(e) {
     const key = e.currentTarget.dataset.key; // startTime | endTime
@@ -131,7 +148,8 @@ Page({
   },
 
   save() {
-    if (this.data.saving || this.data.uploading) return;
+    if (this.data.saving) return;
+    if (this.data.uploading) return wx.showToast({ title: '图片上传中，请稍候', icon: 'none' });
     const { startTime, endTime, address, lat, lng, intro, phone, coverUrl } = this.data;
     if (startTime === endTime) return wx.showToast({ title: '营业开始与结束时间不能相同', icon: 'none' });
     if (!address) return wx.showToast({ title: '请填写门店地址', icon: 'none' });

@@ -128,6 +128,30 @@ function updateCategory(db, { categoryId, r, icon, iconImage, name, operator = '
   return { ...c, n: ladder.stepCount(c.r) };
 }
 
+/** 库存：null = 不限；非负整数（0 = 售罄）。更新语义：undefined = 不改，null/'' = 清为不限 */
+function sanitizeStock(v) {
+  if (v === undefined) return undefined;
+  if (v === null || v === '') return null;
+  const n = Number(v);
+  if (!Number.isSafeInteger(n) || n < 0) throw new Error('库存必须为非负整数（留空表示不限库存）');
+  return n;
+}
+
+/** 核销有效期（天）：null = 不限期；1~365 天整数。仅对到店（store）订单生效 */
+function sanitizeVerifyValidDays(v) {
+  if (v === undefined) return undefined;
+  if (v === null || v === '') return null;
+  const n = Number(v);
+  if (!Number.isSafeInteger(n) || n < 1 || n > 365) throw new Error('核销有效期须为 1~365 天的整数（留空表示长期有效）');
+  return n;
+}
+
+/** 下单须选服务日期（预约型商品：酒店/门票等）：布尔；更新语义 undefined = 不改 */
+function sanitizeRequireServiceDate(v) {
+  if (v === undefined) return undefined;
+  return v === true || v === 'true' || v === 1;
+}
+
 /** 商品名称：后台表格/小程序列表均为单行展示，统一做非空、长度与字符约束 */
 function sanitizeProductName(name) {
   const nm = String(name == null ? '' : name).trim();
@@ -138,10 +162,14 @@ function sanitizeProductName(name) {
 }
 
 /** 上架新商品（整数分）。deliveryType: express=快递到家（下单须收货地址）| store=到店自提/核销；imageUrl 可选（站内静态路径，如 /img/products/xx.png）；status 默认 on_sale，商家提交走 pending_review */
-function createProduct(db, { categoryId, name, priceFen, costFen, deliveryType, imageUrl, detailImages, sellingPoint, description, taxFeeRate, opCostFen, merchantId, status, operator = 'admin' }) {
+function createProduct(db, { categoryId, name, priceFen, costFen, deliveryType, imageUrl, detailImages, sellingPoint, description, taxFeeRate, opCostFen, merchantId, status, stock, verifyValidDays, requireServiceDate, operator = 'admin' }) {
   const cat = db.categories.get(categoryId);
   if (!cat) throw new Error('类目不存在');
   name = sanitizeProductName(name);
+  // 预约型商品扩展字段（酒店/门票/游乐场）：库存、核销有效期、下单须选服务日期
+  const stockVal = sanitizeStock(stock === undefined ? null : stock);
+  const vd = sanitizeVerifyValidDays(verifyValidDays);
+  const rsd = sanitizeRequireServiceDate(requireServiceDate) === true;
   if (!Number.isSafeInteger(priceFen) || priceFen <= 0) throw new Error('标价必须为正整数分');
   if (!Number.isSafeInteger(costFen) || costFen < 0 || costFen >= priceFen) throw new Error('成本必须为非负整数分且低于标价（分佣基数=实付-成本）');
   if (status != null && !['on_sale', 'pending_review'].includes(status)) throw new Error('status 只能为 on_sale/pending_review');
@@ -166,9 +194,10 @@ function createProduct(db, { categoryId, name, priceFen, costFen, deliveryType, 
   const p = db.products.insert({
     categoryId, name, priceFen, costFen, taxFeeRate: rate, opCostFen: op, deliveryType: dt, imageUrl: url, detailImages: images,
     sellingPoint: sp, description: desc, merchantId: mid,
+    stock: stockVal, verifyValidDays: vd, requireServiceDate: rsd,
     status: st, submittedAt: new Date().toISOString(),
   });
-  audit(db, operator, 'catalog.product_create', { productId: p.id, name, categoryId, priceFen, costFen, taxFeeRate: rate, opCostFen: op, deliveryType: dt, imageUrl: url, detailImages: images, sellingPoint: sp, description: desc, merchantId: mid, status: st });
+  audit(db, operator, 'catalog.product_create', { productId: p.id, name, categoryId, priceFen, costFen, taxFeeRate: rate, opCostFen: op, deliveryType: dt, imageUrl: url, detailImages: images, sellingPoint: sp, description: desc, merchantId: mid, stock: stockVal, verifyValidDays: vd, requireServiceDate: rsd, status: st });
   return p;
 }
 
@@ -192,7 +221,7 @@ function sanitizeDetailImages(images) {
 }
 
 /** 商品更新：改名/改类目/改价/改成本/改成本项/上下架（全部审计留痕；改价不追溯已成交订单快照） */
-function updateProduct(db, { id, categoryId, name, priceFen, costFen, taxFeeRate, opCostFen, merchantId, status, deliveryType, imageUrl, detailImages, sellingPoint, description, operator = 'admin' }) {
+function updateProduct(db, { id, categoryId, name, priceFen, costFen, taxFeeRate, opCostFen, merchantId, status, deliveryType, imageUrl, detailImages, sellingPoint, description, stock, verifyValidDays, requireServiceDate, operator = 'admin' }) {
   const stored = db.products.get(id);
   if (!stored) throw new Error('商品不存在');
   const p = { ...stored }; // 先在副本上校验，避免失败时部分字段已落盘
@@ -253,6 +282,19 @@ function updateProduct(db, { id, categoryId, name, priceFen, costFen, taxFeeRate
     if (!Number.isSafeInteger(op) || op < 0) throw new Error('运营成本必须为非负整数分');
     if (op !== p.opCostFen) { changes.opCostFen = { from: p.opCostFen, to: op }; p.opCostFen = op; }
   }
+  // 预约型商品扩展字段：undefined = 不改；库存可清空（null = 不限），有效期同理
+  if (stock !== undefined) {
+    const s = sanitizeStock(stock);
+    if (s !== (p.stock ?? null)) { changes.stock = { from: p.stock ?? null, to: s }; p.stock = s; }
+  }
+  if (verifyValidDays !== undefined) {
+    const vd = sanitizeVerifyValidDays(verifyValidDays);
+    if (vd !== (p.verifyValidDays ?? null)) { changes.verifyValidDays = { from: p.verifyValidDays ?? null, to: vd }; p.verifyValidDays = vd; }
+  }
+  if (requireServiceDate !== undefined) {
+    const rsd = sanitizeRequireServiceDate(requireServiceDate) === true;
+    if (rsd !== !!p.requireServiceDate) { changes.requireServiceDate = { from: !!p.requireServiceDate, to: rsd }; p.requireServiceDate = rsd; }
+  }
   if (merchantId !== undefined) {
     let mid = null;
     if (merchantId !== null && merchantId !== '') {
@@ -286,12 +328,13 @@ function adminListProducts(db) {
 const PRODUCT_STATUS_TEXT = { on_sale: '已上架', off_sale: '已下架', pending_review: '待审核', rejected: '已驳回' };
 
 /** 商家提交新商品：强制归属当前商家、类目必须已存在、税费/运营成本按平台默认值计，状态 pending_review */
-function submitProductByMerchant(db, { merchantId, categoryId, name, priceFen, costFen, deliveryType, imageUrl, detailImages, sellingPoint, description }) {
+function submitProductByMerchant(db, { merchantId, categoryId, name, priceFen, costFen, deliveryType, imageUrl, detailImages, sellingPoint, description, stock, verifyValidDays, requireServiceDate }) {
   const mid = String(merchantId);
   if (!db.merchants.get(mid)) throw new Error('商家不存在');
   if (!db.categories.get(categoryId)) throw new Error('请选择平台已有类目');
   const p = createProduct(db, {
     categoryId, name, priceFen, costFen, deliveryType, imageUrl, detailImages, sellingPoint, description,
+    stock, verifyValidDays, requireServiceDate,
     merchantId: mid, status: 'pending_review', operator: `merchant:${mid}`,
   });
   audit(db, `merchant:${mid}`, 'catalog.product_submit', { productId: p.id, name: p.name, categoryId, priceFen, costFen });
@@ -299,7 +342,7 @@ function submitProductByMerchant(db, { merchantId, categoryId, name, priceFen, c
 }
 
 /** 商家编辑自己的商品：保存后即回 pending_review（停售待审，审核通过恢复上架）；越权改他人商品直接报错 */
-function merchantUpdateProduct(db, { merchantId, productId, categoryId, name, priceFen, costFen, deliveryType, imageUrl, detailImages, sellingPoint, description }) {
+function merchantUpdateProduct(db, { merchantId, productId, categoryId, name, priceFen, costFen, deliveryType, imageUrl, detailImages, sellingPoint, description, stock, verifyValidDays, requireServiceDate }) {
   const mid = String(merchantId);
   const stored = db.products.get(String(productId));
   if (!stored) throw new Error('商品不存在');
@@ -326,7 +369,35 @@ function merchantUpdateProduct(db, { merchantId, productId, categoryId, name, pr
   if (detailImages !== undefined) p.detailImages = sanitizeDetailImages(detailImages);
   if (sellingPoint !== undefined) p.sellingPoint = sanitizeProductText(sellingPoint, 'sellingPoint');
   if (description !== undefined) p.description = sanitizeProductText(description, 'description');
+  // 预约型商品扩展字段：undefined = 不改
+  if (stock !== undefined) p.stock = sanitizeStock(stock);
+  if (verifyValidDays !== undefined) p.verifyValidDays = sanitizeVerifyValidDays(verifyValidDays);
+  if (requireServiceDate !== undefined) p.requireServiceDate = sanitizeRequireServiceDate(requireServiceDate) === true;
   if (p.costFen >= p.priceFen) throw new Error('成本必须低于标价');
+  // 是否触发「回待审停售」按**实际变更**判定（小程序编辑会全量回传字段，按传参判定会误伤）：
+  // 仅库存变化（酒店房量每日调整）→ 保持在售即时生效；售卖规则变化（价格/文案/类目/有效期/服务日期）→ 回 pending_review。
+  const contentBefore = {
+    categoryId: String(stored.categoryId), name: stored.name, priceFen: stored.priceFen, costFen: stored.costFen,
+    deliveryType: stored.deliveryType || 'express', imageUrl: stored.imageUrl || '',
+    detailImages: JSON.stringify(stored.detailImages || []),
+    sellingPoint: stored.sellingPoint || '', description: stored.description || '',
+    verifyValidDays: stored.verifyValidDays ?? null, requireServiceDate: !!stored.requireServiceDate,
+  };
+  const contentAfter = {
+    categoryId: String(p.categoryId), name: p.name, priceFen: p.priceFen, costFen: p.costFen,
+    deliveryType: p.deliveryType || 'express', imageUrl: p.imageUrl || '',
+    detailImages: JSON.stringify(p.detailImages || []),
+    sellingPoint: p.sellingPoint || '', description: p.description || '',
+    verifyValidDays: p.verifyValidDays ?? null, requireServiceDate: !!p.requireServiceDate,
+  };
+  const sellingRuleChanged = Object.keys(contentBefore).some((k) => contentBefore[k] !== contentAfter[k]);
+  if (!sellingRuleChanged) {
+    Object.assign(stored, p);
+    audit(db, `merchant:${mid}`, 'catalog.product_stock_update', {
+      productId: p.id, name: p.name, stock: p.stock ?? null,
+    });
+    return p;
+  }
   p.status = 'pending_review';
   p.reviewNote = '';
   p.submittedAt = new Date().toISOString();
@@ -334,6 +405,7 @@ function merchantUpdateProduct(db, { merchantId, productId, categoryId, name, pr
   audit(db, `merchant:${mid}`, 'catalog.product_resubmit', {
     productId: p.id, name: p.name, priceFen: p.priceFen, costFen: p.costFen,
     sellingPoint: p.sellingPoint || '', description: p.description || '',
+    stock: p.stock ?? null, verifyValidDays: p.verifyValidDays ?? null, requireServiceDate: !!p.requireServiceDate,
   });
   return p;
 }

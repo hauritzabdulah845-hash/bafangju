@@ -25,6 +25,7 @@ if (!fs.existsSync(dbPath)) {
 }
 
 const { createStore, audit } = require(path.join(APP, 'src', 'store'));
+const financialAccounts = require(path.join(APP, 'src', 'domain', 'financialAccounts'));
 const db = createStore({ sqlitePath: dbPath });
 
 let diffs = 0;
@@ -41,9 +42,11 @@ for (const acc of db.earnings.all()) {
     diffs++;
     console.log(`${userId}: 账面 ${actual} → 应有 ${expected}（差 ${actual - expected}）`);
     if (apply) {
+      try { financialAccounts.assertUnambiguous(db, userId); }
+      catch (_) { console.log(`  跳过 ${userId}：历史归属待核对`); continue; }
       acc.withdrawFrozenFen = expected;
       audit(db, 'cli', 'withdraw.frozen_repair', { userId, from: actual, to: expected });
     }
   }
 }
-console.log(diffs === 0 ? '全部账户冻结守恒，无需修复。' : `${diffs} 个账户存在差异${apply ? '，已写回并留审计' : '（干跑，未写库；加 --apply 执行）'}。`);
+console.log(diffs === 0 ? '全部账户冻结守恒，无需修复。' : `${diffs} 个账户存在差异${apply ? '，已对可确认归属账户写回并留审计，待核对账户已跳过' : '（干跑，未写库；加 --apply 执行）'}。`);

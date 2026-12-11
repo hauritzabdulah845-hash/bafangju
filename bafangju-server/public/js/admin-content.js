@@ -333,6 +333,15 @@ async function loadContentSecurity() {
   }).join('') || '<tr><td colspan="7"><div class="empty"><div class="e-icon">✓</div>暂无待复核内容</div></td></tr>';
 }
 
+// 清理无效记录：素材文件已不存在的「待复核」（早期失败上传遗留的脏记录）
+async function purgeContentSecurity() {
+  if (!confirm('将删除素材文件已不存在的待复核记录（不影响正常待审素材），继续？')) return;
+  const r = await post('/api/admin/content-security/purge-orphans', {});
+  if (r && r.error) { toast('清理失败：' + r.error, 'err'); return; }
+  toast(`已清理 ${(r && r.purged) || 0} 条，保留 ${(r && r.kept) || 0} 条`);
+  loadContentSecurity();
+}
+
 async function resolveContentSecurity(id, approved) {
   const yes = approved === true || approved === 'true';
   const note = yes ? '' : (prompt('请填写驳回原因（会联动下架关联内容）', '内容不符合发布规范') || '');

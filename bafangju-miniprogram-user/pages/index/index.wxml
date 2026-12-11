@@ -51,6 +51,8 @@
     </view>
   </view>
 
+  <view class="referral-retry" wx:if="{{bindRetry}}" bindtap="retryReferralBinding">邀请绑定未完成，点击重试</view>
+
   <!-- 营销条：浅金券条，负 margin 咬合头部，页面唯一暖色块。
        仅对「还没有购买进度」的新用户展示（讲机制、引到阶梯优惠页）；
        已有进度的用户由下方复购进度卡承接，两者不同时出现，避免首屏同一机制讲三遍。 -->

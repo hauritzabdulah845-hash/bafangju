@@ -45,6 +45,7 @@ Page({
         order,
         statusText: STATUS_TEXT[order.status] || order.status,
         paidYuan: ((order.paidFen || 0) / 100).toFixed(2),
+        dividendUseYuan: ((order.dividendUseFen || 0) / 100).toFixed(2),
       };
       this.setData(p);
       // 下一单实付按"当前步位 + 该商品标价"实时计算（服务端保证口径一致）
@@ -52,11 +53,11 @@ Page({
         const total = product.total || ((product.n || 1) + 4);
         this.setData({
           product,
-          nextPayYuan: ((product.nextPayFen || 0) / 100).toFixed(2),
+          nextPayYuan: product.pricingReview ? '待核对' : ((product.nextPayFen || 0) / 100).toFixed(2),
           nextStep: product.myStep || 1,
           progressText: Math.min(order.step || 1, total) + ' / ' + total,
           // 本单为周期最后一单（第 total 单）→ 已收口，获 1 个分红队位
-          cycleCompleted: (order.step || 0) >= total && order.status !== 'pending_pay' && order.status !== 'refunded',
+          cycleCompleted: !order.progressReview && (order.step || 0) >= total && order.status !== 'pending_pay' && order.status !== 'refunded',
           loading: false,
         });
       });

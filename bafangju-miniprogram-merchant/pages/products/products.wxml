@@ -19,6 +19,17 @@
   <picker mode="selector" range="{{deliveryTypes}}" range-key="label" bindchange="onDelivery">
     <view class="picker">配送方式：{{deliveryTypes[deliveryIndex].label}} ›</view>
   </picker>
+  <!-- 预约型商品字段：库存 / 核销有效期 / 服务日期开关 -->
+  <view class="row gap">
+    <input class="ipt half" type="number" placeholder="库存（件，留空=不限）" value="{{stock}}" data-k="stock" bindinput="onInput" />
+    <input class="ipt half" type="number" placeholder="核销有效期（天，留空=长期）" value="{{verifyValidDays}}" data-k="verifyValidDays" bindinput="onInput" />
+  </view>
+  <view class="field-tip">库存为 0 时用户端显示「已约满/售罄」；核销有效期仅到店商品生效（支付成功起算，过期后消费码不可核销，引导售后退款）。</view>
+  <view class="row" style="align-items:center;justify-content:space-between">
+    <view class="field-label" style="margin:0">下单须选服务日期（预约型商品，如酒店/门票）</view>
+    <switch checked="{{requireServiceDate}}" color="#B02A30" bindchange="onRequireDate" />
+  </view>
+  <view class="field-tip">开启后用户下单必须选择服务日期（今天起 365 天内）。</view>
   <view class="field-tip">商品主图：建议上传清晰真实、能展示商品全貌和规格的主图。</view>
   <view class="img-row" wx:if="{{imageFull}}">
     <image class="preview" src="{{imageFull}}" mode="aspectFill" />
@@ -49,6 +60,11 @@
     <text class="tag {{item.statusClass}}">{{item.statusText}}</text>
   </view>
   <view class="t-weak" style="margin-top:8rpx">{{item.categoryName}} · 售价 ¥{{item.priceYuan}} · {{item.deliveryText}}</view>
+  <view class="t-weak" wx:if="{{item.stockText || item.verifyText || item.requireDateText}}" style="margin-top:4rpx">
+    <block wx:if="{{item.stockText}}">{{item.stockText}}</block>
+    <block wx:if="{{item.verifyText}}"> · {{item.verifyText}}</block>
+    <block wx:if="{{item.requireDateText}}"> · {{item.requireDateText}}</block>
+  </view>
   <view class="prod-selling" wx:if="{{item.sellingPoint}}">{{item.sellingPoint}}</view>
   <view class="prod-desc" wx:if="{{item.description}}">{{item.description}}</view>
   <view class="reject-note" wx:if="{{item.status === 'rejected' && item.reviewNote}}">驳回原因：{{item.reviewNote}}</view>

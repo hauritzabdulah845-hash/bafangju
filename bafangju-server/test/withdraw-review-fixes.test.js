@@ -111,21 +111,21 @@ test('提审主路径：商家账号登录→绑收款→申请→自动发放�
   const login = merchant.merchantLogin(db, { username: m.username, password: initialPassword });
   assert.ok(login.merchant.token);
   // 2) 绑收款微信
-  withdraw.bindReceiver(db, { userId: m.id, openid: OPENID, name: '测试商家', operator: 'self' });
-  assert.strictEqual(withdraw.receiverOf(db, m.id).bound, true);
+  withdraw.bindReceiver(db, { userId: 'merchant:' + m.id, openid: OPENID, name: '测试商家', operator: 'self' });
+  assert.strictEqual(withdraw.receiverOf(db, 'merchant:' + m.id).bound, true);
   // 3) 预置已结算余额后申请 ¥0.30（最低限额）；账户行已由 bindReceiver 创建
-  const acc = db.earnings.get(m.id);
+  const acc = db.earnings.get('merchant:' + m.id);
   acc.balanceFen = 10000; acc.withdrawFrozenFen = 0;
-  const { request } = withdraw.applyWithdraw(db, { userId: m.id, fen: 30, idempotencyKey: 'm1' });
+  const { request } = withdraw.applyWithdraw(db, { userId: 'merchant:' + m.id, fen: 30, idempotencyKey: 'm1' });
   const issue = withdraw.approveWithdraw(db, { requestId: request.id, operator: 'system:auto' });
   assert.strictEqual(issue.done, true);
   const t = db.withdrawTransfers.where((x) => x.requestId === request.id)[0];
   assert.strictEqual(t.status, 'transferred_pending_confirm');
   assert.strictEqual(t.receiverOpenid, OPENID);
   // 4) 确认收款
-  const confirmed = withdraw.confirmTransfer(db, { transferId: t.id, userId: m.id });
+  const confirmed = withdraw.confirmTransfer(db, { transferId: t.id, userId: 'merchant:' + m.id });
   assert.strictEqual(confirmed.status, 'confirmed');
-  const acc2 = db.earnings.get(m.id);
+  const acc2 = db.earnings.get('merchant:' + m.id);
   assert.strictEqual(acc2.balanceFen, 10000 - 30);
   assert.strictEqual(acc2.withdrawFrozenFen, 0);
 });

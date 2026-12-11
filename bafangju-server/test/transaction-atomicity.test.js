@@ -246,14 +246,14 @@ test('高-6：onPaid 中途中断整段回滚，重试只记账一次（进度/�
   assert.throws(() => svc.onPaid(db, { orderId: order.id }), /中途中断/);
   restore();
   assert.strictEqual(db.orders.get(order.id).status, 'pending_pay', '订单状态应回滚');
-  assert.strictEqual((db.progress.get('u1:c1') || {}).done || 0, 0, '进度不应双计');
+  assert.strictEqual((db.progress.get(svc.productProgressKey('u1', 'p1')) || {}).done || 0, 0, '进度不应双计');
   assert.strictEqual(db.commissionRecords.all().length, 0, '分佣不应残留');
   assert.strictEqual(db.earnings.all().length, 0, '冻结不应残留');
   assert.strictEqual(db.dividendPoolFlows.all().length, 0, '池不应残留');
   const r = svc.onPaid(db, { orderId: order.id });
   assert.strictEqual(r.replay, false);
   assert.strictEqual(db.orders.get(order.id).status, 'paid');
-  assert.strictEqual(db.progress.get('u1:c1').done, 1);
+  assert.strictEqual(db.progress.get(svc.productProgressKey('u1', 'p1')).done, 1);
   assert.strictEqual(db.commissionRecords.all().length, 1, '重试只记一笔分佣');
   const poolAfter = svc.poolBalanceFen(db);
   assert.ok(poolAfter > 0);
@@ -273,7 +273,7 @@ test('高-6：refundOrder 中途中断整段回滚，重试只回滚一次', () 
   assert.throws(() => svc.refundOrder(db, { orderId: order.id }), /中途中断/);
   restore();
   assert.strictEqual(db.orders.get(order.id).status, 'paid', '退款状态应回滚');
-  assert.strictEqual(db.progress.get('u1:c1').done, 1, '进度应回滚');
+  assert.strictEqual(db.progress.get(svc.productProgressKey('u1', 'p1')).done, 1, '进度应回滚');
   assert.strictEqual(db.commissionRecords.all()[0].status, 'frozen', '分佣不应已回滚');
   assert.strictEqual(svc.poolBalanceFen(db), poolBefore, '池应回滚');
   const r = svc.refundOrder(db, { orderId: order.id });
@@ -347,9 +347,12 @@ test('高-6：dailyPayout 中途中断不误标队位不入账，重试只发一
 
 test('高-6：runQuarterPayout 中途中断整段回滚（不卡 paying、不半截入账），重试只发一次', () => {
   const db = createStore();
+  db.users.insert({ id: 'q1' });
+  db.merchants.insert({ id: 'm-q1', boundUserId: 'q1' });
+  require('./helpers/quarter-level')(db, 'q1');
   db.orders.insert({ userId: 'q1', payType: 'WX_PAY', status: 'done', priceFen: 600000, paidFen: 600000, createdAt: '2026-08-01T00:00:00.000Z' });
   db.activitySnapshots.insert({ date: '2026-08-15', userId: 'q1', active: true });
-  db.adBookings.insert({ slotId: 's', merchantId: 'q1', feeFen: 20000, days: 7, status: 'active', startAt: '2026-08-03T00:00:00.000Z' });
+  db.adBookings.insert({ slotId: 's', merchantId: 'm-q1', feeFen: 20000, days: 7, status: 'active', startAt: '2026-08-03T00:00:00.000Z' });
   quarter.reserveDeposit(db, { source: 'ad_revenue', fen: 1000000, ref: 'seed' });
   svc.runQuarterAssessment(db, { quarterLabel: '2026Q3' });
   const restore = sabotageOnce(db.reserveFlows, 'insert'); // 用户入账后、储备出账时中断

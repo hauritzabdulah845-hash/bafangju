@@ -17,7 +17,7 @@ const PASSWORD_CHANGE_ALLOW = new Set(['/change-password', '/logout']);
 
 module.exports = function register(app, ctx) {
   const { db, audit, auth, wxmp, coupon, ad, quarter, merchant, fulfillment, orderIndex, withdraw, catalog, fenToYuan,
-    adCenter, adReward, upload, contentSecurity, UPLOAD_DIR, wxShipping, loginLimiter, transfer, promotion, userAccount } = ctx;
+    adCenter, adReward, upload, contentSecurity, UPLOAD_DIR, wxShipping, loginLimiter, transfer, promotion, userAccount, financialAccounts } = ctx;
 
   /** 商家公开文本（商品名/简介/广告标题）统一先过内容安全 */
   async function assertPublicTexts(fields, common = {}) {
@@ -339,7 +339,9 @@ module.exports = function register(app, ctx) {
 
   // ---------- 收益与工作台 ----------
   app.get('/api/merchant/earnings', (req, res) => {
-    const id = req.merchant.id;
+    let id;
+    try { id = financialAccounts.assertMerchantReady(db, req.merchant.id); }
+    catch (e) { return res.status(409).json({ error: e.message, code: 'FINANCIAL_REVIEW' }); }
     const acc = db.earnings.get(id) || { balanceFen: 0, frozenFen: 0, withdrawFrozenFen: 0 };
     res.json({
       balanceFen: acc.balanceFen, frozenFen: acc.frozenFen, withdrawFrozenFen: acc.withdrawFrozenFen || 0,
@@ -354,7 +356,8 @@ module.exports = function register(app, ctx) {
     const coupons = db.coupons.where((c) => c.merchantId === id);
     const redemptions = db.couponRedemptions.where((r) => r.merchantId === id);
     const bookings = db.adBookings.where((b) => b.merchantId === id);
-    const acc = db.earnings.get(id) || {};
+    const review = financialAccounts.ensureMerchantIsolation(db, id) !== 'isolated';
+    const acc = review ? {} : (db.earnings.get(financialAccounts.merchantAccountId(id)) || {});
     const dayKey = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
     const trend = [];
     for (let i = 6; i >= 0; i--) {
@@ -370,8 +373,9 @@ module.exports = function register(app, ctx) {
       couponValid: coupons.filter((c) => c.status === 'valid').length,
       redeemedCount: redemptions.length,
       adBookingCount: bookings.length,
-      balanceFen: acc.balanceFen || 0,
-      frozenFen: acc.frozenFen || 0,
+      balanceFen: review ? null : (acc.balanceFen || 0),
+      frozenFen: review ? null : (acc.frozenFen || 0),
+      financialReview: review,
       // 履约待办（V3.5）：待发货 / 待核销 —— 走聚合索引，避免两遍全表扫描
       ...orderIndex.merchantPending(db, id),
       trend,
@@ -432,11 +436,12 @@ module.exports = function register(app, ctx) {
         return res.status(401).json({ error: '登录已过期，请重新登录后重试', code: 'REAUTH_REQUIRED' });
       }
       // 拒审根因修复：未绑定收款微信时申请前拦截并引导绑定，不再受理后发放失败卡冻结
-      if (!withdraw.receiverOf(db, req.merchant.id).bound) {
+      const accountId = financialAccounts.assertMerchantReady(db, req.merchant.id);
+      if (!withdraw.receiverOf(db, accountId).bound) {
         return res.status(400).json({ error: '请先绑定收款微信后再提现', code: 'RECEIVER_NOT_BOUND' });
       }
       const { request, replay } = withdraw.applyWithdraw(db, {
-        userId: req.merchant.id, fen: req.body?.fen, idempotencyKey: req.body?.idempotencyKey,
+        userId: accountId, fen: req.body?.fen, idempotencyKey: req.body?.idempotencyKey,
       });
       // 申请后系统自动发放（无人工审核前置）
       const issue = replay ? null : withdraw.approveWithdraw(db, { requestId: request.id, operator: 'system:auto' });
@@ -445,15 +450,16 @@ module.exports = function register(app, ctx) {
   });
 
   app.get('/api/merchant/withdraw/status', (req, res) => {
-    res.json({ ...withdraw.withdrawStatus(db, req.merchant.id), transferJsapi: transfer.transferJsapiParams() });
+    try { res.json({ ...withdraw.withdrawStatus(db, financialAccounts.assertMerchantReady(db, req.merchant.id)), transferJsapi: transfer.transferJsapiParams() }); }
+    catch (e) { res.status(409).json({ error: e.message, code: 'FINANCIAL_REVIEW' }); }
   });
 
   app.post('/api/merchant/withdraw/confirm', async (req, res) => {
     try {
       // 高-8：真实通道下 confirm 仅作触发查单，以微信侧 SUCCESS 为准；mock/开发态保持本地确认
       const t = (db._transferProvider && db._transferProvider.name === 'wechat')
-        ? await transfer.syncTransferState(db, { transferId: req.body?.transferId, userId: req.merchant.id })
-        : withdraw.confirmTransfer(db, { transferId: req.body?.transferId, userId: req.merchant.id });
+        ? await transfer.syncTransferState(db, { transferId: req.body?.transferId, userId: financialAccounts.assertMerchantReady(db, req.merchant.id) })
+        : withdraw.confirmTransfer(db, { transferId: req.body?.transferId, userId: financialAccounts.assertMerchantReady(db, req.merchant.id) });
       res.json({ ok: true, transfer: t });
     } catch (e) { res.status(400).json({ error: e.message }); }
   });
@@ -484,7 +490,7 @@ module.exports = function register(app, ctx) {
         devMode = session.devMode;
       }
       const r = withdraw.bindReceiver(db, {
-        userId: req.merchant.id, openid, name: req.body.name, operator: `merchant:${req.merchant.id}`,
+        userId: financialAccounts.assertMerchantReady(db, req.merchant.id), openid, name: req.body.name, operator: `merchant:${req.merchant.id}`,
       });
       audit(db, `merchant:${req.merchant.id}`, 'withdraw.bind_receiver_via', devMode ? 'dev_code' : (req.body.code ? 'wx_code' : 'manual'));
       res.json({ ok: true, devMode, ...r });
@@ -492,7 +498,8 @@ module.exports = function register(app, ctx) {
   });
 
   app.get('/api/merchant/withdraw/receiver', (req, res) => {
-    res.json(withdraw.receiverOf(db, req.merchant.id));
+    try { res.json(withdraw.receiverOf(db, financialAccounts.assertMerchantReady(db, req.merchant.id))); }
+    catch (e) { res.status(409).json({ error: e.message, code: 'FINANCIAL_REVIEW' }); }
   });
 
   // ---------- 广告中心 V4.2：商家自助投放（额度制，不接在线支付）----------

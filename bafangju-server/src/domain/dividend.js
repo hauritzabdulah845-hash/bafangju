@@ -71,7 +71,15 @@ function dailyPayoutInner(db, { date, poolBalanceFen, dailyRatio, maxSeats, isUs
       note: `${date} 已发放，重复执行已忽略`,
     };
   }
-  const budgetFen = Math.floor(poolBalanceFen * dailyRatio);
+  if (!Number.isSafeInteger(poolBalanceFen) || !Number.isFinite(dailyRatio) || dailyRatio < 0 || dailyRatio > 1 || !Number.isSafeInteger(maxSeats) || maxSeats < 0) throw new Error('分红池余额、比例或席数配置无效');
+  const ledgerBalance = db.dividendPoolFlows.all().reduce((sum, f) => {
+    if (!Number.isSafeInteger(f.fen) || f.fen < 0 || !['in', 'out'].includes(f.direction)) throw new Error('分红池流水异常，须人工核对');
+    return sum + (f.direction === 'in' ? f.fen : -f.fen);
+  }, 0);
+  if (!Number.isSafeInteger(ledgerBalance)) throw new Error('分红池余额异常，须人工核对');
+  // 不能仅信任外部传入的过期余额；两者取较小值，缺口未补齐时不发放。
+  const availableFen = Math.max(0, Math.min(poolBalanceFen, ledgerBalance));
+  const budgetFen = Math.floor(availableFen * dailyRatio);
   if (budgetFen <= 0) return { paidFen: 0, paidCount: 0, skippedCount: 0, perSeatFen: 0, payouts: [] };
 
   // 1) 自队首逐席校验，得出当日实际发放名单（跳过者不计席数、顺延）
@@ -83,7 +91,8 @@ function dailyPayoutInner(db, { date, poolBalanceFen, dailyRatio, maxSeats, isUs
   const seenUsers = new Set();
   let skipped = 0;
   for (const slot of waiting) {
-    if (eligible.length >= maxSeats) break;
+    // 每个发放席位至少一分，预算不足时队首优先，其余顺延，不得零元消耗队位。
+    if (eligible.length >= Math.min(maxSeats, budgetFen)) break;
     // 同一用户同日仅结算 1 个队位，其余保留后续日期（§4.12-2）
     if (seenUsers.has(slot.userId)) continue;
     if (isUserActive(slot.userId, date)) {
@@ -107,7 +116,7 @@ function dailyPayoutInner(db, { date, poolBalanceFen, dailyRatio, maxSeats, isUs
   if (eligible.length === 0) return { paidFen: 0, paidCount: 0, skippedCount: skipped, perSeatFen: 0, payouts: [] };
 
   // 2) 名单确定后计算每席金额（均分，尾差前置），单事务内完成发放记账
-  const seatBudget = Math.min(budgetFen, poolBalanceFen); // 池不足发完即止
+  const seatBudget = Math.min(budgetFen, availableFen); // 池不足发完即止
   const amounts = splitEven(seatBudget, eligible.length);
   const payouts = [];
   let paidFen = 0;
@@ -115,8 +124,7 @@ function dailyPayoutInner(db, { date, poolBalanceFen, dailyRatio, maxSeats, isUs
     const fen = amounts[i];
     db.queueSlots.update(slot.id, { status: 'paid', paidDate: date });
     // 中-11/中-14：入消费余额先冲抵挂账并写 earningFlows（统一账本口径，余额数值口径不变）
-    if (fen > 0) ledger.creditDividend(db, { userId: slot.userId, fen, status: 'dividend_daily', ref: `dividend:${date}:${slot.id}` });
-    else ensureUser(db, slot.userId);
+    ledger.creditDividend(db, { userId: slot.userId, fen, status: 'dividend_daily', ref: `dividend:${date}:${slot.id}` });
     db.dividendPayouts.insert({ userId: slot.userId, slotId: slot.id, date, fen, status: 'paid' });
     db.messages.insert({
       userId: slot.userId, type: 'dividend_paid', title: '分红已发放',
@@ -132,14 +140,7 @@ function dailyPayoutInner(db, { date, poolBalanceFen, dailyRatio, maxSeats, isUs
 }
 
 function queueEnabledCheck(db) {
-  return db.switches.get('queueDividendEnabled') !== false;
-}
-
-function ensureUser(db, userId) {
-  let acc = db.earnings.get(userId);
-  if (!acc) acc = db.earnings.insert({ id: userId, balanceFen: 0, frozenFen: 0, dividendBalanceFen: 0 });
-  if (acc.dividendBalanceFen == null) acc.dividendBalanceFen = 0;
-  return acc;
+  return db.switches.get('financialSafetyHold') !== true && db.switches.get('queueDividendEnabled') !== false;
 }
 
 module.exports = { grantQueueSlot, revokeSlotsByPeriod, dailyPayout };

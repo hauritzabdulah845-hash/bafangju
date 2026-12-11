@@ -10,7 +10,7 @@
  * - 提现收款人 openid 只在服务端持有，登录时自动绑定，用户零操作。
  */
 module.exports = function register(app, ctx) {
-  const { db, svc, audit, auth, wxmp, risk, promotion, withdraw, userAccount, fulfillment, coupon, fenToYuan, requireUser, requireRecentAuth, pub, bizdate, adReward, adCenter, contentSecurity, transfer } = ctx;
+  const { db, svc, audit, auth, wxmp, risk, promotion, withdraw, userAccount, fulfillment, coupon, fenToYuan, requireUser, requireRecentAuth, pub, bizdate, adReward, adCenter, contentSecurity, transfer, financialAccounts } = ctx;
 
   // ---------- 登录（V3.9：微信 code2session + 本地幂等；未配置商户参数时降级为开发态） ----------
   app.post('/api/user/login', async (req, res) => {
@@ -188,6 +188,7 @@ module.exports = function register(app, ctx) {
   // ---------- 规则版本确认留档（V3.3 §5.2-1 / §15-11） ----------
   app.post('/api/user/rules/confirm', requireUser, (req, res) => {
     try {
+      if (req.body?.clientRevision !== svc.currentRules(db).clientRevision) return res.status(400).json({ error: '请更新小程序并阅读新版规则后再确认', code: 'CLIENT_UPDATE_REQUIRED' });
       res.json({ ok: true, ...svc.confirmRules(db, { userId: req.user.id, version: req.body.version, source: req.body.source || 'order' }) });
     } catch (e) { res.status(400).json({ error: e.message, code: e.code || 'RULES_CONFIRM_FAILED' }); }
   });
@@ -195,14 +196,18 @@ module.exports = function register(app, ctx) {
   // ---------- 下单 ----------
   app.post('/api/orders', requireUser, (req, res) => {
     try {
+      // 拒绝旧客户端下单，避免旧界面只获取新版版本号却显示旧条款。
+      if (req.body?.clientRevision !== svc.currentRules(db).clientRevision) return res.status(400).json({ error: '请更新小程序并阅读新版规则后再下单', code: 'CLIENT_UPDATE_REQUIRED' });
       // 首次下单前必须确认当前版本规则（V3.3 §5.2-1），未确认返回 RULES_NOT_CONFIRMED 供前端引导
       svc.assertRulesConfirmed(db, req.user.id);
-      // 只接受商品/地址/幂等键（致命-3：分佣归属一律服务端推导，客户端传参忽略）
+      // 只接受商品/地址/幂等键/服务日期（致命-3：分佣归属一律服务端推导，客户端传参忽略）
       const { order, replay } = svc.createOrder(db, {
         userId: req.user.id,
         productId: req.body?.productId,
         addressId: req.body?.addressId,
         idempotencyKey: req.body?.idempotencyKey,
+        serviceDate: req.body?.serviceDate,
+        dividendUseFen: req.body?.dividendUseFen ?? 0,
       });
       // 广告归因：从视频观看页跳商品后下单，带上 sourceVideoId 记一条 order 事件
       const src = String((req.body || {}).sourceVideoId || '');
@@ -258,15 +263,21 @@ module.exports = function register(app, ctx) {
       .sort((a, b) => (a.grantedAt < b.grantedAt ? -1 : 1))
       .map((s) => ({ ...s, rank: rankMap[s.id] || null }));
     const payouts = db.dividendPayouts.where((p) => p.userId === userId);
+    try { financialAccounts.assertUnambiguous(db, userId); }
+    catch (e) { return res.status(409).json({ error: e.message, code: 'FINANCIAL_REVIEW' }); }
     const acc = db.earnings.get(userId) || { dividendBalanceFen: 0, balanceFen: 0, frozenFen: 0 };
-    res.json({ slots, payouts, dividendBalanceFen: acc.dividendBalanceFen || 0, balanceFen: acc.balanceFen || 0, frozenFen: acc.frozenFen || 0 });
+    res.json({ slots, payouts, dividendBalanceFen: acc.dividendBalanceFen || 0, dividendOrderFrozenFen: acc.dividendOrderFrozenFen || 0, balanceFen: acc.balanceFen || 0, frozenFen: acc.frozenFen || 0 });
   });
 
   // ---------- 推广模块（身份一律取会话，忽略 query/body 里的 userId） ----------
   app.post('/api/user/bind-referral', requireUser, (req, res) => {
     try {
       res.json({ ok: true, ...promotion.bindReferral(db, { ...req.body, userId: req.user.id }) });
-    } catch (e) { res.status(400).json({ error: e.message }); }
+    } catch (e) {
+      if (e.code === 'REFERRAL_INVALID') return res.status(400).json({ error: e.message });
+      console.error('[referral] 绑定失败', e);
+      res.status(500).json({ error: '邀请绑定暂时失败，请稍后重试' });
+    }
   });
   app.get('/api/user/promotion/profile', requireUser, (req, res) => {
     res.json(promotion.referralProfile(db, req.user.id));
@@ -276,6 +287,9 @@ module.exports = function register(app, ctx) {
   });
   app.get('/api/user/promotion/earnings', requireUser, (req, res) => {
     res.json(promotion.promotionEarnings(db, req.user.id));
+  });
+  app.get('/api/user/promotion/share-rewards', requireUser, (req, res) => {
+    res.json(promotion.shareRewardRecords(db, req.user.id));
   });
   app.get('/api/user/promotion/qrcode', requireUser, async (req, res) => {
     try {
@@ -287,7 +301,8 @@ module.exports = function register(app, ctx) {
 
   // ---------- 用户提现（复用提现域，受 withdrawEnabled 开关控制；收款人已在登录时自动绑定） ----------
   app.get('/api/user/withdraw/status', requireUser, (req, res) => {
-    res.json({ ...withdraw.withdrawStatus(db, req.user.id), transferJsapi: transfer.transferJsapiParams() });
+    try { res.json({ ...withdraw.withdrawStatus(db, req.user.id), transferJsapi: transfer.transferJsapiParams() }); }
+    catch (e) { res.status(409).json({ error: e.message, code: 'FINANCIAL_REVIEW' }); }
   });
   app.post('/api/user/withdraw/apply', requireUser, requireRecentAuth, (req, res) => {
     try {

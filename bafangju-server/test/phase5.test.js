@@ -154,9 +154,9 @@ test('商家密码重置：旧 token 失效、新密码可登录、旧密码失�
 test('商家管理列表含余额/绑定状态/统计', () => {
   const db = freshDb();
   const { merchant: m } = merchant.adminCreateMerchant(db, { name: '列表商户' });
-  db.earnings.insert({ userId: m.id, balanceFen: 12345, withdrawFrozenFen: 100, debtFen: 0 });
+  db.earnings.insert({ id: 'merchant:' + m.id, userId: 'merchant:' + m.id, balanceFen: 12345, withdrawFrozenFen: 100, debtFen: 0 });
   merchant.issueCoupon(db, { merchantId: m.id, title: '满10减1', amountOffFen: 100, code: 'X1' });
-  withdraw.bindReceiver(db, { userId: m.id, openid: OPENID, name: '李四' });
+  withdraw.bindReceiver(db, { userId: 'merchant:' + m.id, openid: OPENID, name: '李四' });
 
   const list = merchant.adminListMerchants(db);
   const row = list.find((x) => x.id === m.id);

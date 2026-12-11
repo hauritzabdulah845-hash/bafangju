@@ -12,6 +12,8 @@
         <text class="tag {{item.status === 'done' ? 'green' : 'gold'}}">{{item.statusText}}</text>
       </view>
       <view class="t-weak" style="margin-top:8rpx">订单号 {{item.id}} · {{item.typeText}} · {{item.timeText}}</view>
+      <view class="t-weak" wx:if="{{item.serviceDateText}}" style="margin-top:4rpx">服务日期 {{item.serviceDateText}}</view>
+      <view class="t-weak" wx:if="{{item.verifyExpireText}}" style="margin-top:4rpx">核销有效期至 {{item.verifyExpireText}}（过期需走售后）</view>
       <view class="t-weak" style="margin-top:4rpx">顾客实付 ¥{{item.paidYuan}}（商品原价 ¥{{item.priceYuan}}）</view>
       <view class="t-weak" wx:if="{{item.receiverName}}" style="margin-top:4rpx">收货人 {{item.receiverName}} {{item.receiverPhone}}</view>
       <view class="t-weak" wx:if="{{item.receiverAddress}}">{{item.receiverRegion}} {{item.receiverAddress}}</view>

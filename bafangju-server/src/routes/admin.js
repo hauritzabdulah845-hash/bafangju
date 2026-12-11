@@ -18,7 +18,7 @@ module.exports = function register(app, ctx) {
     db, audit, svc, adminAuth, loginLimiter, bizdate, wxmp, risk, coupon, ad, ladder, quarter, dividend,
     commission, earningLedger, transfer, merchant, fulfillment, orderIndex, orderArchive, withdraw, levelDomain, catalog, ops, content,
     fenToYuan, ensureWxRefund, PRIVATE_UPLOAD_DIR, UPLOAD_DIR, upload, adReward, adCenter, adminUsers,
-    refund, applyRefundResult, syncRefundOrder, contentSecurity, wxShipping, config,
+    refund, applyRefundResult, syncRefundOrder, contentSecurity, wxShipping, config, adminPromotion, financialAccounts,
   } = ctx;
 
   // ---------- 管理后台鉴权（必须先于本文件所有 /api/admin/* 路由注册） ----------
@@ -114,6 +114,13 @@ module.exports = function register(app, ctx) {
       permissions: isSuper ? adminUsers.PERM_KEYS : req.admin.permissions,
       permCatalog: adminUsers.PERMS,
     });
+  });
+
+  // 推广关系含用户信息，当前仅总账号可访问（权限映射显式标记为 super）。
+  app.get('/api/admin/promotion-members', (req, res) => {
+    const result = adminPromotion.list(db, { parentId: req.query.parentId, query: req.query.q, page: req.query.page });
+    if (!result) return res.status(404).json({ error: '用户不存在' });
+    res.json(result);
   });
 
   // ---------- 子管理员账号管理（仅总账号；守卫按 /users → super 拦截） ----------
@@ -324,6 +331,12 @@ module.exports = function register(app, ctx) {
       .slice(0, limit);
     res.json({ reviews: list });
   });
+  // 清理无效待审：素材文件已不存在的记录（早期「先检测后落盘」失败上传遗留）
+  app.post('/api/admin/content-security/purge-orphans', (req, res) => {
+    try {
+      res.json({ ok: true, ...contentSecurity.purgeOrphanReviews(db, { uploadDir: UPLOAD_DIR, operator: req.admin.username }) });
+    } catch (e) { res.status(400).json({ error: e.message }); }
+  });
   app.post('/api/admin/content-security/resolve', (req, res) => {
     try {
       const row = contentSecurity.resolveReview(db, {
@@ -368,14 +381,21 @@ module.exports = function register(app, ctx) {
       const name = upload.randomFileName(type.ext);
       const url = `/uploads/${name}`;
       // 后台素材同样先检测；后台运营位没有二次审核，因此只接受 pass，不接受待审。
+      // recordWhenTechnicalFail=false：本路径检测不通过就 422 且**不落盘**，
+      // 若仍写「待复核」记录，队列里就会留下指向不存在文件的脏记录（2026-12-07 事故）。
       const security = await contentSecurity.checkImage(db, {
         buffer: buf, mime: type.mime, mediaUrl: url, targetType: 'admin_upload',
+        recordWhenTechnicalFail: false,
       });
       if (security.status !== 'pass') {
         const risky = security.status === 'risky';
+        // 区分「图片本身不合规/超限」与「检测通道故障」，文案可执行，不再一句「稍后重试」糊弄运营
+        const tooLarge = /超出微信检测上限/.test(security.error || '');
         return res.status(422).json({
-          error: risky ? '图片未通过安全检测，请更换后重试' : '图片安全检测暂不可用，请稍后重试',
-          code: risky ? 'CONTENT_REJECTED' : 'CONTENT_REVIEW_PENDING',
+          error: risky
+            ? '图片未通过安全检测，请更换后重试'
+            : (tooLarge ? security.error : '图片安全检测通道暂不可用，请稍后重试'),
+          code: risky ? 'CONTENT_REJECTED' : (tooLarge ? 'IMAGE_TOO_LARGE' : 'CONTENT_REVIEW_PENDING'),
           reviewId: security.reviewId,
         });
       }
@@ -470,16 +490,18 @@ module.exports = function register(app, ctx) {
   app.get('/api/admin/merchants/settlement', (req, res) => {
     const merchantId = String(req.query.merchantId);
     const month = req.query.month || bizdate.monthOf(); // 北京时间 YYYY-MM
+    try { financialAccounts.assertMerchantReady(db, merchantId); }
+    catch (e) { return res.status(409).json({ error: e.message, code: 'FINANCIAL_REVIEW' }); }
     const inMonth = (ts) => bizdate.monthOfIso(ts) === month;
-    const flows = db.earningFlows.where((f) => f.userId === merchantId && inMonth(f.ts));
+    const flows = db.earningFlows.where((f) => f.userId === financialAccounts.merchantAccountId(merchantId) && inMonth(f.ts));
     const ads = db.adBookings.where((b) => b.merchantId === merchantId && inMonth(b.bookedAt || b.ts));
-    const ws = db.withdrawRequests.where((r) => r.userId === merchantId && inMonth(r.appliedAt));
+    const ws = db.withdrawRequests.where((r) => r.userId === financialAccounts.merchantAccountId(merchantId) && inMonth(r.appliedAt));
     const sum = (arr, key) => arr.reduce((s, x) => s + (x[key] || 0), 0);
     // 联盟服务费（V3.6）：券核销产生的 3%/5% 服务费，按月汇总进结算单
     const fee = coupon.serviceFeeSummary(db, { merchantId, month });
     res.json({
       merchantId, month,
-      earnedBalanceYuan: fenToYuan(sum(flows.filter((f) => f.status === 'balance'), 'fen')),
+      earnedBalanceYuan: fenToYuan(sum(flows.filter((f) => f.status === 'merchant_settle'), 'fen') - sum(flows.filter((f) => f.status === 'merchant_rollback'), 'fen')),
       earnedFrozenYuan: fenToYuan(sum(flows.filter((f) => f.status === 'frozen'), 'fen')),
       adSpendYuan: fenToYuan(sum(ads, 'feeFen')),
       withdrawAppliedYuan: fenToYuan(sum(ws, 'fen')),
@@ -776,7 +798,8 @@ module.exports = function register(app, ctx) {
   // ---------- 提现收款人 openid 绑定（后台补录） ----------
   app.post('/api/admin/withdraw/bind-receiver', (req, res) => {
     try {
-      const r = withdraw.bindReceiver(db, { ...req.body, operator: req.body.operator || 'admin' });
+      const userId = req.body.accountType === 'merchant' ? financialAccounts.assertMerchantReady(db, req.body.userId) : req.body.userId;
+      const r = withdraw.bindReceiver(db, { ...req.body, userId, operator: req.body.operator || 'admin' });
       res.json({ ok: true, ...r });
     } catch (e) { res.status(400).json({ error: e.message }); }
   });
@@ -786,7 +809,10 @@ module.exports = function register(app, ctx) {
     const receivers = {};
     const list = [...db.withdrawRequests.all()].sort((a, b) => (a.appliedAt < b.appliedAt ? 1 : -1));
     for (const r of list) {
-      if (!receivers[r.userId]) receivers[r.userId] = withdraw.receiverOf(db, r.userId);
+      if (!receivers[r.userId]) {
+        try { receivers[r.userId] = withdraw.receiverOf(db, r.userId); }
+        catch (_) { receivers[r.userId] = { bound: false, financialReview: true }; }
+      }
     }
     res.json({ requests: list, receivers });
   });
@@ -796,6 +822,12 @@ module.exports = function register(app, ctx) {
   });
 
   // 提现通道与开关核对（生产上线前自查：真实通道/mock/未配置 + 关键开关当前值）
+  // 只查微信状态，不在历史归属未明时改冻结、退回或重发。
+  app.get('/api/admin/withdraw/transfer-review', async (req, res) => {
+    try { res.json(await transfer.queryTransferForReview(db, req.query.transferId)); }
+    catch (e) { res.status(400).json({ error: e.message }); }
+  });
+
   app.get('/api/admin/withdraw/channel-status', (req, res) => {
     res.json({
       channel: transfer.transferChannelStatus(process.env),
@@ -843,7 +875,8 @@ module.exports = function register(app, ctx) {
 
   // 转账提交失败重试跑批（补齐收款人 openid 后调用）
   app.post('/api/admin/jobs/retry-transfers', (req, res) => {
-    res.json({ ok: true, results: transfer.retryFailedTransfers(db) });
+    try { res.json({ ok: true, results: transfer.retryFailedTransfers(db) }); }
+    catch (e) { res.status(400).json({ error: e.message }); }
   });
 
   // ---------- 订单 / 队位 / 免单管理 ----------

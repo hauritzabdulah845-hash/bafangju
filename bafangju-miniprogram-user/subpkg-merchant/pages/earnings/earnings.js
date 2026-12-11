@@ -29,6 +29,6 @@ Page({
         debtYuan: api.fen2yuan(e.debtFen),
         flows: e.flows.map((f) => ({ ...f, text: FLOW_TEXT[f.status] || f.status, yuan: api.fen2yuan(f.fen), timeText: formatTime(f.ts) })),
       });
-    }).catch((err) => wx.showToast({ title: err.message, icon: 'none' }));
+    }).catch((err) => { this.setData({ balanceYuan: '暂不可用', frozenYuan: '暂不可用', debtYuan: '暂不可用', flows: [] }); wx.showToast({ title: err.message, icon: 'none' }); });
   },
 });

@@ -11,8 +11,8 @@
         <view class="muted">已买 {{item.buyCount}} 次 · {{item.categoryName}}</view>
         <view class="prod-price">
           <text class="muted">下一单</text>
-          <text class="price">¥{{item.nextPayYuan}}</text>
-          <text class="muted">（第 {{item.step}} / {{item.total}} 单）</text>
+          <text class="price">{{item.pricingReview ? '待核对' : ('¥' + item.nextPayYuan)}}</text>
+          <text class="muted" wx:if="{{!item.pricingReview}}">（第 {{item.step}} / {{item.total}} 单）</text>
         </view>
       </view>
       <view class="prod-btn" bindtap="goProduct" data-id="{{item.productId}}">再来一单</view>
@@ -26,13 +26,13 @@
 
   <view class="card" wx:if="{{categories.length}}">
     <view class="row-between">
-      <text class="t1">各类商品进度</text>
+      <text class="t1">各商品独立进度</text>
       <text class="muted" bindtap="goProgress">完整进度 ›</text>
     </view>
-    <view class="cat" wx:for="{{categories}}" wx:key="categoryId">
+    <view class="cat" wx:for="{{categories}}" wx:key="productId">
       <view class="cat-head">
         <text class="cat-name">{{item.name}}</text>
-        <text class="muted">已完成 {{item.done}} / {{item.total}} 单{{item.remaining ? '，还剩 ' + item.remaining + ' 单' : '，本单买完这轮就完成了'}}</text>
+        <text class="muted">{{item.financialReview ? '历史进度待核对' : ('已完成 ' + item.done + ' / ' + item.total + ' 单')}}</text>
       </view>
       <view class="bar"><view class="bar-fill" style="width:{{item.done * 100 / item.total}}%"></view></view>
     </view>

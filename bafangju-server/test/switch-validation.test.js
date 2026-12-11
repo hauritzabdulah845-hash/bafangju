@@ -92,11 +92,11 @@ test('高-5：calcCommission 比例和>1 产生负平台份额时抛错，不再
 test('高-5：runQuarterPayout 在 ratio 被直写为 2 时入账前抛错，用户未得款、储备未扣', () => {
   const db = createStore();
   db.users.insert({ id: 'u1', nickname: 'u1' });
+  require('./helpers/quarter-level')(db, 'u1');
   quarter.reserveDeposit(db, { source: 'trade_service_fee', fen: 100000, ref: 'seed' });
-  db.quarterEligibility.insert({
-    quarter: '2026Q1', userId: 'u1', level: 'V1', eligible: true,
-    quarterConsumptionFen: 100000, activeUserRatio: 0.5, adSpendFen: 0, ts: new Date().toISOString(),
-  });
+  db.orders.insert({ userId: 'u1', payType: 'WX_PAY', status: 'paid', paidFen: 600000, createdAt: '2026-02-01T00:00:00.000Z' });
+  db.activitySnapshots.insert({ userId: 'u1', date: '2026-02-02', active: true });
+  svc.runQuarterAssessment(db, { quarterLabel: '2026Q1' });
   db.switches.set('reserveDistributableRatio', 2); // 绕过路由校验的存量坏数据
   assert.throws(() => svc.runQuarterPayout(db, { quarterLabel: '2026Q1' }), /储备|比例|poolFen/);
   assert.strictEqual(db.dividendPayouts.all().length, 0);

@@ -8,6 +8,8 @@ Page({
   data: {
     profile: null,
     earnings: [],
+    downgrade: false, // 降级审核模式：分享不带邀请参数（合规），此模式下分享不会产生邀请绑定
+    shareRewards: [], // 分享奖励记录（好友绑定成功 +N 贡献值）
     withdrawYuan: '0.00',
     withdrawEnabled: false,
     limits: null,
@@ -26,12 +28,14 @@ Page({
   },
   load() {
     const userId = app.globalData.userId;
+    this.setData({ downgrade: !!app.globalData.downgrade });
     api.get('/api/user/promotion/profile?userId=' + userId).then((p) => this.setData({
       profile: p,
       withdrawYuan: api.fen2yuan(p.balanceFen),
       withdrawEnabled: p.withdrawEnabled,
     }));
     // 提现限额读服务端开关（拒审根因修复：不再写死金额，后台改开关后文案不失实）
+    this.setData({ limits: null });
     api.get('/api/user/withdraw/status?userId=' + userId).then((s) => this.setData({
       limits: s.limits ? { perTxn: api.fen2yuan(s.limits.perTxnFen), daily: api.fen2yuan(s.limits.dailyFen), min: api.fen2yuan(s.limits.minFen) } : null,
     })).catch(() => {});
@@ -39,6 +43,10 @@ Page({
       // timeText 为本地可读时间；原始 ts 字段保持服务端原值不动
       earnings: (d.flows || []).map((f) => ({ ...f, yuan: f.yuan, text: f.status === 'balance' ? '已到账' : '待结算', timeText: time.formatTime(f.ts) })),
     }));
+    // 分享奖励记录：好友点开分享并绑定成功后，这里会出现一条 +N 贡献值记录
+    api.get('/api/user/promotion/share-rewards?userId=' + userId).then((list) => this.setData({
+      shareRewards: (list || []).map((f) => ({ ...f, timeText: time.formatTime(f.ts) })),
+    })).catch(() => {});
     // 小程序码：服务端已配置 AppID/Secret 时返回真实码（url + base64），否则 devMode 占位
     this.setData({ qrLoading: true });
     api.get('/api/user/promotion/qrcode?userId=' + userId)
@@ -89,7 +97,7 @@ Page({
   },
   // 降级模式分享不带推广参数（auditDowngrade 生效时不推广）
   onShareAppMessage() {
-    if (app.globalData.downgrade) return { title: '八方聚共享平台', path: '/pages/index/index' };
+    if (app.globalData.downgrade || !app.globalData.userId) return { title: '八方聚共享平台', path: '/pages/index/index' };
     return {
       title: '八方聚共享平台 · 阶梯优惠商城',
       path: '/pages/index/index?inviter=' + app.globalData.userId,
@@ -105,7 +113,7 @@ Page({
     const code = String(this.data.bindCodeInput || '').trim();
     if (!code) return wx.showToast({ title: '请输入好友邀请码', icon: 'none' });
     this.setData({ bindingCode: true });
-    api.post('/api/user/bind-referral', { userId: app.globalData.userId, inviterUserId: code })
+    api.post('/api/user/bind-referral', { userId: app.globalData.userId, inviterCode: code })
       .then(() => {
         wx.showToast({ title: '绑定成功', icon: 'success' });
         this.setData({ bindCodeInput: '', 'profile.hasInviter': true });

@@ -98,7 +98,9 @@ function request(method, path, data, retried) {
           reject(new Error('登录已失效，请重新登录'));
           return;
         }
-        reject(new Error((res.data && res.data.error) || ('HTTP ' + res.statusCode)));
+        const error = new Error((res.data && res.data.error) || ('HTTP ' + res.statusCode));
+        error.statusCode = res.statusCode;
+        reject(error);
       },
       fail: (err) => {
         const raw = String((err && err.errMsg) || '网络错误');

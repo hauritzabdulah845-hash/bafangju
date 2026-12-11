@@ -398,7 +398,7 @@ const TABLE_DEFS = [
   ['users'], ['categories'], ['products'], ['orders'], ['snapshots'], ['progress'],
   ['commissionRecords'], ['earnings'], ['earningFlows'], ['dividendPoolFlows'], ['platformFlows'], ['queueSlots'],
   ['dividendPayouts'], ['activitySnapshots'], ['reserveFlows'], ['quarterEligibility'],
-  ['contributions'], ['contributionFlows'], ['messages'], ['taskRecords'],
+  ['quarterAssessments'], ['contributions'], ['contributionFlows'], ['messages'], ['taskRecords'],
   ['withdrawRequests'], ['withdrawTransfers'], ['merchants'], ['coupons'], ['couponClaims'], ['allianceOrders'], ['couponRedemptions'],
   ['adSlots'], ['adBookings'], ['adEvents'], ['leaderPoolFlows'], ['quarterPayouts'],
   ['merchantApplications'], // 商家入驻申请（资质审核：pending_review -> approved/rejected）
@@ -444,6 +444,7 @@ function createStore(options = {}) {
     activitySnapshots: mk('activitySnapshots'), // 用户活跃 T-1 快照
     reserveFlows: mk('reserveFlows'),  // 储备专户流水
     quarterEligibility: mk('quarterEligibility'), // 季度分红资格快照
+    quarterAssessments: mk('quarterAssessments'), // 完整核算批次（含零候选）
     contributions: mk('contributions'), // 贡献值账户（只记权重，无兑付）
     contributionFlows: mk('contributionFlows'),
     messages: mk('messages'),

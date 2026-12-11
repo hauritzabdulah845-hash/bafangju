@@ -12,7 +12,7 @@ Page({
     const userId = app.globalData.userId;
     api.get('/api/return-plans?userId=' + userId).then((d) => {
       const list = (d.progress || []).map((p) => {
-        const voided = p.status === 'voided';
+        const voided = p.status === 'voided' || p.financialReview;
         // 阶梯价表由后端按「该类目最近成交商品标价 + 当前步位」算出，前端只做格式化
         const nextPayYuan = p.nextPayFen != null ? api.fen2yuan(p.nextPayFen) : '';
         const refYuan = p.refPriceFen != null ? api.fen2yuan(p.refPriceFen) : '';
@@ -25,7 +25,7 @@ Page({
           nextPayYuan,
           refYuan,
           savedYuan: diffFen > 0 ? api.fen2yuan(diffFen) : '',
-          stepText: voided ? '已作废' : '第 ' + p.step + ' 步 / 共 ' + p.total + ' 步',
+          stepText: p.financialReview ? '历史进度待核对' : voided ? '已作废' : '第 ' + p.step + ' 步 / 共 ' + p.total + ' 步',
           pct: Math.min(100, Math.max(0, pct)),
           chips: voided ? [] : L.chipWindow(p.ladder, p.step, p.n, p.total),
           hint: voided ? '退款后该周期进度已重置' : L.stageHint(p.step, p.n),
@@ -37,7 +37,7 @@ Page({
         .filter((p) => !p.voided && p.chips.length)
         .sort((a, b) => (b.step - a.step) || (b.done - a.done));
       const current = ranked[0] || null;
-      const others = list.filter((p) => !current || p.categoryId !== current.categoryId);
+      const others = list.filter((p) => !current || p.productId !== current.productId);
 
       this.setData({ savedYuan: api.fen2yuan(d.savedFen), progress: list, current, others });
     }).catch(() => {});

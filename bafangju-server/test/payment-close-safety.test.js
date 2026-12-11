@@ -57,7 +57,7 @@ test('微信查单已付款只在金额和交易号正确时入账，重复处�
     await ctx.reconcileExpiredWxOrder(order.id);
     assert.equal(order.status, 'paid');
     await ctx.reconcileExpiredWxOrder(order.id);
-    assert.equal(db.progress.get('user:cat').done, 1);
+    assert.equal(db.progress.get(svc.productProgressKey('user', 'product')).done, 1);
   } finally { pay.getPayProvider = original; }
 });
 

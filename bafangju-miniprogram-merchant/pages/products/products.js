@@ -25,6 +25,10 @@ Page({
     detailImages: [],
     sellingPoint: '',
     description: '',
+    // 预约型商品字段：库存（空=不限）、核销有效期天数（空=长期有效）、下单须选服务日期
+    stock: '',
+    verifyValidDays: '',
+    requireServiceDate: false,
     uploading: false,
     uploadingDetail: false,
     submitting: false,
@@ -49,6 +53,10 @@ Page({
             : p.status === 'pending_review' ? 'accent'
             : p.status === 'rejected' ? 'danger' : 'gray',
           deliveryText: p.deliveryType === 'store' ? '到店自提/核销' : '快递到家',
+          // 预约字段摘要（列表小字；stock==null 表示不限库存不显示）
+          stockText: p.stock == null ? '' : '库存 ' + p.stock,
+          verifyText: p.verifyValidDays ? '凭码 ' + p.verifyValidDays + ' 天有效' : '',
+          requireDateText: p.requireServiceDate ? '需选服务日期' : '',
         })),
         loading: false,
       });
@@ -141,13 +149,18 @@ Page({
       detailImages: (Array.isArray(p.detailImages) ? p.detailImages : []).map((url) => ({ url, full: api.BASE_URL + url })),
       sellingPoint: p.sellingPoint || '',
       description: p.description || '',
+      stock: p.stock == null ? '' : String(p.stock),
+      verifyValidDays: p.verifyValidDays == null ? '' : String(p.verifyValidDays),
+      requireServiceDate: !!p.requireServiceDate,
     });
     wx.pageScrollTo({ scrollTop: 0 });
   },
+  onRequireDate(e) { this.setData({ requireServiceDate: !!e.detail.value }); },
   cancelEdit() {
     this.setData({
       editingId: '', name: '', priceYuan: '', costYuan: '', imageUrl: '', imageFull: '',
       detailImages: [], sellingPoint: '', description: '', deliveryIndex: 0,
+      stock: '', verifyValidDays: '', requireServiceDate: false,
     });
   },
   submit() {
@@ -160,6 +173,21 @@ Page({
     if (priceFen === null || priceFen <= 0) { wx.showToast({ title: '售价需大于0，最多两位小数', icon: 'none' }); return; }
     if (costFen === null) { wx.showToast({ title: '请填写成本，最多两位小数', icon: 'none' }); return; }
     if (costFen >= priceFen) { wx.showToast({ title: '成本价需低于售价', icon: 'none' }); return; }
+    // 预约字段解析：留空 = 不限库存 / 长期有效（发送 null，服务端按「清空」语义处理）
+    const stockRaw = String(d.stock == null ? '' : d.stock).trim();
+    let stock = null;
+    if (stockRaw !== '') {
+      const n = Number(stockRaw);
+      if (!Number.isSafeInteger(n) || n < 0) { wx.showToast({ title: '库存须为非负整数（留空=不限）', icon: 'none' }); return; }
+      stock = n;
+    }
+    const vdRaw = String(d.verifyValidDays == null ? '' : d.verifyValidDays).trim();
+    let verifyValidDays = null;
+    if (vdRaw !== '') {
+      const n = Number(vdRaw);
+      if (!Number.isSafeInteger(n) || n < 1 || n > 365) { wx.showToast({ title: '核销有效期须为 1~365 天（留空=长期）', icon: 'none' }); return; }
+      verifyValidDays = n;
+    }
     const body = {
       categoryId: d.categories[d.catIndex].id,
       name: d.name.trim(),
@@ -170,6 +198,9 @@ Page({
       detailImages: d.detailImages.map((x) => x.url),
       sellingPoint: d.sellingPoint.trim(),
       description: d.description.trim(),
+      stock,
+      verifyValidDays,
+      requireServiceDate: !!d.requireServiceDate,
     };
     this.setData({ submitting: true });
     const req = d.editingId

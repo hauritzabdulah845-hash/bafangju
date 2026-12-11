@@ -10,6 +10,7 @@
  */
 const { audit } = require('../store');
 const wxmp = require('./wxmp');
+const imageCheckCopy = require('./imageCheckCopy');
 
 class ContentSecurityError extends Error {
   constructor(message, code = 'CONTENT_NOT_APPROVED') {
@@ -145,22 +146,48 @@ async function checkText(db, {
   return { status, reviewId: row && row.id, provider, label, error };
 }
 
-/** 图片检测：生产走微信 img_sec_check（同步）；开发直接通过。异常进入待审。 */
+/**
+ * 图片检测：生产走微信 img_sec_check（同步）；开发直接通过。异常进入待审。
+ *
+ * 检测副本（2026-12-07 修复）：微信只收 ≤1MB、≤750×1334、PNG/JPG/GIF。
+ * 原图超限时先降采样成合规 JPEG 副本再送检（**原图不因此降质，仍按原规格落盘**），
+ * 避免手机直出照片被 45002/40006 判为「检测失败」而卡住上传与上架。
+ *
+ * recordWhenTechnicalFail=false：技术性失败（送检都没成功）不写待审记录。
+ * 后台素材路径专用——那里检测不通过就直接 422 不落盘，写了只会留下指向空文件的脏记录。
+ */
 async function checkImage(db, {
   buffer, mime = 'image/jpeg', mediaUrl = '', targetType = 'upload', targetId = '',
-  fetchImpl = globalThis.fetch, forceProvider = '',
+  fetchImpl = globalThis.fetch, forceProvider = '', recordWhenTechnicalFail = true,
 } = {}) {
   let status = 'pass';
   let provider = 'local';
   let error = '';
+  let sentAs = '';
   if (isProd() || forceProvider === 'wechat') {
     provider = 'wechat';
     try {
       const cfg = wxmp.getConfig(db);
       if (!cfg.appid || !cfg.secret) throw new Error('微信内容安全未配置 AppID/AppSecret');
       const token = await wxmp.getAccessToken(cfg, fetchImpl);
+      // 超限图先降采样出检测副本；无法解码（WEBP/GIF）时给出可执行的错误文案
+      let sendBuf = Buffer.from(buffer);
+      let sendMime = mime;
+      const size = imageCheckCopy.parseImageSize(sendBuf);
+      if (imageCheckCopy.exceedsCheckLimit(sendBuf, size)) {
+        const copy = imageCheckCopy.makeCheckCopy(sendBuf);
+        if (!copy) {
+          throw new Error(
+            `图片超出微信检测上限（≤1MB、≤${imageCheckCopy.CHECK_MAX_WIDTH}×${imageCheckCopy.CHECK_MAX_HEIGHT} 像素）`
+            + `且无法自动压缩（${(size && size.format) || '未知格式'}），请改用 JPG/PNG 或压缩后重试`
+          );
+        }
+        sendBuf = copy.buffer;
+        sendMime = copy.mime;
+        sentAs = `副本${copy.width}x${copy.height}/${Math.round(sendBuf.length / 1024)}KB`;
+      }
       const form = new FormData();
-      form.append('media', new Blob([buffer], { type: mime }), 'upload.jpg');
+      form.append('media', new Blob([sendBuf], { type: sendMime }), sendMime === 'image/png' ? 'upload.png' : 'upload.jpg');
       const res = await fetchImpl(`https://api.weixin.qq.com/wxa/img_sec_check?access_token=${encodeURIComponent(token)}`, {
         method: 'POST', body: form,
       });
@@ -173,16 +200,17 @@ async function checkImage(db, {
       error = String((e && e.message) || e).slice(0, 300);
     }
   }
-  const row = saveReview(db, {
+  const record = !(status === 'review' && recordWhenTechnicalFail === false);
+  const row = record ? saveReview(db, {
     kind: 'image', targetType, targetId: String(targetId || ''), mediaUrl,
     status, provider, error,
-  });
+  }) : null;
   if (status !== 'pass') {
     audit(db, 'system', 'content.image_review', {
-      reviewId: row && row.id, targetType, targetId, mediaUrl, status, error,
+      reviewId: row && row.id, targetType, targetId, mediaUrl, status, error, sentAs, recorded: record,
     });
   }
-  return { status, reviewId: row && row.id, provider, error };
+  return { status, reviewId: row && row.id, provider, error, sentAs };
 }
 
 /** 视频等暂不接同步检测的媒体：进入人工待审队列，后台放行后才可被业务引用。 */
@@ -283,6 +311,28 @@ async function assertTexts(db, fields = [], common = {}) {
   return out;
 }
 
+/**
+ * 清理「无效待审」：mediaUrl 指向的本地文件已不存在，且不是风险/已处理状态的记录。
+ * 成因：早期后台上传是「先检测、后落盘」，检测失败直接 422 不落盘，却已写入待审记录。
+ * 这类记录无法放行（没有素材可放行），只会污染队列，故提供一次性清理入口。
+ */
+function purgeOrphanReviews(db, { uploadDir, operator = 'admin', fs = require('node:fs'), path = require('node:path') } = {}) {
+  if (!uploadDir) throw new Error('缺少上传目录');
+  let purged = 0;
+  let kept = 0;
+  for (const r of db.contentReviews.where((x) => x.status === 'review' && x.mediaUrl)) {
+    const m = String(r.mediaUrl).match(/^\/uploads\/([0-9a-fA-F-]+\.(?:png|jpg|jpeg|webp))$/i);
+    if (!m) { kept += 1; continue; } // 外链或非标准路径：不动
+    if (fs.existsSync(path.join(uploadDir, m[1]))) { kept += 1; continue; } // 文件在：正常待审
+    db.contentReviews.delete(r.id);
+    purged += 1;
+    audit(db, operator, 'content.review_purged_orphan', {
+      reviewId: r.id, mediaUrl: r.mediaUrl, targetType: r.targetType, error: r.error,
+    });
+  }
+  return { purged, kept };
+}
+
 /** 后台人工复核：通过/驳回；驳回时联动下架已关联业务对象。 */
 function resolveReview(db, { id, approved, note = '', operator = 'admin', actorId = '' } = {}) {
   const row = db.contentReviews.get(String(id));
@@ -363,5 +413,6 @@ module.exports = {
   approveMediaForPublish,
   latestMediaReview,
   resolveReview,
+  purgeOrphanReviews,
   normalizeSuggest,
 };

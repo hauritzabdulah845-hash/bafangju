@@ -27,7 +27,7 @@ Page({
         balanceYuan: api.fen2yuan(e.balanceFen),
         frozenYuan: api.fen2yuan(e.frozenFen),
       }))
-      .catch(() => {});
+      .catch(() => this.setData({ balanceYuan: '暂不可用', frozenYuan: '暂不可用' }));
     api.get('/api/merchant/withdraw/status', { merchantId })
       .then((w) => this.setData({ withdrawEnabled: !!w.withdrawEnabled }))
       .catch(() => {});

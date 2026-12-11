@@ -7,7 +7,7 @@ const PANE_PERM = {
   orders: 'orders', catalog: 'catalog', merchants: 'merchants', adCenter: 'adCenter', content: 'content',
   withdraw: 'withdraw', queue: 'queue', reserve: 'reserve', jobs: 'jobs',
   switches: 'switches', risk: 'risk', messages: 'messages', settings: 'settings', audit: 'audit',
-  users: '__super',
+  users: '__super', promotion: '__super',
 };
 function can(perm) {
   if (MY.role === 'super' || MY.permissions === 'all') return true;
@@ -171,7 +171,7 @@ function copySecret() {
 }
 
 // ==================== 常量 ====================
-const S = { indirectReferralEnabled: '间接邀请奖励（默认关）', queueDividendEnabled: '排队分红发放', auditDowngrade: '审核期降级（隐藏分红/团队入口）', freeOrderRefundEnabled: '老免单订单退款通道', contributionValuePublishEnabled: '贡献值参考价值公示' };
+const S = { indirectReferralEnabled: '间接邀请奖励（默认关）', queueDividendEnabled: '排队分红发放', financialSafetyHold: '财务安全暂停（开启即暂停）', auditDowngrade: '审核期降级（隐藏分红/团队入口）', freeOrderRefundEnabled: '老免单订单退款通道', contributionValuePublishEnabled: '贡献值参考价值公示' };
 const yuan = (fen) => '¥' + ((fen || 0) / 100).toFixed(2);
 const PAY = { WX_PAY: ['微信支付', 'blue'], FREE: ['免单·历史', 'gold'] };
 const OST = { pending_pay: ['待支付', ''], paid: ['已支付', 'green'], shipped: ['已发货', 'green'], done: ['已完成', 'green'], refunded: ['已退款', 'danger'], cancelled: ['已取消', ''] };
@@ -250,7 +250,7 @@ document.querySelectorAll('.sidebar .tab').forEach((t) => t.onclick = () => {
     withdraw: () => { loadWithdraws(); loadTransfers(); loadRewardWithdrawals(); },
     adCenter: () => { loadAdRewardPane(); loadAds(); },
     merchants: () => { loadMerchants(); loadEntryApps(); loadAlliance(); loadFeeBills(); },
-    users: loadAdminUsers, content: loadContent, risk: loadRisk, jobs: loadJobs,
+    users: loadAdminUsers, promotion: loadPromotion, content: loadContent, risk: loadRisk, jobs: loadJobs,
     messages: loadMessages, settings: loadSettings, audit: loadAudit,
     // 兜底式加载：这两个面板之前没有加载入口，切过去只见空白卡片
     switches: () => loadSwitches(),
