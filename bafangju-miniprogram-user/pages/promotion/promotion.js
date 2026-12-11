@@ -104,7 +104,11 @@ Page({
     };
   },
   copyCode() {
-    const code = (this.data.profile && this.data.profile.inviteCode) || String(app.globalData.userId);
+    const code = this.data.profile && this.data.profile.inviteCode;
+    if (!code) {
+      wx.showToast({ title: '邀请码加载中，请稍候', icon: 'none' });
+      return;
+    }
     wx.setClipboardData({ data: code });
   },
   onBindCodeInput(e) { this.setData({ bindCodeInput: e.detail.value }); },
