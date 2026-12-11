@@ -182,7 +182,7 @@
     <ul class="rule-list">
       <li>钱全部按"分"记账；佣金走平台收益账户结算，<b>不使用微信分账</b>（微信有 30% 上限）。</li>
       <li>以前的老免单订单不走微信支付（单独记账、单独对账；新规则下已不再产生）。</li>
-      <li>提现为平台转账到微信：单笔最多 500 元、单人单日最多 2000 元，需用户确认收款，超时退回重发。</li>
+      <li>提现为平台转账到微信：起提 0.10 元（商户平台单笔最低须调到 0.10）、单笔最多 1999 元自动拆笔同日发放、单人单日最多 20000 元，需用户确认收款，超时退回重发。</li>
       <li>贡献值只用来算活跃度和公示参考价值，<b>不能换现金、不能转让</b>；唯一兑现通道是季度分红。</li>
     </ul>
   </div>
@@ -600,12 +600,12 @@
 
     <div class="sw-param-grid">
       <div class="prod-field">
-        <label><span>最低起提门槛（元）</span><span class="muted">建议 0.30</span></label>
-        <input id="swMinWithdrawYuan" type="text" inputmode="decimal" placeholder="如 0.30">
+        <label><span>奖励最低起提（元）</span><span class="muted">默认 0.10，与微信通道对齐</span></label>
+        <input id="swMinWithdrawYuan" type="text" inputmode="decimal" placeholder="如 0.10">
       </div>
       <div class="prod-field">
-        <label><span>单次提现上限（元）</span><span class="muted">默认 2000</span></label>
-        <input id="swMaxWithdrawYuan" type="text" inputmode="decimal" placeholder="如 2000">
+        <label><span>奖励单次提现上限（元）</span><span class="muted">默认 1999，须小于 2000</span></label>
+        <input id="swMaxWithdrawYuan" type="text" inputmode="decimal" placeholder="如 1999">
       </div>
       <div class="prod-field">
         <label><span>入账冻结冷却（小时）</span><span class="muted">0 = 即时可提</span></label>

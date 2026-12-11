@@ -2,8 +2,8 @@
 /**
  * 提现与结算（商家转账，V3.3 §4.5/§6/待确认 19）—— 合规要点：
  * - 分佣不入微信分账，累计在收益账户余额；提现走"商家转账"通道（真实 API 见 transfer.js，本层做记账与限额）；
- * - 申请后系统自动发放（无人工审核前置）：单笔上限（默认 500 元）自动拆笔同日发完，
- *   单日单用户上限（默认 2000 元）超出部分次日自动发放；异常单（挂账等）申请时拦截，管理员可驳回退回；
+ * - 申请后系统自动发放（无人工审核前置）：单笔上限（默认 1999 元，<2000 避开通道加密姓名要求）自动拆笔同日发完，
+ *   单日单用户上限（默认 20000 元，微信通道上限）超出部分次日自动发放；异常单（挂账等）申请时拦截，管理员可驳回退回；
  * - 每笔转账后进入"待用户确认收款"状态（微信官方确认页，24 小时），超时未确认 → 退回余额并自动重发；
  * - 有挂账（debtFen>0 / withdrawBlocked）的账户禁止提现（§4.7 退款扣回护栏）；
  * - 全链路幂等 + 审计，账实分离：本模块只改记账余额，真实资金变动由转账回执驱动。
@@ -172,6 +172,34 @@ function rejectWithdrawInner(db, { requestId, note, operator = 'admin' }) {
   return { request: req, refundFen };
 }
 
+
+/**
+ * 转账提交失败（同步抛错 / 微信异步拒单）自动退回：金额回可提现余额并释放冻结。
+ * 幂等：以 refundedAt 为退回标记，重复调用不重复退钱；已确认/已退回终态不处理。
+ */
+function refundSubmitFailedTransfer(db, { transferId, error } = {}) {
+  return db.transaction(() => {
+    const t = db.withdrawTransfers.get(transferId);
+    if (!t) throw new Error('转账记录不存在');
+    if (t.refundedAt) return { refunded: false, alreadyRefunded: true, transfer: t };
+    if (['confirmed', 'expired_refunded'].includes(t.status)) return { refunded: false, alreadyRefunded: false, transfer: t };
+    financialAccounts.assertUnambiguous(db, t.userId);
+    t.status = 'submit_failed';
+    t.submitError = String((error && error.message) || error || t.submitError || '转账提交失败');
+    const acc = db.earnings.get(t.userId);
+    if (acc) {
+      acc.balanceFen += t.fen;
+      acc.withdrawFrozenFen = Math.max(0, (acc.withdrawFrozenFen || 0) - t.fen);
+    }
+    t.refundedAt = new Date().toISOString();
+    db.earningFlows.insert({ userId: t.userId, fen: t.fen, status: 'withdraw_submit_fail_refund', ref: `withdraw:${t.requestId}`, ts: new Date().toISOString() });
+    pushMsg(db, t.userId, 'withdraw_failed', '提现打款失败',
+      `${(t.fen / 100).toFixed(2)} 元打款失败，金额已自动退回可提现余额，可重新申请。`);
+    audit(db, 'system', 'withdraw.submit_fail_refund', { transferId: t.id, requestId: t.requestId, fen: t.fen, error: t.submitError });
+    return { refunded: true, alreadyRefunded: false, transfer: t };
+  });
+}
+
 /**
  * 对"发放中"提现单执行拆笔发放（幂等：按单内已发笔数推进）。
  * 返回 { issuedFen, deferredFen, done }。
@@ -232,20 +260,8 @@ function issueQueuedWithdrawalsInner(db, { requestId, date }) {
     // 真实转账通道挂接时自动提交（wechat provider；mock/未挂接保持记账即发放）
     if (typeof db._transferHook === 'function') {
       try { db._transferHook(t); } catch (e) {
-        t.status = 'submit_failed';
-        t.submitError = String(e.message || e);
-        // 拒审根因修复：同步抛错 = 转账确定未提交微信（如通道未配置），金额自动退回
-        // 可提现余额并释放冻结，不卡「提交失败」；异步失败（已提交待回执）仍走重试/查单
-        const acc2 = db.earnings.get(req.userId);
-        if (acc2) {
-          acc2.balanceFen += fen;
-          acc2.withdrawFrozenFen = Math.max(0, (acc2.withdrawFrozenFen || 0) - fen);
-        }
-        t.refundedAt = new Date().toISOString();
-        db.earningFlows.insert({ userId: req.userId, fen, status: 'withdraw_submit_fail_refund', ref: `withdraw:${requestId}`, ts: new Date().toISOString() });
-        pushMsg(db, req.userId, 'withdraw_failed', '提现打款失败',
-          `${(fen / 100).toFixed(2)} 元打款失败，金额已自动退回可提现余额，可重新申请。`);
-        audit(db, 'system', 'withdraw.submit_fail_refund', { transferId: t.id, requestId, fen, error: t.submitError });
+        // 同步抛错 = 转账确定未提交微信（如通道未配置），金额自动退回不卡「提交失败」
+        refundSubmitFailedTransfer(db, { transferId: t.id, error: e });
       }
     }
     // 中-14：发放补写 earningFlows（备忘流水：余额已在申请时 withdraw_freeze 扣减，
@@ -387,4 +403,4 @@ function withdrawStatus(db, userId) {
   };
 }
 
-module.exports = { applyWithdraw, approveWithdraw, rejectWithdraw, issueQueuedWithdrawals, assertMerchantPayable, confirmTransfer, expireStaleTransfers, expireOneTransfer, dailyIssuedFen, withdrawStatus, bindReceiver, receiverOf };
+module.exports = { applyWithdraw, approveWithdraw, rejectWithdraw, issueQueuedWithdrawals, refundSubmitFailedTransfer, assertMerchantPayable, confirmTransfer, expireStaleTransfers, expireOneTransfer, dailyIssuedFen, withdrawStatus, bindReceiver, receiverOf };
