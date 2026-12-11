@@ -84,9 +84,9 @@
         <view class="wd-meta">{{item.appliedAt}}{{item.transferNo ? ' · 单号 ' + item.transferNo : ''}}{{item.voucherNo ? ' · 凭证 ' + item.voucherNo : ''}}{{item.reviewNote ? ' · ' + item.reviewNote : ''}}</view>
       </view>
       <view class="wd-status ws-{{item.status}}">
-        {{item.status === 'pending_confirm' ? '待确认收款' : item.status === 'paid' ? '已到账' : item.status === 'rejected' ? '已退回' : item.status === 'failed' ? '打款失败' : '打款处理中'}}
+        {{item.status === 'pending_confirm' && (item.submissionState === 'unknown' || item.submissionState === 'submitting') ? '转账结果待查' : item.status === 'pending_confirm' ? '待确认收款' : item.status === 'paid' ? '已到账' : item.status === 'rejected' ? '已退回' : item.status === 'failed' ? '打款失败' : '打款处理中'}}
       </view>
-      <view class="wd-confirm" wx:if="{{item.status === 'pending_confirm'}}" bindtap="confirmWithdraw" data-id="{{item.id}}" data-package="{{item.packageInfo}}">确认收款</view>
+      <view class="wd-confirm" wx:if="{{item.status === 'pending_confirm'}}" bindtap="confirmWithdraw" data-id="{{item.id}}" data-package="{{item.packageInfo}}">{{item.submissionState === 'unknown' || item.submissionState === 'submitting' ? '查询状态' : '确认收款'}}</view>
     </view>
   </view>
 

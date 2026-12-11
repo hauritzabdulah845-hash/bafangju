@@ -486,6 +486,16 @@ module.exports = function register(app, ctx) {
     res.json([...db.riskAlerts.all()].sort((a, b) => (a.ts < b.ts ? 1 : -1)));
   });
 
+  // 仅供核对，不自动修账或付款；包含暂停、旧归属或异常导致的漏入账。
+  app.get('/api/admin/merchants/unsettled-orders', (req, res) => {
+    res.set('Cache-Control', 'private, no-store');
+    const rows = db.orders.where(o => o.status === 'done' && !o.merchantSettledAt)
+      .map(o => ({ orderId: o.id, merchantId: o.merchantId || null, doneAt: o.doneAt || o.completedAt || null,
+        progressReview: !!o.progressReview }))
+      .sort((a, b) => String(a.doneAt || '').localeCompare(String(b.doneAt || '')));
+    res.json({ count: rows.length, orders: rows.slice(0, 200), truncated: rows.length > 200 });
+  });
+
   // 实时读取商家货款日流水（北京时间），不自动付款，也不是银行对账单。
   app.get('/api/admin/merchants/daily-settlement', (req, res) => {
     try { res.json(commission.merchantDailyLedger(db, req.query.merchantId, req.query.date || bizdate.today())); }

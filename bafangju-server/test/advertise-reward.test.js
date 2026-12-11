@@ -215,41 +215,27 @@ describe('提现状态机', () => {
     assert.ok(db.auditLogs.items.some((x) => x.action === 'adReward.withdraw_pay' && x.actorId === 'uid_b'),
       '审计同时记录不可变账号 ID');
   });
-  test('通道返回 RTMOCK 流水号：保持待复核可重试，修复通道后同一单可再次打款', async () => {
-    const db = setup();
-    richUser(db, 15000);
+  test('通道返回无效流水号：保留待查，不退款也不再次提交', async () => {
+    const db = setup(); richUser(db, 15000);
     db._rewardTransferHook = () => ({ transferNo: 'RTMOCK123' });
     const w = adReward.applyRewardWithdraw(db, { userId: 'w1', fen: 12000 });
     await adReward.approveRewardWithdraw(db, { withdrawalId: w.withdrawal.id, operator: 'admin_a', operatorId: 'uid_a' });
-    await assert.rejects(
-      () => adReward.payRewardWithdraw(db, { withdrawalId: w.withdrawal.id, operator: 'admin_b', operatorId: 'uid_b' }),
-      /流水号/,
-    );
-    const after = db.rewardWithdrawals.get(w.withdrawal.id);
-    assert.strictEqual(after.status, 'approved', '保持待复核打款，可重试');
-    assert.match(after.lastPayError, /流水号/);
-    assert.strictEqual(db.users.get('w1').cashBalanceFen, 3000, '不因未核实而退款');
-    assert.strictEqual(db.cashLedger.where((l) => l.bizType === 'withdraw_paid').length, 0, '未写终态流水');
-    // M8：通道恢复后重试成功，不会重复冻结/退款
-    db._rewardTransferHook = async () => ({ transferNo: 'WX202611140010' });
-    const retried = await adReward.payRewardWithdraw(db, {
-      withdrawalId: w.withdrawal.id, operator: 'admin_b', operatorId: 'uid_b',
-    });
-    assert.strictEqual(retried.status, 'paid');
-    assert.strictEqual(retried.transferNo, 'WX202611140010');
+    const after = await adReward.payRewardWithdraw(db, { withdrawalId: w.withdrawal.id, operator: 'admin_b', operatorId: 'uid_b' });
+    assert.strictEqual(after.status, 'pending_confirm');
+    assert.strictEqual(after.submissionState, 'unknown');
+    assert.strictEqual(db.users.get('w1').cashBalanceFen, 3000);
+    assert.strictEqual(db.cashLedger.where(l => l.bizType === 'withdraw_paid').length, 0);
+    await assert.rejects(() => adReward.payRewardWithdraw(db, { withdrawalId: w.withdrawal.id, operator: 'admin_b', operatorId: 'uid_b' }), /初审通过/);
   });
-  test('通道失败：置 failed 且资金退回余额', async () => {
-    const db = setup();
-    richUser(db, 15000);
+  test('通道超时：结果不明，保留冻结待查', async () => {
+    const db = setup(); richUser(db, 15000);
     db._rewardTransferHook = async () => { throw new Error('通道超时'); };
     const w = adReward.applyRewardWithdraw(db, { userId: 'w1', fen: 12000 });
     await adReward.approveRewardWithdraw(db, { withdrawalId: w.withdrawal.id, operator: 'admin_a', operatorId: 'uid_a' });
-    const after = await adReward.payRewardWithdraw(db, {
-      withdrawalId: w.withdrawal.id, operator: 'admin_b', operatorId: 'uid_b',
-    });
-    assert.strictEqual(after.status, 'failed');
-    assert.strictEqual(db.users.get('w1').cashBalanceFen, 15000);
-    assert.ok(db.auditLogs.items.some((x) => x.action === 'adReward.withdraw_pay_failed' && /通道超时/.test(x.detail)));
+    const after = await adReward.payRewardWithdraw(db, { withdrawalId: w.withdrawal.id, operator: 'admin_b', operatorId: 'uid_b' });
+    assert.strictEqual(after.status, 'pending_confirm'); assert.strictEqual(after.submissionState, 'unknown');
+    assert.strictEqual(db.users.get('w1').cashBalanceFen, 3000);
+    assert.ok(db.auditLogs.items.some(x => x.action === 'adReward.withdraw_submit_unknown'));
   });
   test('审核驳回：冻结退回余额', () => {
     const db = setup();
@@ -287,21 +273,15 @@ describe('提现状态机', () => {
     assert.strictEqual(db.users.get('w1').cashBalanceFen, 15000);
     assert.ok(db.auditLogs.items.some((x) => x.action === 'adReward.withdraw_auto_pay_failed' && /no_channel/.test(x.detail)));
   });
-  test('自动打款：通道返回 RTMOCK → 置 approved 可由管理员复核重试', async () => {
-    const db = setup();
-    richUser(db, 15000);
+  test('自动打款：流水号不明时保留待查且不重发', async () => {
+    const db = setup(); richUser(db, 15000);
     db._rewardTransferHook = () => ({ transferNo: 'RTMOCK999' });
     const w = adReward.applyRewardWithdraw(db, { userId: 'w1', fen: 12000 });
     const after = await adReward.autoPayRewardWithdraw(db, { withdrawalId: w.withdrawal.id });
-    assert.strictEqual(after.status, 'approved');
-    assert.strictEqual(after.reviewStage, 'auto');
-    assert.strictEqual(db.users.get('w1').cashBalanceFen, 3000, '未核实不退款');
-    db._rewardTransferHook = async () => ({ transferNo: 'WX202611150002' });
-    const paid = await adReward.payRewardWithdraw(db, {
-      withdrawalId: w.withdrawal.id, operator: 'admin_b', operatorId: 'uid_b',
-    });
-    assert.strictEqual(paid.status, 'paid');
-    assert.strictEqual(paid.transferNo, 'WX202611150002');
+    assert.strictEqual(after.status, 'pending_confirm');
+    assert.strictEqual(after.submissionState, 'unknown');
+    assert.strictEqual(db.users.get('w1').cashBalanceFen, 3000);
+    assert.strictEqual((await adReward.autoPayRewardWithdraw(db, { withdrawalId: w.withdrawal.id })).status, 'pending_confirm');
   });
   test('不限提现次数（月上限默认 0=不限）', () => {
     const db = setup();

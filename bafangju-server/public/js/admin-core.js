@@ -249,7 +249,7 @@ document.querySelectorAll('.sidebar .tab').forEach((t) => t.onclick = () => {
     overview: loadOverview, orders: loadOrders, catalog: loadCatalog, queue: loadSlots,
     withdraw: () => { loadWithdraws(); loadTransfers(); loadRewardWithdrawals(); },
     adCenter: () => { loadAdRewardPane(); loadAds(); },
-    merchants: () => { loadMerchants(); loadEntryApps(); loadAlliance(); loadFeeBills(); },
+    merchants: () => { loadMerchants(); loadEntryApps(); loadAlliance(); loadFeeBills(); loadUnsettledOrders(); },
     users: loadAdminUsers, promotion: loadPromotion, content: loadContent, risk: loadRisk, jobs: loadJobs,
     messages: loadMessages, settings: loadSettings, audit: loadAudit,
     // 兜底式加载：这两个面板之前没有加载入口，切过去只见空白卡片

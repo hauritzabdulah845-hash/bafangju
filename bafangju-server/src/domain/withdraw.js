@@ -207,9 +207,7 @@ function refundSubmitFailedTransfer(db, { transferId, error } = {}) {
 function issueQueuedWithdrawals(db, { requestId, date }) {
   if (switchVal(db, 'financialSafetyHold') === true) throw new Error('财务安全暂停中，暂不可发放');
   // 高-6：拆笔建转账单/扣 remainingFen/改单状态整段事务，中途中断全部回滚可重试。
-  // 注意：_transferHook（真实微信提交）仍在事务内同步调用——hook 异常已被逐笔捕获为
-  // submit_failed 不中断事务；进程在 hook 已提交微信、事务未提交时被杀，DB 回滚后重发
-  // 会生成新 transferNo，微信侧去重依赖 out_bill_no（transferNo 唯一性见中-13，排期项）
+  // 真实通道 hook 仅排队，提交在最外层同步事务结束后执行；单号先持久化。
   return db.transaction(() => issueQueuedWithdrawalsInner(db, { requestId, date }));
 }
 
@@ -251,7 +249,8 @@ function issueQueuedWithdrawalsInner(db, { requestId, date }) {
       requestId, userId: req.userId, fen,
       status: 'transferred_pending_confirm', // -> confirmed | expired_refunded | submit_failed
       issueDate,
-      transferNo: `TX${Date.now()}${Math.floor(Math.random() * 1000)}`,
+      transferNo: `TX${require('node:crypto').randomBytes(15).toString('hex')}`,
+      ...(db._transferProvider && db._transferProvider.name === 'wechat' ? { dispatchState: 'queued' } : {}),
       receiverOpenid: (recAcc && recAcc.receiverOpenid) || null,
       receiverName: (recAcc && recAcc.receiverName) || null,
       issuedAt: new Date().toISOString(),
@@ -275,7 +274,7 @@ function issueQueuedWithdrawalsInner(db, { requestId, date }) {
   if (okFen > 0) {
     req.status = 'issuing';
     pushMsg(db, req.userId, 'withdraw_issued', '提现已发起',
-      `本期已发放 ${(okFen / 100).toFixed(2)} 元至微信零钱，如需确认收款请在微信官方页面 ${switchVal(db, 'transferConfirmTimeoutHours')} 小时内确认，超时自动退回并重发。`);
+      `本期已安排发起 ${(okFen / 100).toFixed(2)} 元转账；实际状态以微信查单为准。若需确认收款，请在微信官方页面操作。`);
     audit(db, 'system', 'withdraw.issue', { requestId, issueDate, issuedFen: okFen });
   }
   if (req.remainingFen === 0) {
@@ -325,6 +324,7 @@ function expireOneTransfer(db, t) {
 
 function expireOneTransferInner(db, t) {
   financialAccounts.assertUnambiguous(db, t.userId);
+  if (t.status !== 'transferred_pending_confirm') return { refundedToBalance: false, replay: true };
   t.status = 'expired_refunded';
   const req = db.withdrawRequests.get(t.requestId);
   if (req && req.status === 'rejected') {

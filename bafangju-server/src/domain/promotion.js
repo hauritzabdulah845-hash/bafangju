@@ -233,7 +233,7 @@ function teamMembers(db, userId, { includeSharedProfile = false } = {}) {
       const contact = includeSharedProfile && u.status !== 'deleted' ? teamContactSharingStatus(db, u.id) : { enabled: false };
       return {
         id: u.id,
-        nickname: u.nickname,
+        nickname: shared || !u.realnameName ? u.nickname : '',
         displayName: shared && u.realnameName ? String(u.realnameName) : displayNameOf(u),
         profileShared: shared,
         avatarUrl: shared ? shareableAvatar(u.avatarUrl) : '',

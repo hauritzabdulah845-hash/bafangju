@@ -16,7 +16,7 @@ async function loadTransfers() {
   const list = await authed('/api/admin/withdraw/transfers').then((r) => r.json());
   const TST = { transferred_pending_confirm: ['待确认收款', 'blue'], confirmed: ['已确认', 'green'], expired_refunded: ['超时退回', 'orange'], submit_failed: ['提交失败', 'danger'] };
   document.querySelector('#transfers tbody').innerHTML = list.map((t) => {
-    const [st, sc] = TST[t.status] || [t.status, ''];
+    const [st, sc] = t.status === 'transferred_pending_confirm' && ['unknown', 'submitting'].includes(t.dispatchState) ? ['提交结果待查', 'orange'] : t.status === 'transferred_pending_confirm' && t.dispatchState === 'queued' ? ['等待提交', 'blue'] : (TST[t.status] || [t.status, '']);
     return `<tr><td class="muted">${t.id}</td><td>${t.requestId}</td><td>${escHtml(t.userId)}</td><td class="money">${yuan(t.fen)}</td><td><span class="tag ${sc}">${st}</span></td>
       <td>${t.receiverOpenid ? escHtml((t.receiverName || '') + ' ' + t.receiverOpenid.slice(0, 8) + '…') : '<span class="tag danger">未绑定</span>'}</td>
       <td class="muted">${t.issueDate}</td><td class="muted">${escHtml(t.submitError || '-')}</td>

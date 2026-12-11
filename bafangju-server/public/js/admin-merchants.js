@@ -404,3 +404,15 @@ async function loadMerchantAudit(id) {
     `<div class="muted" style="font-size:12px;margin-top:4px">${escHtml(String(e.ts || '').slice(0, 16).replace('T', ' '))} · ${escHtml(ACT[e.action] || e.action)} · 操作者 ${escHtml(e.actor || '-')}${e.detail && e.detail.changes ? ' · 变更 ' + escHtml(Object.keys(e.detail.changes).join('、')) : ''}</div>`).join('')
     || '<div class="muted" style="font-size:12px;margin-top:4px">暂无记录</div>');
 }
+
+// 只读异常清单，避免把订单完成误认为货款已入账。
+async function loadUnsettledOrders() {
+  const el = document.getElementById('unsettledOrders');
+  try {
+    const response = await authed('/api/admin/merchants/unsettled-orders');
+    const data = await response.json();
+    if (!response.ok) throw new Error(data.error || '查询失败');
+    el.innerHTML = `待核对 ${Number(data.count)} 单${data.truncated ? '（仅显示前 200 单）' : ''}` +
+      (data.orders || []).map(o => `<div>订单 ${escHtml(o.orderId)} · 商家 ${escHtml(o.merchantId || '未归属')} · 完成 ${escHtml(o.doneAt || '未知')}${o.progressReview ? ' · 支付进度待核对' : ''}</div>`).join('');
+  } catch (e) { el.textContent = (e && e.message) || '查询失败'; }
+}

@@ -214,16 +214,18 @@ async function syncTransferState(db, { transferId, userId } = {}) {
   const t = db.withdrawTransfers.get(transferId);
   if (!t) throw new Error('转账记录不存在');
   if (userId && t.userId !== String(userId)) throw new Error('无权操作该转账');
-  if (t.status !== 'transferred_pending_confirm') return t;
+  if (t.status !== 'transferred_pending_confirm' || t.dispatchState === 'queued') return t;
   const remote = await provider.queryBill({ outBillNo: t.transferNo });
   const state = String((remote && remote.state) || '');
+  // 等待查单期间其他请求可能已完成该笔，不能重复推进或重复退回。
+  if (t.status !== 'transferred_pending_confirm') return t;
   t.remoteState = state || t.remoteState;
   if (state === 'SUCCESS') {
     return withdraw.confirmTransfer(db, { transferId: t.id, userId: t.userId });
   }
   if (state === 'FAIL' || state === 'CANCELLED') {
-    const { refundedToBalance } = withdraw.expireOneTransfer(db, t);
-    if (!refundedToBalance) {
+    const { refundedToBalance, replay } = withdraw.expireOneTransfer(db, t);
+    if (!replay && !refundedToBalance) {
       try { withdraw.issueQueuedWithdrawals(db, { requestId: t.requestId }); } catch (_) { /* 重发受限额/状态约束，跑批兜底 */ }
     }
     return t;
@@ -249,6 +251,52 @@ async function queryTransferForReview(db, transferId) {
  * - mock（开发/显式）：不挂接，保持记账即发放的开发行为。
  * 同时为广告奖励提现挂接 _rewardTransferHook（仅真实通道；mock 的 RTMOCK 流水号会被 adReward 拒绝）。
  */
+// 只发送明确从未开始提交的持久化队列。submitting/unknown 均不自动重发。
+function scheduleQueuedTransfer(db, transferId, transferNo) {
+  setImmediate(() => { dispatchQueuedTransfer(db, transferId, transferNo).catch(() => {}); });
+}
+async function dispatchQueuedTransfer(db, transferId, expectedNo) {
+  const provider = db._transferProvider;
+  const t = db.withdrawTransfers.get(String(transferId));
+  if (!provider || provider.name !== 'wechat' || !t || t.transferNo !== expectedNo ||
+      t.status !== 'transferred_pending_confirm' || t.dispatchState !== 'queued') return false;
+  if (db.switches.get('financialSafetyHold') === true) return false;
+  const req = db.withdrawRequests.get(t.requestId);
+  if (!req || req.status === 'rejected') return false;
+  try {
+    require('./financialAccounts').assertUnambiguous(db, t.userId);
+    if (require('./financialAccounts').merchantIdOf(t.userId) !== null) {
+      if (!req.merchantReviewedAt) return false;
+      withdraw.assertMerchantPayable(db, req);
+    }
+  } catch (_) { return false; }
+  // 此标记在网络请求前持久化：崩溃后只可查单，不得猜测未提交而重新出款。
+  t.dispatchState = 'submitting';
+  t.submitStartedAt = new Date().toISOString();
+  try {
+    const r = await provider.submitTransfer({ transferNo: t.transferNo, openid: t.receiverOpenid,
+      amountFen: t.fen, remark: '收益提现', userName: t.receiverName || undefined });
+    if (t.status !== 'transferred_pending_confirm') return true;
+    t.remoteBillNo = r.transferBillNo;
+    t.remoteState = r.state;
+    t.packageInfo = r.packageInfo || null;
+    t.dispatchState = 'submitted';
+  } catch (e) {
+    if (t.status === 'transferred_pending_confirm') {
+      t.dispatchState = 'unknown';
+      t.submitError = String(e.message || e).slice(0, 500);
+    }
+    // 包括超时、断线及不明确的接口错误：保留冻结，按原单号查单或人工核对。
+  }
+  return true;
+}
+function sweepQueuedTransfers(db) {
+  if (!db._transferProvider || db._transferProvider.name !== 'wechat' || db.switches.get('financialSafetyHold') === true) return 0;
+  const queued = db.withdrawTransfers.where(t => t.status === 'transferred_pending_confirm' && t.dispatchState === 'queued');
+  for (const t of queued) scheduleQueuedTransfer(db, t.id, t.transferNo);
+  return queued.length;
+}
+
 function attachIfConfigured(db, env = process.env) {
   const provider = getTransferProvider(env);
   db._transferProvider = provider; // 路由层查单确认据此判断是否走真实通道（高-8）
@@ -261,30 +309,8 @@ function attachIfConfigured(db, env = process.env) {
     };
     return provider;
   }
-  db._transferHook = (transferRow) => {
-    provider.submitTransfer({
-      transferNo: transferRow.transferNo,
-      openid: transferRow.receiverOpenid,
-      amountFen: transferRow.fen,
-      remark: '收益提现',
-      userName: transferRow.receiverName || undefined,
-    }).then((r) => {
-      transferRow.remoteBillNo = r.transferBillNo;
-      transferRow.remoteState = r.state;
-      transferRow.packageInfo = r.packageInfo || null;
-    }).catch((e) => {
-      // 微信异步拒单（金额低于通道最低/超单日上限等）：自动退回可提现余额并释放冻结，
-      // 不再只标 submit_failed 卡钱；refundSubmitFailedTransfer 以 refundedAt 防重复退回。
-      try { withdraw.refundSubmitFailedTransfer(db, { transferId: transferRow.id, error: e }); }
-      catch (_) {
-        transferRow.status = 'submit_failed';
-        transferRow.submitError = String(e.message || e);
-        if (db && db.auditLogs) {
-          db.auditLogs.push({ ts: new Date().toISOString(), actor: 'system', action: 'transfer.submit_failed', detail: JSON.stringify({ transferId: transferRow.id, error: String(e.message || e) }) });
-        }
-      }
-    });
-  };
+  // 安排在同步事务的外层提交以后，再按持久化 ID 读取；回滚后找不到该笔则不提交。
+  db._transferHook = (row) => scheduleQueuedTransfer(db, row.id, row.transferNo);
   if (provider.name === 'wechat') {
     db._rewardTransferHook = async (t) => {
       const u = db.users.get(t.userId) || {};
@@ -310,6 +336,7 @@ function retryFailedTransfers(db) {
   for (const t of failed) {
     // 已自动退回余额的失败笔不再重试（防重复出款），用户重新申请即可
     if (t.refundedAt) { results.push({ transferId: t.id, retried: false, reason: '已自动退回余额，请重新申请' }); continue; }
+    if (db._transferProvider?.name === 'wechat') { results.push({ transferId: t.id, retried: false, reason: '历史提交结果不明，须先查微信并人工核对' }); continue; }
     if (!db._transferHook) { results.push({ transferId: t.id, retried: false, reason: '未挂接真实转账通道' }); continue; }
     // 历史重号且归属待核对的转账不得自动重发。
     try { require('./financialAccounts').assertUnambiguous(db, t.userId); }
@@ -336,5 +363,5 @@ function retryFailedTransfers(db) {
 module.exports = {
   getTransferProvider, wechatTransferProvider, mockTransferProvider, unconfiguredTransferProvider,
   wxTransferConfigFromEnv, transferChannelStatus, transferJsapiParams, attachIfConfigured, retryFailedTransfers,
-  assertProductionTransferConfig, syncTransferState, queryTransferForReview,
+  assertProductionTransferConfig, syncTransferState, queryTransferForReview, dispatchQueuedTransfer, sweepQueuedTransfers,
 };

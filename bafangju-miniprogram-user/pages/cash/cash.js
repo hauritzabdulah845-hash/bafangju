@@ -81,7 +81,7 @@ Page({
   confirmWithdraw(e) {
     const { id, package: packageInfo } = e.currentTarget.dataset;
     const syncConfirm = () => api.post('/api/user/reward-withdraw/confirm', { withdrawalId: id })
-      .then(() => { wx.showToast({ title: '已确认收款', icon: 'success' }); this.load(); })
+      .then((r) => { wx.showToast({ title: r.status === 'paid' ? '已确认收款' : '状态已查询，请查看记录', icon: r.status === 'paid' ? 'success' : 'none' }); this.load(); })
       .catch((err) => wx.showToast({ title: err.message, icon: 'none' }));
     // wx.requestMerchantTransfer 必须传 {mchId, appId, package}；只传 packageInfo 会报「商户号错误」
     if (packageInfo && wx.requestMerchantTransfer) {
@@ -121,7 +121,7 @@ Page({
             if (r.status === 'failed') {
               wx.showToast({ title: '打款失败，金额已退回余额', icon: 'none' });
             } else if (r.status === 'pending_confirm') {
-              wx.showToast({ title: '已发起，请在记录中确认收款', icon: 'none' });
+              wx.showToast({ title: '处理中，请查看提现记录', icon: 'none' });
             } else {
               wx.showToast({ title: '提现已提交', icon: 'success' });
             }
