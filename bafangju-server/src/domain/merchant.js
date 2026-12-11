@@ -263,14 +263,127 @@ function resolveInitialPassword(password) {
   return { pwd, generated: false };
 }
 
+
+// ---------- 平台后台商家完整编辑（PR1：对齐商品管理，弹窗新增/编辑共用一套字段） ----------
+
+/** 后台可编辑白名单：普通资料 + 资质字段。账户/资金字段（username/password/token/status/
+ * boundUserId/收款微信/余额）不在此列，继续走各自专用接口与权限分级，update 传入一律忽略。 */
+const ADMIN_MERCHANT_EDITABLE = ['name', 'contact', 'category', 'address', 'lat', 'lng',
+  'phone', 'intro', 'businessHours', 'coverUrl', 'licenseImgUrl', 'shopImgUrl'];
+
+/**
+ * 归一化 + 校验后台商家字段（建档与编辑共用，口径与商家自助 updateShopProfile 一致）。
+ * 只处理 input 中实际出现的键（undefined 跳过），返回可直接落库的 patch。
+ * 坐标：lat/lng 成对处理——两者都空 = 清除选点；只给一个或越界直接报错，避免半个坐标。
+ * 证照：只接受站内上传路径（公开或私有目录），杜绝外链混入；门头照只接受公开目录。
+ */
+function sanitizeAdminMerchantFields(input) {
+  const patch = {};
+  const has = (k) => input[k] !== undefined;
+  if (has('name')) {
+    const v = String(input.name || '').trim();
+    if (v.length < 2) throw new Error('商家名称必填（至少 2 字）');
+    patch.name = v.slice(0, 60);
+  }
+  if (has('contact')) patch.contact = String(input.contact || '').trim().slice(0, 60);
+  if (has('category')) patch.category = String(input.category || '').trim().slice(0, 30);
+  if (has('address')) {
+    const v = String(input.address || '').trim();
+    if (v.length > 100) throw new Error('门店地址最多 100 字');
+    patch.address = v;
+  }
+  if (has('lat') || has('lng')) {
+    const la = toCoord(input.lat, -90, 90);
+    const ln = toCoord(input.lng, -180, 180);
+    const empty = (v) => v === null || v === undefined || v === '';
+    if (empty(input.lat) && empty(input.lng)) { patch.lat = null; patch.lng = null; }
+    else if (la == null || ln == null) throw new Error('门店坐标不合法，请填写完整经纬度或两者留空');
+    else { patch.lat = la; patch.lng = ln; }
+  }
+  if (has('phone')) {
+    const v = String(input.phone || '').trim();
+    if (v && !/^[0-9+\-\s()]{6,20}$/.test(v)) throw new Error('联系电话格式不正确');
+    patch.phone = v;
+  }
+  if (has('intro')) {
+    const v = String(input.intro || '').trim();
+    if (v.length > 120) throw new Error('门店简介最多 120 字');
+    patch.intro = v;
+  }
+  if (has('businessHours')) {
+    const v = String(input.businessHours || '').trim();
+    if (v && !/^([01]\d|2[0-3]):[0-5]\d\s*-\s*([01]\d|2[0-3]):[0-5]\d$/.test(v)) {
+      throw new Error('营业时间格式应为 09:00-21:00');
+    }
+    if (v) {
+      const [a, b] = v.split('-').map((x) => x.trim());
+      if (a === b) throw new Error('营业开始与结束时间不能相同');
+    }
+    patch.businessHours = v;
+  }
+  if (has('coverUrl')) {
+    const v = String(input.coverUrl || '').trim();
+    if (v && !/^\/uploads\/[A-Za-z0-9._-]+$/.test(v)) throw new Error('门头照地址不合法，请重新上传');
+    patch.coverUrl = v;
+  }
+  for (const k of ['licenseImgUrl', 'shopImgUrl']) {
+    if (!has(k)) continue;
+    const v = String(input[k] || '').trim();
+    if (v && !/^\/(uploads|uploads-private)\/[\w\-.]+$/.test(v)) {
+      throw new Error('证照照片地址非法（须为站内上传路径）');
+    }
+    patch[k] = v;
+  }
+  return patch;
+}
+
+/**
+ * 平台后台编辑商家全部资料（名称/联系人/类目/地址坐标/电话/简介/营业时间/门头照/证照）。
+ * - 白名单外字段（账号、状态、绑定、资金等）忽略，不在此接口变更；
+ * - 名称唯一性校验（排除自身）；改名同步入驻申请表关联行，避免「入驻资料」按旧名失联；
+ * - 审计记录每个变更字段的旧→新值。
+ */
+function adminUpdateMerchant(db, input = {}) {
+  const m = db.merchants.get(String(input.merchantId || input.id || ''));
+  if (!m) throw new Error('商家不存在');
+  const patch = sanitizeAdminMerchantFields(input);
+  if (!Object.keys(patch).length) throw new Error('没有需要更新的内容');
+  if (patch.name && patch.name !== m.name
+    && db.merchants.where((x) => x.name === patch.name && x.id !== m.id).length > 0) {
+    throw new Error('商家名称已存在');
+  }
+  const changes = {};
+  for (const [k, v] of Object.entries(patch)) {
+    const old = m[k] == null ? (k === 'lat' || k === 'lng' ? null : '') : m[k];
+    if (old !== v) changes[k] = { from: old, to: v };
+  }
+  if (!Object.keys(changes).length) return { merchant: m, changed: [] };
+  const oldName = m.name;
+  patch.profileUpdatedAt = new Date().toISOString();
+  db.merchants.update(m.id, patch);
+  if (changes.name) {
+    for (const a of db.merchantApplications.all()) {
+      if (a.merchantId === m.id || (a.status === 'approved' && a.name === oldName)) {
+        db.merchantApplications.update(a.id, { name: patch.name });
+      }
+    }
+  }
+  audit(db, input.operator || 'admin', 'merchant.update', {
+    merchantId: m.id, name: patch.name || oldName, changes,
+  });
+  return { merchant: db.merchants.get(m.id), changed: Object.keys(changes) };
+}
+
 /**
  * 管理员建档商家（V3.8）：同时创建登录账号（默认=商家名称）与密码（scrypt 摘要）。
  * 初始密码仅在本次返回，请管理员转交商家并提示登录后修改。
  * lat/lng：门店坐标（附近商家功能数据源），缺省不写。
  * @returns {{merchant:object, initialPassword:string}}
  */
-function adminCreateMerchant(db, { name, contact, username, password, category, address, lat, lng, boundUserRef, operator = 'admin' }) {
-  if (!name) throw new Error('商家名称必填');
+function adminCreateMerchant(db, { name, contact, username, password, category, address, lat, lng, phone, intro, businessHours, coverUrl, licenseImgUrl, shopImgUrl, boundUserRef, operator = 'admin' }) {
+  // 完整资料与编辑共用同一套校验（类目/地址坐标/电话/简介/营业时间/门头照/证照）
+  const fields = sanitizeAdminMerchantFields({ name, contact, category, address, lat, lng, phone, intro, businessHours, coverUrl, licenseImgUrl, shopImgUrl });
+  name = fields.name;
   if (db.merchants.where((m) => m.name === name).length > 0) throw new Error('商家名称已存在');
   const uname = String(username || name).trim();
   if (!uname) throw new Error('商家账号必填');
@@ -288,12 +401,18 @@ function adminCreateMerchant(db, { name, contact, username, password, category, 
   const initial = resolveInitialPassword(password);
   const token = crypto.randomBytes(24).toString('hex');
   const m = db.merchants.insert({
-    name, contact: contact || '', status: 'active', token,
+    name, contact: fields.contact || '', status: 'active', token,
     username: uname,
-    category: category || '',
-    address: address || '',
-    lat: toCoord(lat, -90, 90),
-    lng: toCoord(lng, -180, 180),
+    category: fields.category || '',
+    address: fields.address || '',
+    lat: fields.lat == null ? null : fields.lat,
+    lng: fields.lng == null ? null : fields.lng,
+    phone: fields.phone || '',
+    intro: fields.intro || '',
+    businessHours: fields.businessHours || '',
+    coverUrl: fields.coverUrl || '',
+    licenseImgUrl: fields.licenseImgUrl || '',
+    shopImgUrl: fields.shopImgUrl || '',
     passwordHash: adminAuth.hashPassword(initial.pwd),
     mustChangePassword: true,
     boundUserId: boundUser ? String(boundUser.id) : null,
@@ -403,6 +522,7 @@ function reviewEntryApplication(db, { applicationId, approved, reason, boundUser
     const created = adminCreateMerchant(db, {
       name: a.name, contact: `${a.contact} ${a.phone}`,
       category: a.category, address: a.address, lat: a.lat, lng: a.lng,
+      phone: a.phone || '', licenseImgUrl: a.licenseImgUrl || '', shopImgUrl: a.shopImgUrl || '',
       boundUserRef,
       operator: operator || 'admin',
     });
@@ -451,6 +571,9 @@ function adminListMerchants(db) {
       mustChangePassword: !!m.mustChangePassword,
       category: m.category || '', address: m.address || '',
       lat: m.lat == null ? null : m.lat, lng: m.lng == null ? null : m.lng,
+      phone: m.phone || '', intro: m.intro || '', businessHours: m.businessHours || '',
+      coverUrl: m.coverUrl || '', licenseImgUrl: m.licenseImgUrl || '', shopImgUrl: m.shopImgUrl || '',
+      profileUpdatedAt: m.profileUpdatedAt || null,
       createdAt: m.createdAt, lastLoginAt: m.lastLoginAt || null,
       financialReview: review,
       balanceFen: review ? null : (acc.balanceFen || 0),
@@ -464,6 +587,12 @@ function adminListMerchants(db) {
       adBookings: db.adBookings.where((b) => b.merchantId === m.id).length,
     };
   });
+}
+
+
+/** 商家详情（后台弹窗编辑回填）：与列表同口径的完整资料行；不存在返回 null */
+function adminMerchantDetail(db, merchantId) {
+  return adminListMerchants(db).find((x) => String(x.id) === String(merchantId)) || null;
 }
 
 /**
@@ -538,4 +667,4 @@ function updateShopProfile(db, {
   return db.merchants.get(m.id);
 }
 
-module.exports = { merchantLogin, merchantLogout, merchantByToken, merchantChangePassword, updateShopProfile, issueCoupon, verifyCoupon, bookAdSlot, releaseExpiredAdSlots, adminCreateMerchant, adminResetMerchantPassword, adminSetMerchantStatus, adminResetMerchantToken, adminListMerchants, submitEntryApplication, reviewEntryApplication, listEntryApplications, resolveUserRef, bindMerchantUser, merchantBoundUserInfo };
+module.exports = { merchantLogin, merchantLogout, merchantByToken, merchantChangePassword, updateShopProfile, issueCoupon, verifyCoupon, bookAdSlot, releaseExpiredAdSlots, adminCreateMerchant, adminUpdateMerchant, adminMerchantDetail, sanitizeAdminMerchantFields, ADMIN_MERCHANT_EDITABLE, adminResetMerchantPassword, adminSetMerchantStatus, adminResetMerchantToken, adminListMerchants, submitEntryApplication, reviewEntryApplication, listEntryApplications, resolveUserRef, bindMerchantUser, merchantBoundUserInfo };

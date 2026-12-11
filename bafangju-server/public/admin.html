@@ -269,19 +269,12 @@
     <table id="entryApps" style="margin-top:10px;"><thead><tr><th>时间</th><th>名称/联系人</th><th>类目</th><th>地址</th><th>证照</th><th>状态</th><th style="width:170px">操作</th></tr></thead><tbody></tbody></table>
   </div>
   <div class="card">
-    <h3>创建商家账号 <span class="h3-extra">同时创建登录账号与初始密码，均仅展示一次</span></h3>
-    <div class="frow">
-      <div class="field"><div class="f-label">商家名称</div><input id="mchName" placeholder="营业执照全称" style="width:170px"></div>
-      <div class="field"><div class="f-label">联系人 / 电话</div><input id="mchContact" placeholder="如 张三 138xxxx" style="width:150px"></div>
-      <div class="field"><div class="f-label">登录账号</div><input id="mchUsername" placeholder="默认同名称" style="width:190px"></div>
-      <div class="field"><div class="f-label">初始密码</div><input id="mchPassword" placeholder="留空自动生成" style="width:200px"></div>
-      <div class="field"><div class="f-label">绑定用户（选填）</div><input id="mchBoundUserRef" placeholder="邀请码/用户ID/手机号" style="width:190px"></div>
-      <button class="sm" onclick="createMerchant()">创建</button>
-      <span id="mchCreateResult" class="muted"></span>
-    </div>
+    <h3>商家建档 <span class="h3-extra">像商品管理一样弹窗填写完整资料：基础资料 / 门店展示 / 图片证照 / 账号，新增与编辑共用同一窗口</span></h3>
+    <button class="sm" onclick="openMerchantModal()">＋ 新增商家</button>
+    <span id="mchCreateResult" class="muted" style="margin-left:10px"></span>
   </div>
   <div class="card">
-    <h3>商家列表 <span class="h3-extra">停用后登录与既有 token 立即失效；收款 / 券数 / 坐标等完整资料点「详情」查看</span></h3>
+    <h3>商家列表 <span class="h3-extra">停用后登录与既有 token 立即失效；点「编辑」在弹窗里修改全部资料与图片，收款 / 券数等只读信息也在弹窗内</span></h3>
     <button class="sm" onclick="loadMerchants()">刷新</button>
     <table id="merchants" style="margin-top:10px;"><thead><tr><th>名称</th><th>登录账号</th><th>联系人</th><th>状态</th><th>余额</th><th>挂账（欠款）</th><th>绑定用户</th><th style="width:230px">操作</th></tr></thead><tbody></tbody></table>
   </div>
@@ -860,14 +853,104 @@
   </div>
 </div>
 
-<!-- 右侧详情抽屉（商家列表瘦身后承载完整资料） -->
-<div id="merchantDrawer" class="drawer-mask" onclick="closeDrawer('merchantDrawer',event)">
-  <div class="drawer">
-    <div class="drawer-h">
-      <h3 id="mdTitle">商家详情</h3>
-      <button class="sm plain" onclick="closeDrawer('merchantDrawer')">关闭</button>
+<!-- 商家新增/编辑居中宽弹窗（对齐商品管理 prod-modal）：左分组表单 + 右门店预览；不再用右侧抽屉 -->
+<div id="merchantModal" class="drawer-mask prod-modal-mask" onclick="closeMerchantModal(event)">
+  <div class="prod-modal" onclick="stopPropagation(event)">
+    <div class="prod-modal-h">
+      <div>
+        <h3 id="mmTitle">新增商家</h3>
+        <div class="prod-modal-sub">基础资料 / 门店展示 / 图片证照 / 账号状态分组填写；证照存私有目录、仅后台可看，门头照在小程序门店页展示</div>
+      </div>
+      <button class="prod-modal-close" onclick="closeMerchantModal()" title="关闭">×</button>
     </div>
-    <div class="drawer-body" id="mdBody"></div>
+    <div class="prod-modal-body">
+      <div class="prod-form-col">
+        <div class="prod-section">
+          <div class="prod-sec-title"><span class="prod-sec-num">1</span>基础资料</div>
+          <div class="prod-grid-2">
+            <div class="prod-field"><label>商家名称<span class="req">*</span></label><input id="mmName" placeholder="营业执照全称" oninput="renderMerchantPreview()"></div>
+            <div class="prod-field"><label>联系人</label><input id="mmContact" placeholder="如 张三"></div>
+            <div class="prod-field"><label>经营类目</label><input id="mmCategory" placeholder="如 餐饮 / 粮油食品" oninput="renderMerchantPreview()"></div>
+            <div class="prod-field"><label>联系电话</label><input id="mmPhone" placeholder="门店展示电话" oninput="renderMerchantPreview()"></div>
+            <div class="prod-field full"><label>门店地址</label><input id="mmAddress" placeholder="省市区 + 街道门牌" oninput="renderMerchantPreview()"></div>
+            <div class="prod-field"><label>纬度 lat（选点）</label><input id="mmLat" placeholder="如 30.5728，两者留空=未选点"></div>
+            <div class="prod-field"><label>经度 lng（选点）</label><input id="mmLng" placeholder="如 104.0668"></div>
+          </div>
+          <p class="muted" style="font-size:12px;margin:10px 0 0">坐标决定是否进「附近商家」：商家也可在小程序门店主页地图选点，后台填经纬度效果相同；两者都留空则清除选点。</p>
+        </div>
+        <div class="prod-section">
+          <div class="prod-sec-title"><span class="prod-sec-num">2</span>门店展示</div>
+          <div class="prod-grid-2">
+            <div class="prod-field"><label>营业时间</label><input id="mmBusinessHours" placeholder="09:00-21:00" oninput="renderMerchantPreview()"></div>
+            <div class="prod-field full"><label>门店简介（最多 120 字）</label><textarea id="mmIntro" rows="2" maxlength="120" placeholder="一句话介绍门店" oninput="renderMerchantPreview()"></textarea></div>
+          </div>
+        </div>
+        <div class="prod-section">
+          <div class="prod-sec-title"><span class="prod-sec-num">3</span>图片与证照</div>
+          <div class="prod-grid-2">
+            <div class="prod-field full"><label>门头照（小程序展示，上传过安全检测）</label>
+              <div class="prod-upload-card">
+                <img class="thumb" id="mmCoverThumb" alt="" style="display:none">
+                <div class="prod-upload-meta">
+                  <div class="prod-upload-actions">
+                    <button class="sm plain" onclick="pickMerchantFile('mmCoverFile')">上传门头照</button>
+                    <button class="sm ghost" onclick="clearMerchantImage('mmCoverUrl','mmCoverThumb')">移除</button>
+                    <input type="file" id="mmCoverFile" accept="image/png,image/jpeg,image/webp" style="display:none" onchange="uploadMerchantImage(this,'cover')">
+                  </div>
+                  <input id="mmCoverUrl" class="prod-path-input" placeholder="上传后自动填入 /uploads/…" oninput="syncMerchantThumb()">
+                </div>
+              </div>
+            </div>
+            <div class="prod-field"><label>营业执照（私有，仅后台看）</label>
+              <div class="prod-upload-actions">
+                <button class="sm plain" onclick="pickMerchantFile('mmLicenseFile')">上传营业执照</button>
+                <button class="sm ghost" onclick="viewMerchantImage('mmLicenseUrl')">查看</button>
+                <button class="sm ghost" onclick="clearMerchantImage('mmLicenseUrl')">移除</button>
+                <input type="file" id="mmLicenseFile" accept="image/png,image/jpeg,image/webp" style="display:none" onchange="uploadMerchantImage(this,'license')">
+              </div>
+              <input id="mmLicenseUrl" class="prod-path-input" placeholder="上传后自动填入 /uploads-private/…">
+            </div>
+            <div class="prod-field"><label>门店照片（私有，仅后台看）</label>
+              <div class="prod-upload-actions">
+                <button class="sm plain" onclick="pickMerchantFile('mmShopImgFile')">上传门店照片</button>
+                <button class="sm ghost" onclick="viewMerchantImage('mmShopImgUrl')">查看</button>
+                <button class="sm ghost" onclick="clearMerchantImage('mmShopImgUrl')">移除</button>
+                <input type="file" id="mmShopImgFile" accept="image/png,image/jpeg,image/webp" style="display:none" onchange="uploadMerchantImage(this,'shopImg')">
+              </div>
+              <input id="mmShopImgUrl" class="prod-path-input" placeholder="上传后自动填入 /uploads-private/…">
+            </div>
+          </div>
+        </div>
+        <div class="prod-section" id="mmAccountCreate">
+          <div class="prod-sec-title"><span class="prod-sec-num">4</span>登录账号（新增时填写）</div>
+          <div class="prod-grid-2">
+            <div class="prod-field"><label>登录账号</label><input id="mmUsername" placeholder="默认同商家名称"></div>
+            <div class="prod-field"><label>初始密码</label><input id="mmPassword" placeholder="留空自动生成，仅展示一次"></div>
+            <div class="prod-field full"><label>绑定用户（选填）</label><input id="mmBoundUserRef" placeholder="邀请码 / 用户ID / 手机号"></div>
+          </div>
+        </div>
+        <div class="prod-section" id="mmAccountEdit" style="display:none">
+          <div class="prod-sec-title"><span class="prod-sec-num">4</span>账号与状态（只读信息 + 专用操作）</div>
+          <div id="mmAccountInfo"></div>
+          <div class="prod-upload-actions" style="margin-top:12px" id="mmAccountActs"></div>
+          <p class="muted" style="font-size:12px;margin:10px 0 0">登录账号、状态、绑定用户、收款微信属账户/资金字段，不随资料表单保存，分别用上方专用操作变更并留审计。</p>
+        </div>
+      </div>
+      <div class="prod-preview-col">
+        <div class="prod-preview-label">门店页预览</div>
+        <div class="phone-mock">
+          <div class="phone-nav">门店主页</div>
+          <div class="phone-screen" id="mmPreview"></div>
+        </div>
+      </div>
+    </div>
+    <div class="prod-modal-f">
+      <span class="muted" id="mmSaveHint" style="font-size:12px"></span>
+      <div class="prod-modal-f-btns">
+        <button class="plain" onclick="closeMerchantModal()">取消</button>
+        <button id="mmSaveBtn" onclick="saveMerchantModal()">保存商家</button>
+      </div>
+    </div>
   </div>
 </div>
 

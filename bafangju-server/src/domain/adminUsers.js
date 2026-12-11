@@ -81,8 +81,10 @@ function permsRequired(method, rawPath) {
   if (p.startsWith('/ad-quotas')) return 'super';
   if (p.startsWith('/advideos') || p.startsWith('/adslots') || p === '/upload/video'
     || p.startsWith('/task-config')) return 'adCenter';
-  // 商品图片与运营素材复用安全上传接口；商品管理员也需要上传权限。
-  if (p === '/upload') return ['content', 'catalog'];
+  // 商品图片、运营素材、商家门头照复用安全上传接口；对应模块管理员都需要上传权限。
+  if (p === '/upload') return ['content', 'catalog', 'merchants'];
+  // 商家证照私有上传仅商家管理权限（落私有目录，后台鉴权查看）
+  if (p === '/upload/private') return 'merchants';
   if (p.startsWith('/content') || p.startsWith('/ops-slides')) return 'content';
   if (p.startsWith('/withdraw')) return 'withdraw';
   if (p.startsWith('/queue-slots')) return 'queue';

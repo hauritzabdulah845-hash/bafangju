@@ -45,6 +45,7 @@ GET /api/admin/ops-slides
 GET /api/admin/level-config
 GET /api/admin/merchant-applications
 GET /api/admin/merchants
+GET /api/admin/merchants/detail
 GET /api/admin/merchants/daily-settlement
 GET /api/admin/merchants/settlement
 GET /api/admin/messages
@@ -171,6 +172,7 @@ POST /api/admin/login
 POST /api/admin/logout
 POST /api/admin/merchant-applications/review
 POST /api/admin/merchants/create
+POST /api/admin/merchants/update
 POST /api/admin/merchants/bind-user
 POST /api/admin/merchants/reset-password
 POST /api/admin/merchants/reset-token
@@ -200,6 +202,7 @@ POST /api/admin/withdraw/approve
 POST /api/admin/withdraw/reject
 POST /api/admin/withdraw/bind-receiver
 POST /api/admin/upload
+POST /api/admin/upload/private
 POST /api/ads/click
 POST /api/ads/impression
 POST /api/ads/videos/:id/reward
