@@ -5,8 +5,11 @@
 // 本模块保存待决 resolve 并通知已挂载的 privacy-popup 组件展示。
 const AGREED_KEY = 'privacyAgreedAt';
 
-let pendingResolve = null;
+let pendingResolves = [];
 const listeners = [];
+let consentRequested = false;
+let officialPending = false;
+let officialCallbacks = [];
 
 function notify(show) {
   listeners.slice().forEach((fn) => { try { fn(show); } catch (e) { /* ignore */ } });
@@ -14,33 +17,56 @@ function notify(show) {
 
 /** 基础库回调：保存 resolve 并弹出隐私弹窗 */
 function onNeed(resolve) {
-  pendingResolve = resolve;
-  notify(true);
+  // 无自定义弹窗挂载时不抢占响应，微信会显示官方隐私弹窗。
+  if (!listeners.length) return;
+  pendingResolves.push(resolve);
+  requestConsent();
 }
 
 /** 用户点击「同意并继续」（组件内 open-type=agreePrivacyAuthorization 按钮触发） */
 function agree() {
   try { wx.setStorageSync(AGREED_KEY, Date.now()); } catch (e) { /* ignore */ }
-  if (pendingResolve) {
-    const r = pendingResolve;
-    pendingResolve = null;
-    r({ buttonId: 'agree' });
-  }
+  const pending = pendingResolves;
+  pendingResolves = [];
+  pending.forEach((r) => r({ buttonId: 'privacy-agree', event: 'agree' }));
+  consentRequested = false;
   notify(false);
 }
 
 /** 用户点击「不同意」：拒绝本次隐私接口调用，不登录 */
 function disagree() {
-  if (pendingResolve) {
-    const r = pendingResolve;
-    pendingResolve = null;
-    r({ buttonId: 'disagree' });
-  }
+  const pending = pendingResolves;
+  pendingResolves = [];
+  pending.forEach((r) => r({ event: 'disagree' }));
+  consentRequested = false;
   notify(false);
+}
+
+function requestConsent(onOfficialAgreement) {
+  // 冷启动落在非 tab 页时无自定义组件，主动触发微信官方弹窗。
+  if (!listeners.length && typeof wx.requirePrivacyAuthorize === 'function') {
+    if (typeof onOfficialAgreement === 'function') officialCallbacks.push(onOfficialAgreement);
+    if (officialPending) return;
+    officialPending = true;
+    wx.requirePrivacyAuthorize({
+      success: () => {
+        officialPending = false;
+        consentRequested = false;
+        const callbacks = officialCallbacks;
+        officialCallbacks = [];
+        callbacks.forEach((cb) => cb());
+      },
+      fail: () => { officialPending = false; officialCallbacks = []; consentRequested = true; notify(true); },
+    });
+    return;
+  }
+  consentRequested = true;
+  notify(true);
 }
 
 function subscribe(fn) {
   listeners.push(fn);
+  if (consentRequested) fn(true);
   return () => {
     const i = listeners.indexOf(fn);
     if (i >= 0) listeners.splice(i, 1);
@@ -56,15 +82,14 @@ function hasAgreed() {
  * 不可用时回落本地同意标记。回调 need=true 时不得登录/调隐私接口。
  */
 function needAuthorization(cb) {
-  if (hasAgreed()) { cb(false); return; }
   if (typeof wx.getPrivacySetting === 'function') {
     wx.getPrivacySetting({
       success: (res) => cb(!!res.needAuthorization),
-      fail: () => cb(!hasAgreed()),
+      fail: () => cb(true),
     });
     return;
   }
   cb(!hasAgreed());
 }
 
-module.exports = { onNeed, agree, disagree, subscribe, hasAgreed, needAuthorization };
+module.exports = { onNeed, agree, disagree, subscribe, requestConsent, hasAgreed, needAuthorization };

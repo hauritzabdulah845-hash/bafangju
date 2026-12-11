@@ -42,8 +42,8 @@ module.exports = function register(app, ctx) {
     res.json({
       banner: ad.listAdsForPosition(db, 'home_banner'),
       categories: cats.map((c) => ({ id: c.id, name: c.name, r: c.r, n: ladder.stepCount(c.r), icon: c.icon || '', iconImage: c.iconImage || '' })),
-      switches, // 前端按开关渲染（auditDowngrade 时隐藏分红/团队入口）
-      downgrade: switches.auditDowngrade === true,
+      switches,
+      downgrade: false, // 兼容旧客户端；不再按审核切换功能
       opsSlides: ops.listOpsSlides(db), // 首页轮播运营帧（后台可配；为空时前端用内置兜底）
       rulesVersion: svc.currentRules(db).version, // 规则版本（下单前确认用，V3.3 §5.2-1）
     });

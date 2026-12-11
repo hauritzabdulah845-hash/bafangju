@@ -1,15 +1,15 @@
-// admin-withdraw.js —— 提现管理（提现单 / 转账笔 / 收款人绑定）；申请后系统自动发放，管理员仅处理异常单
+// admin-withdraw.js —— 提现管理；商家申请须人工审核。
 async function loadWithdraws() {
   const data = await authed('/api/admin/withdraw/requests').then((r) => r.json());
   const list = data.requests || data;
   const receivers = data.receivers || {};
-  const ST = { pending_review: ['待审核', ''], approved: ['发放中', 'blue'], issuing: ['发放中', 'blue'], done: ['完成', 'green'], rejected: ['驳回', 'danger'] };
+  const ST = { pending_review: ['待审核', ''], approved: ['发放中', 'blue'], issuing: ['发放中', 'blue'], done: ['已发起，请核对转账', 'blue'], rejected: ['驳回', 'danger'] };
   document.querySelector('#withdraws tbody').innerHTML = list.map((r) => {
     const [t, c] = ST[r.status] || [r.status, ''];
     const rec = receivers[r.userId];
     const bind = rec ? (rec.bound ? `<span class="tag green">已绑定</span> ${escHtml((rec.name || '') + ' ' + (rec.openid || '').slice(0, 8) + '…')}` : '<span class="tag danger">未绑定</span>') : '-';
     return `<tr><td class="muted">${r.id}</td><td>${escHtml(r.userId)}</td><td class="money">${yuan(r.fen)}</td><td><span class="tag ${c}">${t}</span></td><td>${yuan(r.remainingFen)}</td><td class="muted">${escHtml(r.appliedAt)}</td><td>${bind}</td>
-      <td>${r.status === 'pending_review' ? `<button class="sm" data-act="approve" data-id="${escHtml(r.id)}">通过</button>` : ''}${['pending_review', 'approved', 'issuing'].includes(r.status) ? ` <button class="sm ghost" data-act="rejectWithdraw" data-id="${escHtml(r.id)}">驳回</button>` : ''}</td></tr>`;
+      <td>${(r.status === 'pending_review' || (String(r.userId).startsWith('merchant:') && ['approved', 'issuing'].includes(r.status) && !r.merchantReviewedAt)) ? `<button class="sm" data-act="approve" data-id="${escHtml(r.id)}">通过</button>` : ''}${['pending_review', 'approved', 'issuing'].includes(r.status) ? ` <button class="sm ghost" data-act="rejectWithdraw" data-id="${escHtml(r.id)}">驳回</button>` : ''}</td></tr>`;
   }).join('') || '<tr><td colspan="8"><div class="empty"><div class="e-icon">💰</div>暂无提现申请</div></td></tr>';
 }
 async function loadTransfers() {
@@ -42,8 +42,9 @@ async function retryTransfers() {
   loadTransfers();
 }
 async function approve(id) {
+  if (!confirm('确认已核对申请、退款挂账及收款人？通过后将按当前转账通道发起付款。')) return;
   const r = await post('/api/admin/withdraw/approve', { requestId: id });
-  r.error ? toast('失败：' + r.error, 'err') : toast(`已通过：本次发 ${yuan(r.issuedFen)}，剩余 ${yuan(r.deferredFen)} 次日接着发`);
+  r.error ? toast('失败：' + r.error, 'err') : toast(`已审核：本次发起 ${yuan(r.issuedFen)}，待处理 ${yuan(r.deferredFen)}；以转账记录及微信处理结果为准`);
   loadWithdraws(); loadOverview();
 }
 async function rejectWithdraw(id) {

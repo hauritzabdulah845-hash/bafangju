@@ -74,3 +74,16 @@ test('致命-1：GET /api/admin/switches 需管理员鉴权，且不下发 wxmp 
   assert.strictEqual(typeof r.data.switches.adRewardWithdrawMinFen, 'number');
   assert.strictEqual(typeof r.data.switches.withdrawEnabled, 'boolean');
 });
+
+
+test('历史审核开关被忽略且不可重新配置，兼容旧客户端不再隐藏功能', async () => {
+  db.switches.set('auditDowngrade', true);
+  const home = await api('/api/home');
+  assert.strictEqual(home.data.downgrade, false);
+  assert.ok(!('auditDowngrade' in home.data.switches));
+  const admin = await api('/api/admin/login', { method: 'POST', body: { username: process.env.ADMIN_USER, password: process.env.ADMIN_PASSWORD } });
+  const token = admin.data.token;
+  assert.ok(!('auditDowngrade' in (await api('/api/admin/switches', { token })).data.switches));
+  assert.strictEqual((await api('/api/admin/switches', { method: 'POST', token, body: { key: 'auditDowngrade', value: false } })).status, 400);
+  assert.strictEqual(db.switches.get('auditDowngrade'), true); // 历史值保留，不作数据库迁移
+});

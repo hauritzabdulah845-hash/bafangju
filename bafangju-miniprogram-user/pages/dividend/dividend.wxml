@@ -2,15 +2,6 @@
      结构：渐变头部（我的分红余额）→ 我的队位 → 发放记录 → 贡献分参考价值 → 合规说明 -->
 <view class="dividend">
 
-  <!-- 降级兜底：入口已隐藏，直达进入时由 JS 直接返回，此处仅防返回失败时白屏 -->
-  <view wx:if="{{downgrade}}" class="card" style="margin:40rpx 24rpx;padding:64rpx 24rpx;text-align:center">
-    <view class="empty-ic"><view class="hi hi-trend"></view></view>
-    <view class="t2" style="margin-top:16rpx">该功能暂未开放</view>
-    <view class="t-weak" style="margin-top:8rpx">请返回首页继续浏览</view>
-  </view>
-
-  <block wx:if="{{!downgrade}}">
-
   <!-- 渐变带：只承载图标，文字移到下方上浮白卡 -->
   <view class="grad-header">
     <view class="hero-icon"><view class="hi hi-trend"></view></view>
@@ -95,5 +86,4 @@
     <view class="notice">{{ct['dividend.note'] || '排队分红只分平台真实利润，与你的货款完全分开；排队号按完成轮次的先后发放、按号分红；不承诺分红金额与到账时间；分红默认进入消费余额、不可提现。'}}</view>
   </view>
 
-  </block>
 </view>

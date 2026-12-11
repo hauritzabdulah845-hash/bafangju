@@ -27,9 +27,9 @@ test('HTTP 微信预下单与退款只传微信实付，回调幂等且余额原
     db.earnings.insert({ id: 'wallet-http', balanceFen: 0, dividendBalanceFen: 1000 });
     const version = (await fetch(base + '/api/rules/version').then(r => r.json())).version;
     assert.equal((await post('/api/user/rules/confirm', { version }, token)).data.code, 'CLIENT_UPDATE_REQUIRED');
-    assert.equal((await post('/api/user/rules/confirm', { version, clientRevision: 'product-wallet-1' }, token)).status, 200);
+    assert.equal((await post('/api/user/rules/confirm', { version, clientRevision: 'product-wallet-2' }, token)).status, 200);
     assert.equal((await post('/api/orders', { productId: 'wallet-p', idempotencyKey: 'old-client' }, token)).data.code, 'CLIENT_UPDATE_REQUIRED');
-    const create = await post('/api/orders', { productId: 'wallet-p', idempotencyKey: 'http-wallet', clientRevision: 'product-wallet-1', dividendUseFen: 100, userId: 'attacker' }, token);
+    const create = await post('/api/orders', { productId: 'wallet-p', idempotencyKey: 'http-wallet', clientRevision: 'product-wallet-2', dividendUseFen: 100, userId: 'attacker' }, token);
     assert.equal(create.status, 200); assert.equal(create.data.order.paidFen, 900);
     const order = db.orders.get(create.data.order.id);
     assert.equal((await post('/api/payment/prepay', { orderId: order.id }, token)).status, 200);

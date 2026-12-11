@@ -40,8 +40,8 @@
   <!-- 已实名：本人可见自己的姓名与脱敏证件号（此前提交成功后卡片直接消失，用户以为没实名成功） -->
   <view class="card" wx:if="{{cash && cash.realnamed && !showRealname}}">
     <view class="card-h">
-      <view class="ct">实名信息</view>
-      <text class="c-count">已实名</text>
+      <view class="ct">已提交的身份资料</view>
+      <text class="c-count">已提交</text>
     </view>
     <view class="wd-row" style="padding:12rpx 0">
       <view class="wd-t">姓名（仅本人可见）</view>
@@ -52,24 +52,24 @@
       <view class="c-weak">{{cash.realnameMasked || '—'}}</view>
     </view>
     <view class="wd-row" style="padding:12rpx 0" wx:if="{{cash.realnameAtText}}">
-      <view class="wd-t">实名时间</view>
+      <view class="wd-t">提交时间</view>
       <view class="c-weak">{{cash.realnameAtText}}</view>
     </view>
     <view class="c-weak" style="margin-top:12rpx">
-      你的姓名只在本人页面显示；在团队、客户、分享记录等他人可见的列表里，按隐私规则只显示姓氏首字（如「张*」），并非未实名或显示异常。
+      你的姓名只在本人页面显示；在团队、客户、分享记录等他人可见的列表里，按隐私规则只显示姓氏首字（如「张*」），并非显示异常；资料提交不等于身份已通过权威核验。
     </view>
   </view>
 
   <!-- 实名认证（未实名时展示；提交前单独弹窗同意，见 cash.js） -->
   <view class="card" wx:if="{{showRealname}}">
     <view class="card-h">
-      <view class="ct">实名认证</view>
+      <view class="ct">提交身份资料</view>
       <text class="c-count">首次提现前完成</text>
     </view>
-    <view class="c-weak">姓名须与微信实名一致；身份证号仅保存加盐摘要与脱敏展示，不保存完整证号原文。</view>
+    <view class="c-weak">请填写与微信实名一致的姓名。系统仅校验格式、校验码及出生日期，并未核验姓名和证件号是否真实对应；身份证号仅保存加盐摘要与脱敏展示，不保存完整证号原文。</view>
     <input class="c-input" placeholder="真实姓名" placeholder-class="c-ph" value="{{rnName}}" bindinput="onNameInput" maxlength="20" />
     <input class="c-input" placeholder="18 位身份证号" placeholder-class="c-ph" value="{{rnId}}" bindinput="onIdInput" maxlength="18" />
-    <view class="c-btn" bindtap="submitRealname">{{rnSubmitting ? '提交中…' : '提交实名'}}</view>
+    <view class="c-btn" bindtap="submitRealname">{{rnSubmitting ? '提交中…' : '提交资料'}}</view>
   </view>
 
   <!-- 提现记录 -->
@@ -134,11 +134,11 @@
       </view>
       <view class="rule-item">
         <text class="rule-k">实名要求</text>
-        <text class="rule-v">首次提现前需完成实名认证（姓名与微信实名一致）。</text>
+        <text class="rule-v">首次提现前需提交姓名与证件资料；提交成功不代表通过权威身份核验，收款需符合微信要求。</text>
       </view>
       <view class="rule-item">
         <text class="rule-k">税费及说明</text>
-        <text class="rule-v">平台不收取提现手续费；提现金额按国家规定代扣个人所得税（如适用），记录中展示扣税金额。</text>
+        <text class="rule-v">平台不收取提现手续费；历史奖励提现记录显示系统计算的税额，不代表已完成税务申报。税务处理以实际规定和申报记录为准。</text>
       </view>
       <view class="rule-item">
         <text class="rule-k">提现账户</text>

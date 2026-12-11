@@ -409,7 +409,7 @@ function applyRewardWithdraw(db, { userId, fen, idempotencyKey }) {
   // 实名前置到申请环节（规则明示：首次提现前需完成实名认证，姓名与微信实名一致）
   const applicant = db.users.get(uid);
   if (!applicant || !applicant.realnameHash) {
-    throw new Error('首次提现前需完成实名认证（姓名与微信实名一致）');
+    throw new Error('首次提现前需提交身份资料，姓名应与微信实名一致');
   }
   const info = cashInfo(db, uid);
   const amount = fen != null ? Number(fen) : info.withdrawableFen;

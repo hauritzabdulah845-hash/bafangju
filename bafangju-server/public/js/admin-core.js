@@ -171,7 +171,7 @@ function copySecret() {
 }
 
 // ==================== 常量 ====================
-const S = { indirectReferralEnabled: '间接邀请奖励（默认关）', queueDividendEnabled: '排队分红发放', financialSafetyHold: '财务安全暂停（开启即暂停）', auditDowngrade: '审核期降级（隐藏分红/团队入口）', freeOrderRefundEnabled: '老免单订单退款通道', contributionValuePublishEnabled: '贡献值参考价值公示' };
+const S = { indirectReferralEnabled: '间接邀请奖励（默认关）', queueDividendEnabled: '排队分红发放', financialSafetyHold: '财务安全暂停（开启即暂停）', freeOrderRefundEnabled: '老免单订单退款通道', contributionValuePublishEnabled: '贡献值参考价值公示' };
 const yuan = (fen) => '¥' + ((fen || 0) / 100).toFixed(2);
 const PAY = { WX_PAY: ['微信支付', 'blue'], FREE: ['免单·历史', 'gold'] };
 const OST = { pending_pay: ['待支付', ''], paid: ['已支付', 'green'], shipped: ['已发货', 'green'], done: ['已完成', 'green'], refunded: ['已退款', 'danger'], cancelled: ['已取消', ''] };

@@ -351,4 +351,18 @@ function clawbackMerchantOrderInner(db, orderId) {
   return { orderId, fen, clawedFen: fromBal, shortfallFen: left };
 }
 
-module.exports = { calcCommission, bookCommission, settleOrder, settleDue, rollbackOrder, distributeLeaderPool, distributeLeaderPoolJob, leaderPoolBalanceFen, leaderContributions, addEarning, merchantShareOf, settleMerchantOrder, clawbackMerchantOrder };
+
+/** 按北京时间查询商家货款账面日流水；不是银行对账或付款确认。 */
+function merchantDailyLedger(db, merchantId, date) {
+  const bizdate = require('./bizdate');
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(String(date)) || !Number.isFinite(Date.parse(`${date}T00:00:00Z`)) || new Date(`${date}T00:00:00Z`).toISOString().slice(0, 10) !== date) throw new Error('日期无效');
+  const accountId = financialAccounts.assertMerchantReady(db, String(merchantId));
+  const orderRefs = new Set(db.earningFlows.where((f) => f.userId === accountId && f.status === 'merchant_settle').map((f) => f.ref));
+  const flows = db.earningFlows.where((f) => f.userId === accountId && ['merchant_settle', 'merchant_rollback', 'debt_offset'].includes(f.status) && orderRefs.has(f.ref) && String(f.ref || '').startsWith('order:') && Number.isFinite(Date.parse(f.ts)) && bizdate.dayOfIso(f.ts) === date)
+    .map((f) => ({ orderId: String(f.ref).slice(6), type: f.status, fen: f.fen, ts: f.ts }));
+  const sum = (kind) => flows.filter((f) => f.type === kind).reduce((a, f) => a + f.fen, 0);
+  const acc = db.earnings.get(accountId) || {};
+  return { merchantId: String(merchantId), date, flows, settledFen: sum('merchant_settle'), recoveredFen: sum('merchant_rollback'), debtOffsetFen: sum('debt_offset'), currentDebtFen: acc.debtFen || 0, currentBalanceFen: acc.balanceFen || 0, currentFrozenFen: acc.withdrawFrozenFen || 0 };
+}
+
+module.exports = { merchantDailyLedger, calcCommission, bookCommission, settleOrder, settleDue, rollbackOrder, distributeLeaderPool, distributeLeaderPoolJob, leaderPoolBalanceFen, leaderContributions, addEarning, merchantShareOf, settleMerchantOrder, clawbackMerchantOrder };

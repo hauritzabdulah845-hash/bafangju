@@ -4,7 +4,7 @@
  * - 通道 unconfigured 时申请直接报错，不扣余额不建单（杜绝「已完成但钱不到账」假成功）；
  * - 拆笔尾巴：当日剩余额度不足一整笔时按剩余额度发放，不再整笔顺延；
  * - 转账同步提交失败（确定未提交微信）自动退回可提现余额，不卡冻结；
- * - 商家提现旅程：登录 → 绑收款 → 申请 → 自动发放 → 确认收款全程跑通（提审主路径）。
+ * - 商家提现旅程：登录 → 绑收款 → 申请 → 人工审核发放 → 确认收款全程跑通（提审主路径）。
  */
 const test = require('node:test');
 const assert = require('node:assert');
@@ -102,7 +102,7 @@ test('拒审修复：unconfigured provider 挂接为同步抛错 hook', () => {
   assert.throws(() => db._transferHook({}), /商家转账未配置/);
 });
 
-test('提审主路径：商家账号登录→绑收款→申请→自动发放→确认收款全程跑通', () => {
+test('商家账号登录→绑收款→申请→人工审核发放→确认收款全程跑通', () => {
   const db = freshDb();
   const { merchant: m, initialPassword } = merchant.adminCreateMerchant(db, {
     name: '提审测试商户', contact: '13900000000', operator: 'boss',
@@ -117,7 +117,8 @@ test('提审主路径：商家账号登录→绑收款→申请→自动发放�
   const acc = db.earnings.get('merchant:' + m.id);
   acc.balanceFen = 10000; acc.withdrawFrozenFen = 0;
   const { request } = withdraw.applyWithdraw(db, { userId: 'merchant:' + m.id, fen: 30, idempotencyKey: 'm1' });
-  const issue = withdraw.approveWithdraw(db, { requestId: request.id, operator: 'system:auto' });
+  assert.strictEqual(request.status, 'pending_review');
+  const issue = withdraw.approveWithdraw(db, { requestId: request.id, operator: 'admin:test' });
   assert.strictEqual(issue.done, true);
   const t = db.withdrawTransfers.where((x) => x.requestId === request.id)[0];
   assert.strictEqual(t.status, 'transferred_pending_confirm');

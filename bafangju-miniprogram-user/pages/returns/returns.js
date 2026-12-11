@@ -43,7 +43,6 @@ Page({
     }).catch(() => {});
   },
   goDividend() {
-    if (getApp().globalData.downgrade) return;
     wx.navigateTo({ url: '/pages/dividend/dividend' });
   },
   goRebuy() { wx.navigateTo({ url: '/pages/rebuy/rebuy' }); },

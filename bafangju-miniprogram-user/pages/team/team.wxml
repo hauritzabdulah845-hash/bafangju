@@ -1,4 +1,5 @@
-<view class="notice">{{ct['team.note'] || '只展示你直接邀请的好友和订单汇总，好友的订单明细对外保密。等级只是权益资格，不代表任何收益承诺。'}}</view>
+<view class="notice">{{ct['team.note'] || '只展示直接邀请好友的汇总，好友订单明细对外保密。奖励不承诺金额。'}}</view>
+<view class="notice">等级有效人数包含符合规则的直接及间接邀请人；等级影响季度分红资格。季度消费与活跃还使用本人及符合规则的直接邀请人数据，详情见规则说明。</view>
 
 <view class="card" wx:if="{{level}}">
   <view class="title">我的等级与有效人数</view>
@@ -15,11 +16,19 @@
 
 <view class="card">
   <view class="title">我邀请的好友（{{members.length}}）</view>
-  <view class="muted" style="margin-bottom:8rpx">为保护好友隐私，已实名的好友只显示姓氏首字（如「张*」）；未实名的显示其昵称。</view>
+  <view class="muted" style="margin-bottom:8rpx">好友同意后可展示其姓名、头像和昵称；未开启时显示脱敏姓名或昵称。姓名资料不代表已完成权威身份核验。</view>
   <block wx:if="{{!loading && !error}}">
-    <view class="row" wx:for="{{members}}" wx:key="id">
-      <text>{{item.idx}}. {{item.displayName || item.nickname}}<text class="merchant-tag" wx:if="{{item.isMerchant}}">商家</text></text>
-      <text class="muted">{{item.orderCount}} 单 · ¥{{item.paidTotalYuan}} · 绑定 {{item.joinedText}}</text>
+    <view class="row" wx:for="{{members}}" wx:key="id" wx:for-index="index">
+      <view class="member-ident">
+        <image wx:if="{{item.avatarFull}}" class="member-avatar" src="{{item.avatarFull}}" mode="aspectFill" data-index="{{index}}" binderror="onAvatarError"></image>
+        <view wx:else class="member-avatar member-avatar-placeholder">{{item.idx}}</view>
+        <view class="member-text">
+          <view>{{item.displayName || item.nickname}}<text class="merchant-tag" wx:if="{{item.isMerchant}}">商家</text></view>
+          <view class="muted member-nickname" wx:if="{{item.profileShared && item.nickname && item.nickname !== item.displayName}}">昵称：{{item.nickname}}</view>
+          <view class="muted member-meta" wx:if="{{item.contactPhone}}">手机号：{{item.contactPhone}}（成员填写，未验证）</view>
+          <view class="muted member-meta">{{item.orderCount}} 单 · ¥{{item.paidTotalYuan}} · 绑定 {{item.joinedText}}</view>
+        </view>
+      </view>
     </view>
   </block>
   <view class="muted" wx:if="{{loading}}">加载中…</view>

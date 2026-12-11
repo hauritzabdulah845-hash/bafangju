@@ -30,11 +30,6 @@
         <view class="t3 t-accent" bindtap="copyCode">复制 ›</view>
       </view>
 
-      <!-- 降级模式下分享不带邀请参数，好友点开也不会绑定：提前说明，避免"分享了却没人进团队"的误解 -->
-      <view class="notice" style="margin:16rpx 0 0;background:#FFF7E6;color:#8A5A00" wx:if="{{downgrade}}">
-        当前为审核降级模式：转发不携带邀请参数，好友点开不会自动绑定。请改用下方邀请码让好友手动填写。
-      </view>
-
       <!-- 小程序码：配置 AppID/Secret 后由服务端生成真实码（scene=邀请码，扫码进首页自动绑定）；
            未生成真实码时整块隐藏（高-14：不展示占位码与后台配置提示），仅保留邀请码复制/分享 -->
       <view class="qr-box" style="margin-top:24rpx" wx:if="{{qrLoading || (qrcode && !qrcode.devMode)}}">
@@ -84,7 +79,7 @@
           <view class="t-weak">可提现余额</view>
         </view>
       </view>
-      <view class="notice" style="margin:20rpx 0 0">推广奖励按平台公示规则结算，仅计算你直接邀请的好友（仅一级），与货款完全分开；间接邀请不产生奖励（默认关闭）。奖励不承诺金额，以到账记录为准。</view>
+      <view class="notice" style="margin:20rpx 0 0">商品直接推广佣金按直接邀请关系结算；间接佣金默认关闭。季度分红资格及分配另按规则使用团队数据。奖励不承诺金额，以到账记录为准。</view>
     </view>
 
     <!-- 推广佣金提现规则；额度来自服务端动态下发 -->

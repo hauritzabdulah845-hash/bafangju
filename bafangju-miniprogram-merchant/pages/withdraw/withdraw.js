@@ -2,16 +2,16 @@ const api = require('../../utils/api');
 const { formatTime } = require('../../utils/time');
 
 const STATUS_TEXT = {
-  pending_review: '发放中',
+  pending_review: '待平台审核',
   approved: '发放中',
   issuing: '发放中',
-  done: '发放完成',
+  done: '已处理，请查看转账明细',
   rejected: '已退回',
 };
 const TX_TEXT = {
-  transferred_pending_confirm: '已转账 · 待确认收款',
+  transferred_pending_confirm: '转账处理中，请查看微信状态',
   confirmed: '已到账',
-  expired_refunded: '超时未确认 · 已退回重发',
+  expired_refunded: '转账已退回，请查看处理结果',
   submit_failed: '打款失败',
 };
 
@@ -74,7 +74,7 @@ Page({
     }
     try {
       await api.post('/api/merchant/withdraw/apply', { userId: merchantId, fen, idempotencyKey: 'w' + Date.now() });
-      wx.showToast({ title: '提现已发起', icon: 'success' });
+      wx.showToast({ title: '申请已提交', icon: 'success' });
       this.setData({ amount: '' });
       this.refresh();
     } catch (e) { wx.showModal({ title: '申请失败', content: e.message, showCancel: false }); }

@@ -60,3 +60,16 @@ test('登录等待有上限：超时进入错误状态可重试，不无限加�
   assert.equal(page.data.loading, false);
   assert.equal(page.data.error, '登录状态确认超时，请重试');
 });
+
+test('团队头像仅展示成员同意分享后的可信地址，未同意与无效地址均占位', async () => {
+  const page = setup((url) => Promise.resolve(url.startsWith('/api/user/promotion/team') ? [
+    { id: 'a', avatarUrl: 'https://evil.example/a.png', profileShared: true },
+    { id: 'b', avatarUrl: 'https://thirdwx.qlogo.cn/avatar', profileShared: false },
+    { id: 'c', avatarUrl: 'https://thirdwx.qlogo.cn/avatar', profileShared: true },
+  ] : null));
+  await page.onShow();
+  assert.equal(page.data.members[0].avatarFull, ''); assert.equal(page.data.members[1].avatarFull, '');
+  assert.equal(page.data.members[2].avatarFull, 'https://thirdwx.qlogo.cn/avatar');
+  const wxml = fs.readFileSync(templatePath, 'utf8');
+  assert.match(wxml, /member-avatar-placeholder/); assert.match(wxml, /binderror="onAvatarError"/);
+});

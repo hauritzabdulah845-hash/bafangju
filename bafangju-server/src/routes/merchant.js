@@ -131,6 +131,8 @@ module.exports = function register(app, ctx) {
 
   // ---------- 我的客户：绑定用户的直推团队（复用推广域口径，脱敏展示名与用户端一致） ----------
   app.get('/api/merchant/customers', (req, res) => {
+    // 商家账号是独立身份；成员同意分享给邀请人不代表同意分享给商家工作台。
+    res.set('Cache-Control', 'private, no-store');
     const info = merchant.merchantBoundUserInfo(db, req.merchant);
     if (!info.bound) return res.json({ bound: false, boundUser: info, members: [] });
     res.json({ bound: true, boundUser: info, members: promotion.teamMembers(db, info.userId) });
@@ -443,9 +445,8 @@ module.exports = function register(app, ctx) {
       const { request, replay } = withdraw.applyWithdraw(db, {
         userId: accountId, fen: req.body?.fen, idempotencyKey: req.body?.idempotencyKey,
       });
-      // 申请后系统自动发放（无人工审核前置）
-      const issue = replay ? null : withdraw.approveWithdraw(db, { requestId: request.id, operator: 'system:auto' });
-      res.json({ ok: true, replay, request, issue });
+      // 商家申请只冻结余额，须由平台管理员人工审核后才发起付款。
+      res.json({ ok: true, replay, request });
     } catch (e) { res.status(400).json({ error: e.message }); }
   });
 

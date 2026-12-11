@@ -7,7 +7,7 @@ const mode = require('../../utils/mode');
 const app = getApp();
 
 Page({
-  data: { categories: [], kingkong: [], products: [], allProducts: [], activeCat: '', keyword: '', downgrade: false, loadError: false, bindRetry: false, progressCard: null, ads: [], slides: [], slideIndex: 0, locName: '天河区', devMode: false, ct: {}, unreadMsg: 0, searchPh: '搜你想要的好物' },
+  data: { categories: [], kingkong: [], products: [], allProducts: [], activeCat: '', keyword: '', loadError: false, bindRetry: false, progressCard: null, ads: [], slides: [], slideIndex: 0, locName: '天河区', devMode: false, ct: {}, unreadMsg: 0, searchPh: '搜你想要的好物' },
   // 平台运营帧：无任何商家投放时由它们兜底，保证首屏轮播永不空窗
   // 三帧均为成品 banner（5:2，1120×448，文字已做进图）→ 不再给 title/sub/btn，避免与图上文字重叠
   OPS_SLIDES: [
@@ -90,7 +90,6 @@ Page({
   onShow() {
     this._referralHidden = false;
     if (typeof this.getTabBar === 'function' && this.getTabBar()) this.getTabBar().setData({ selected: 0 });
-    this.setData({ downgrade: app.globalData.downgrade });
     this.load();
     this.loadUnread();
     if (app._pendingReferral) this.tryBind();
@@ -114,7 +113,7 @@ Page({
   },
   // 转发好友时携带邀请码，建立直推关系
   onShareAppMessage() {
-    if (app.globalData.downgrade || !app.globalData.userId) {
+    if (!app.globalData.userId) {
       return { title: '八方聚共享平台 · 阶梯优惠商城', path: '/pages/index/index' };
     }
     return {
@@ -142,8 +141,7 @@ Page({
       const ads = (d.banner || []).map((a) => ({ ...a, fullImage: a.imageUrl ? api.BASE_URL + a.imageUrl : '' }));
       const opsSlides = d.opsSlides || [];
       const slides = this.buildSlides(ads, opsSlides);
-      this.setData({ categories, kingkong, downgrade: !!d.downgrade, ads, opsSlides, slides, slideIndex: 0 });
-      app.globalData.downgrade = !!d.downgrade;
+      this.setData({ categories, kingkong, ads, opsSlides, slides, slideIndex: 0 });
       this.reportSlide(0);
     }).catch((e) => {
       // 原始错误只进控制台，界面显示统一文案（不暴露后端地址与内部细节）

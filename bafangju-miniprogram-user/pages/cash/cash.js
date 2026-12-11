@@ -56,8 +56,8 @@ Page({
     // 敏感个人信息单独同意（致命-7）：身份证号属敏感个人信息，提交前单独弹窗，
     // 用户显式同意后才发送；不同意则不提交、不影响浏览等其他功能。
     wx.showModal({
-      title: '实名信息单独同意',
-      content: '你即将提交姓名与身份证号（敏感个人信息），仅用于实名校验、提现打款与依法代扣个人所得税。我们仅保存身份证号的加盐摘要与脱敏展示，不保存完整证号原文；账号注销后将匿名化处理。点击「同意并提交」表示你单独同意我们处理上述信息。',
+      title: '身份资料单独同意',
+      content: '你即将提交姓名与身份证号（敏感个人信息），用于身份资料格式校验、提现处理及适用的税务处理；目前未核验姓名与证件是否真实对应。我们仅保存身份证号的加盐摘要与脱敏展示，不保存完整证号原文；账号注销后将匿名化处理。点击「同意并提交」表示你单独同意我们处理上述信息。',
       confirmText: '同意并提交',
       cancelText: '不同意',
       success: (r) => {
@@ -65,13 +65,13 @@ Page({
         this.setData({ rnSubmitting: true });
         api.post('/api/user/realname', { name, idCard })
           .then(() => {
-            wx.showToast({ title: '实名成功', icon: 'success' });
+            wx.showToast({ title: '资料已提交', icon: 'success' });
             this.setData({ rnSubmitting: false, showRealname: false });
             this.load();
           })
           .catch((e) => {
             this.setData({ rnSubmitting: false });
-            wx.showToast({ title: e.message || '实名失败', icon: 'none' });
+            wx.showToast({ title: e.message || '资料提交失败', icon: 'none' });
           });
       },
     });

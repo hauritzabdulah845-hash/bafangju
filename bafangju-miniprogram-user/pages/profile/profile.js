@@ -47,11 +47,12 @@ function parseMenu(raw) {
 
 Page({
   data: {
-    downgrade: false,
     userId: '',
     nickname: '',
     showNickGuide: false, // 占位昵称引导（点昵称填入微信昵称）
     avatarUrl: '',
+    teamSharing: null, teamSharingBusy: false, teamSharingError: '',
+    teamPhone: null, teamPhoneInput: '', teamPhoneBusy: false, teamPhoneError: '',
     unread: 0,
     level: null,
     counts: { pending: 0, receiving: 0, done: 0 },
@@ -66,13 +67,14 @@ Page({
   onShow() {
     if (typeof this.getTabBar === 'function' && this.getTabBar()) this.getTabBar().setData({ selected: 3 });
     this.setData({
-      downgrade: app.globalData.downgrade,
       userId: app.globalData.userId,
       nickname: app.globalData.nickname || '未登录',
       showNickGuide: !!app.globalData.userId && PLACEHOLDER_NICK.test(app.globalData.nickname || ''),
       avatarUrl: app.globalData.userId ? (app.globalData.avatarUrl || '') : '',
       isMerchant: !!(wx.getStorageSync('merchantId') && wx.getStorageSync('merchant_token')),
     });
+    this.loadTeamSharing();
+    this.loadTeamPhone();
     this.loadCounts();
     this.loadUnread();
     this.loadLevel();
@@ -83,7 +85,97 @@ Page({
   applyUserProfile() {
     const userId = app.globalData.userId || '';
     const nickname = app.globalData.nickname || '未登录';
+    const previousUserId = this.data.userId;
     this.setData({ userId, nickname, showNickGuide: !!userId && PLACEHOLDER_NICK.test(nickname), avatarUrl: userId ? (app.globalData.avatarUrl || '') : '' });
+    if (String(previousUserId || '') !== String(userId)) { this.setData({ teamSharing: null, teamPhone: null, teamPhoneInput: '' }); this.loadTeamSharing(); this.loadTeamPhone(); }
+  },
+  // 单独授权：只向当前确认的直接邀请人分享，可随时撤回。
+  loadTeamSharing() {
+    const version = this._teamSharingVersion = (this._teamSharingVersion || 0) + 1;
+    this.setData({ teamSharing: null });
+    const uid = app.globalData.userId;
+    if (!uid) { this.setData({ teamSharing: null, teamSharingError: '', teamPhone: null, teamPhoneInput: '', teamPhoneError: '' }); return; }
+    api.get('/api/user/team-profile-sharing').then((info) => {
+      if (String(app.globalData.userId) === String(uid) && this._teamSharingVersion === version) this.setData({ teamSharing: info, teamSharingError: '' });
+    }).catch(() => {
+      if (String(app.globalData.userId) === String(uid) && this._teamSharingVersion === version) this.setData({ teamSharing: null, teamSharingError: '分享设置加载失败，请重新进入页面' });
+    });
+  },
+  changeTeamSharing() {
+    const info = this.data.teamSharing;
+    const uid = app.globalData.userId;
+    if (!uid || !info || this.data.teamSharingBusy) return;
+    if (info.enabled) { this.saveTeamSharing(false, info.inviterId, info.bindingAt, uid); return; }
+    if (!info.inviterId) { wx.showModal({ title: '暂不能开启', content: '尚未绑定直接邀请人，绑定后可自主选择是否分享。', showCancel: false }); return; }
+    wx.showModal({
+      title: '确认向直接邀请人分享资料？',
+      content: `开启后，直接邀请人 ${info.inviterName || '用户'}（ID：${info.inviterId}）可在团队列表看到你现在及以后填写的姓名、头像和昵称，用于识别团队成员；此项授权不包括手机号，手机号需另行选择分享。不会展示证件号或地址。你可随时关闭，关闭后不再向其提供这些新增资料，但无法收回对方已保存的信息。不开启不影响其他功能。`,
+      confirmText: '同意分享', cancelText: '暂不分享',
+      success: (r) => { if (r.confirm && String(app.globalData.userId) === String(uid)) this.saveTeamSharing(true, info.inviterId, info.bindingAt, uid); },
+    });
+  },
+  saveTeamSharing(enabled, inviterId, bindingAt, uid) {
+    this._teamSharingVersion = (this._teamSharingVersion || 0) + 1;
+    this.setData({ teamSharingBusy: true });
+    api.post('/api/user/team-profile-sharing', { enabled, inviterId, bindingAt, expectedUserId: String(uid), consentVersion: 'team-profile-share-1' }).then((info) => {
+      if (String(app.globalData.userId) !== String(uid)) return;
+      this.setData({ teamSharing: info, teamSharingError: '' });
+      wx.showToast({ title: enabled ? '已开启分享' : '已关闭分享', icon: 'success' });
+    }).catch((e) => {
+      if (String(app.globalData.userId) !== String(uid)) return;
+      wx.showModal({ title: '设置未完成', content: (e && e.message) || '请稍后重试', showCancel: false });
+      this.loadTeamSharing();
+    }).then(() => this.setData({ teamSharingBusy: false }));
+  },
+  // 手机号必须由本人独立填写并单独同意；不从其他资料自动读取。
+  loadTeamPhone() {
+    const version = this._teamPhoneVersion = (this._teamPhoneVersion || 0) + 1;
+    this.setData({ teamPhone: null, teamPhoneInput: '' });
+    const uid = app.globalData.userId;
+    if (!uid) { this.setData({ teamPhoneError: '' }); return; }
+    api.get('/api/user/team-contact-sharing').then((info) => {
+      if (String(app.globalData.userId) === String(uid) && this._teamPhoneVersion === version) {
+        this.setData({ teamPhone: info, teamPhoneInput: info.phone || '', teamPhoneError: '' });
+      }
+    }).catch(() => {
+      if (String(app.globalData.userId) === String(uid) && this._teamPhoneVersion === version) this.setData({ teamPhone: null, teamPhoneError: '手机号设置加载失败，请重新进入页面' });
+    });
+  },
+  onTeamPhoneInput(e) { this.setData({ teamPhoneInput: String((e.detail && e.detail.value) || '').trim() }); },
+  confirmTeamPhone() {
+    const info = this.data.teamPhone;
+    const uid = app.globalData.userId;
+    const phone = String(this.data.teamPhoneInput || '').trim();
+    if (!uid || !info || this.data.teamPhoneBusy) return;
+    if (!info.inviterId) { wx.showModal({ title: '暂不能开启', content: '尚未绑定直接邀请人，绑定后可自主选择是否分享。', showCancel: false }); return; }
+    if (!/^1[3-9]\d{9}$/.test(phone)) { wx.showModal({ title: '手机号格式不正确', content: '请填写中国大陆 11 位手机号；本功能不验证号码归属。', showCancel: false }); return; }
+    wx.showModal({
+      title: '确认单独分享手机号？',
+      content: `同意后，直接邀请人 ${info.inviterName || '用户'}（ID：${info.inviterId}）可在团队列表看到你填写的手机号 ${phone}，用于联系你。号码未验证；你可随时关闭并删除平台保存的该号码，但无法收回对方已保存的信息。不同意不影响其他功能。`,
+      confirmText: '同意分享', cancelText: '暂不分享',
+      success: (r) => { if (r.confirm && String(app.globalData.userId) === String(uid)) this.saveTeamPhone(true, info, uid, phone); },
+    });
+  },
+  revokeTeamPhone() {
+    const info = this.data.teamPhone; const uid = app.globalData.userId;
+    if (!uid || !info || (!info.enabled && !info.hasStoredPhone) || this.data.teamPhoneBusy) return;
+    this.saveTeamPhone(false, info, uid, '');
+  },
+  saveTeamPhone(enabled, info, uid, phone) {
+    this._teamPhoneVersion = (this._teamPhoneVersion || 0) + 1;
+    this.setData({ teamPhoneBusy: true });
+    api.post('/api/user/team-contact-sharing', {
+      enabled, inviterId: info.inviterId, bindingAt: info.bindingAt, expectedUserId: String(uid),
+      consentVersion: 'team-contact-share-1', ...(enabled ? { phone } : {}),
+    }).then((result) => {
+      if (String(app.globalData.userId) !== String(uid)) return;
+      this.setData({ teamPhone: result, teamPhoneInput: result.phone || '', teamPhoneError: '' });
+      wx.showToast({ title: enabled ? '已开启分享' : '已关闭并删除', icon: 'success' });
+    }).catch((e) => {
+      if (String(app.globalData.userId) !== String(uid)) return;
+      wx.showModal({ title: '设置未完成', content: (e && e.message) || '请稍后重试', showCancel: false });
+      this.loadTeamPhone();
+    }).then(() => this.setData({ teamPhoneBusy: false }));
   },
   // 备案信息：这里展示的是网站 ICP / 公安联网备案号，不是微信自动展示的小程序备案号。
   // 后台留空时必须同步清空页面数据，避免后台撤号后本次页面会话仍残留旧号。
@@ -161,8 +253,6 @@ Page({
   goAddress() { wx.navigateTo({ url: '/pages/address/address' }); },
   goMessages() { wx.navigateTo({ url: '/pages/messages/messages' }); },
   goDividend() {
-    // 降级时入口已隐藏（高-14），此处兜底直接返回，不再弹「维护中」
-    if (this.data.downgrade) return;
     wx.navigateTo({ url: '/pages/dividend/dividend' });
   },
   goCoupons() { wx.navigateTo({ url: '/pages/coupons/coupons' }); },
@@ -229,7 +319,7 @@ Page({
     app.globalData.nickname = '';
     app.globalData.avatarUrl = '';
     app.globalData.token = '';
-    this.setData({ userId: '', nickname: '未登录', showNickGuide: false, avatarUrl: '' });
+    this.setData({ userId: '', nickname: '未登录', showNickGuide: false, avatarUrl: '', teamSharing: null, teamSharingError: '', teamPhone: null, teamPhoneInput: '', teamPhoneError: '' });
   },
   logout() {
     wx.showModal({

@@ -1,7 +1,6 @@
 // 八方聚共享平台 - 用户端小程序（V3.9）
 // 合规要点：
 // 1. 阶梯价内嵌于售价，页面表述为"阶梯优惠/尾段让利"，禁用"返利/保本/全额返/排队返利"话术；
-// 2. 审核降级开关（auditDowngrade）生效时隐藏"我的分红/我的团队"入口，规则页降级；
 // 3. 贡献分单位参考价值仅作公示展示，无任何兑付/兑换入口。
 // 4. 单小程序双角色（V4.0）：商家端以分包 subpkg-merchant 并入本小程序，
 //    商家身份为独立账号体系（merchant_token），与用户微信身份互不干扰、可并存。
@@ -17,7 +16,6 @@ App({
     nickname: '',
     avatarUrl: '',
     switches: {},
-    downgrade: false,
     rulesVersion: '', // 规则版本（下单前确认用，V3.3 §5.2-1）
     // 商家工作台（分包 subpkg-merchant）：登录态存 storage，App 层只做启动恢复
     merchantId: null,
@@ -25,10 +23,8 @@ App({
     privacyPending: false, // 隐私未同意：tab 页弹窗组件据此展示，登录推迟到同意后
   },
   onLaunch() {
-    // 隐私授权回调：保存 resolve，由 privacy-popup 组件完成同意/拒绝
-    if (typeof wx.onNeedPrivacyAuthorization === 'function') {
-      wx.onNeedPrivacyAuthorization((resolve) => privacy.onNeed(resolve));
-    }
+    // 隐私接口交由微信官方弹窗处理，避免非 tab 页/商家分包未挂载自定义弹窗时卡住。
+    // 启动时仍主动请求用户在本应用弹窗中同意后再登录。
     // 商家身份恢复：老板既是顾客也是商家，两套登录态并存互不覆盖
     const savedMerchantId = wx.getStorageSync('merchantId');
     if (savedMerchantId) {
@@ -39,8 +35,14 @@ App({
     privacy.needAuthorization((need) => {
       if (need) {
         this.globalData.privacyPending = true;
+        privacy.requestConsent(() => {
+          this.globalData.privacyPending = false;
+          this._privacyChecked = true;
+          this.login();
+        });
         return;
       }
+      this._privacyChecked = true;
       this.login();
     });
   },
@@ -63,12 +65,17 @@ App({
   },
 
   login() {
-    // 双保险：隐私未同意时绝不走 wx.login（onNeed 回调 + 组件同意后会再调进来）。
+    // 双保险：隐私未同意时绝不走 wx.login；组件同意后会再调进来。
     // need=false（如基础库判定无需授权）时直接放行，避免 hasAgreed 标记缺失时递归。
-    if (!privacy.hasAgreed() && !this._privacyChecked) {
-      this._privacyChecked = true;
+    if (this.globalData.privacyPending) return;
+    if (!this._privacyChecked) {
       privacy.needAuthorization((need) => {
-        if (need) { this.globalData.privacyPending = true; return; }
+        if (need) {
+          this.globalData.privacyPending = true;
+          privacy.requestConsent(() => { this.globalData.privacyPending = false; this._privacyChecked = true; this.login(); });
+          return;
+        }
+        this._privacyChecked = true;
         this.login();
       });
       return;
@@ -121,13 +128,12 @@ App({
   ensureLogin(cb) {
     if (this.globalData.userId && this.globalData.token) { cb && cb(true); return; }
     // 隐私未同意时不调 wx.login：等弹窗同意后由组件补调 login()
-    if (this.globalData.privacyPending && !privacy.hasAgreed()) { cb && cb(false); return; }
+    if (this.globalData.privacyPending || !this._privacyChecked) { cb && cb(false); return; }
     this.doLogin(cb);
   },
   loadConfig() {
     api.get('/api/home').then((data) => {
       this.globalData.switches = data.switches || {};
-      this.globalData.downgrade = !!data.downgrade;
       this.globalData.rulesVersion = data.rulesVersion || '';
     }).catch(() => {});
   },

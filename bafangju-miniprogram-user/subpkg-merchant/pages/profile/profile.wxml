@@ -94,7 +94,7 @@
       <view class="t1">规则说明</view>
       <view class="t3" style="margin-top:12rpx;line-height:1.8">1. 券核销：顾客到店出示券码，核销成功后自动记收益；同一张券只认第一次核销，过期或已核销的券不能再核销。</view>
       <view class="t3" style="margin-top:8rpx;line-height:1.8">2. 广告位：广告费由平台单独保管，不计入你的货款收益；投放后如需退款，请联系平台运营。</view>
-      <view class="t3" style="margin-top:8rpx;line-height:1.8">3. 提现：可提现余额满微信零钱最低限额即可申请，不限次数、全天 24 小时可提，提交后系统自动打款至绑定的微信零钱，确认收款后实时到账，不收手续费。</view>
+      <view class="t3" style="margin-top:8rpx;line-height:1.8">3. 结算：商家可按平台规则申请已入账的可申请余额，平台审核后处理付款；实际到账以微信处理结果为准，退款及挂账可能影响结算。</view>
     </view>
 
     <view class="btn-plain btn-block" bindtap="logout">退出登录</view>

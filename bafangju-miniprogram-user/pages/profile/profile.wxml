@@ -65,6 +65,27 @@
       </view>
     </view>
 
+    <view class="card">
+      <view class="t1">团队资料分享</view>
+      <view class="t3" style="margin-top:10rpx;line-height:1.6">自愿向已确认的直接邀请人分享姓名（如已填写）、头像和昵称，默认关闭，可随时关闭。未开启时，团队仍可看到脱敏姓名或昵称。</view>
+      <view class="t3" style="margin-top:8rpx" wx:if="{{teamSharing}}">{{teamSharing.enabled ? '已开启' : '未开启'}}<text wx:if="{{teamSharing.inviterId}}"> · 直接邀请人：{{teamSharing.inviterName}}（ID：{{teamSharing.inviterId}}）</text></view>
+      <view class="t3" wx:elif="{{teamSharingError}}">{{teamSharingError}}</view>
+      <view class="t3" wx:else>设置加载中或请先登录</view>
+      <button size="mini" style="margin:12rpx 0 0" disabled="{{!teamSharing || teamSharingBusy}}" bindtap="changeTeamSharing">{{teamSharing && teamSharing.enabled ? '关闭分享' : '选择是否分享'}}</button>
+    </view>
+
+    <view class="card">
+      <view class="t1">手机号单独分享</view>
+      <view class="t3" style="margin-top:10rpx;line-height:1.6">自愿填写中国大陆手机号，并单独同意后，仅向你确认的直接邀请人展示，供其联系。号码未经验证；默认关闭，关闭后删除本功能保存的号码。</view>
+      <view class="t3" style="margin-top:8rpx" wx:if="{{teamPhone}}">{{teamPhone.enabled ? '已开启' : '未开启'}}<text wx:if="{{teamPhone.inviterId}}"> · 直接邀请人：{{teamPhone.inviterName}}（ID：{{teamPhone.inviterId}}）</text></view>
+      <view class="t3" wx:elif="{{teamPhoneError}}">{{teamPhoneError}}</view>
+      <view class="t3" wx:else>设置加载中或请先登录</view>
+      <view class="t3" wx:if="{{teamPhone && !teamPhone.enabled && teamPhone.hasStoredPhone}}">原分享已失效；可删除此前保存的号码，或重新填写并同意。</view>
+      <input type="number" maxlength="11" value="{{teamPhoneInput}}" bindinput="onTeamPhoneInput" placeholder="自愿填写手机号（未验证）" disabled="{{!teamPhone || teamPhoneBusy}}" style="margin-top:14rpx;padding:12rpx;background:#f7f7f7" />
+      <button size="mini" style="margin:12rpx 12rpx 0 0" disabled="{{!teamPhone || teamPhoneBusy}}" bindtap="confirmTeamPhone">{{teamPhone && teamPhone.enabled ? '修改并重新同意' : '选择是否分享手机号'}}</button>
+      <button wx:if="{{teamPhone && (teamPhone.enabled || teamPhone.hasStoredPhone)}}" size="mini" style="margin:12rpx 0 0" disabled="{{teamPhoneBusy}}" bindtap="revokeTeamPhone">关闭并删除手机号</button>
+    </view>
+
     <!-- 功能菜单 -->
     <view class="card">
       <view class="menu" bindtap="goTab" data-url="/pages/returns/returns">
@@ -83,7 +104,7 @@
         <text class="menu-name">{{menu.address || '收货地址'}}</text>
         <text class="menu-arrow">›</text>
       </view>
-      <view class="menu" wx:if="{{!downgrade}}" bindtap="goDividend">
+      <view class="menu" bindtap="goDividend">
         <text class="menu-name">{{menu.dividend || '我的分红'}}</text>
         <text class="menu-arrow">›</text>
       </view>

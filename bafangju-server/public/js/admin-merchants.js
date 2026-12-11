@@ -134,6 +134,20 @@ async function loadSettlement() {
       <span class="muted">${escHtml(d.notice || '')}</span>`;
   } catch (e) { el.textContent = '查询失败：' + e.message; }
 }
+async function loadDailySettlement() {
+  const id = document.getElementById('settleMerchantId').value.trim();
+  const date = document.getElementById('settleDate').value;
+  const el = document.getElementById('settleDailyResult');
+  if (!id) { el.textContent = '请输入商家 ID'; return; }
+  try {
+    const d = await authed('/api/admin/merchants/daily-settlement?merchantId=' + encodeURIComponent(id) + (date ? '&date=' + encodeURIComponent(date) : '')).then((r) => r.json());
+    if (d.error) { el.textContent = '查询失败：' + d.error; return; }
+    const labels = { merchant_settle: '订单入账', merchant_rollback: '退款实际扣回', debt_offset: '订单入账冲抵挂账' };
+    el.innerHTML = `<b>${escHtml(d.merchantId)}</b> · ${escHtml(d.date)}（北京时间）<br>订单入账 ${yuan(d.settledFen)} ｜退款实际扣回 ${yuan(d.recoveredFen)} ｜冲抵挂账 ${yuan(d.debtOffsetFen)}<br>当前可申请余额 ${yuan(d.currentBalanceFen)} ｜申请冻结 ${yuan(d.currentFrozenFen)} ｜当前挂账 ${yuan(d.currentDebtFen)}<br>` +
+      (d.flows.map((f) => `${escHtml(f.orderId)} · ${escHtml(labels[f.type] || f.type)} · ${yuan(f.fen)} · ${escHtml(f.ts)}`).join('<br>') || '当日无相关流水') +
+      '<br><span class="muted">按记账时间查询，不等同到账或当日应付款；退款不足部分可能形成挂账，须结合订单及历史人工对账。</span>';
+  } catch (e) { el.textContent = '查询失败：' + e.message; }
+}
 // ---------- 联盟服务单（V3.6） ----------
 async function loadAlliance() {
   const d = await authed('/api/admin/alliance-orders').then((r) => r.json());
