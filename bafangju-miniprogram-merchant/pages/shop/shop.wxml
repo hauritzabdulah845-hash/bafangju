@@ -21,6 +21,27 @@
   </view>
 
   <view class="card">
+    <view class="row-between">
+      <view class="t1">门店相册</view>
+      <view class="t-weak">{{gallery.length}}/9，保存即时生效</view>
+    </view>
+    <view class="gallery-grid">
+      <view class="gallery-item" wx:for="{{gallery}}" wx:key="url">
+        <image class="gallery-img" src="{{item.preview}}" mode="aspectFill" />
+        <view class="gallery-ops">
+          <text class="gallery-op" wx:if="{{index > 0}}" data-idx="{{index}}" bindtap="moveGallery">前移</text>
+          <text class="gallery-op danger" data-idx="{{index}}" bindtap="removeGallery">移除</text>
+        </view>
+      </view>
+      <view class="gallery-add" wx:if="{{gallery.length < 9}}" bindtap="chooseGallery">
+        <view class="cover-plus">＋</view>
+        <view class="cover-hint">添加照片</view>
+      </view>
+    </view>
+    <view class="hint">店内环境、招牌菜、服务现场都可以放，用户在门店页能看到</view>
+  </view>
+
+  <view class="card">
     <view class="t1">门店信息</view>
 
     <view class="label">营业时间</view>
@@ -58,7 +79,7 @@
     </view>
   </view>
 
-  <view class="notice">门店名称与入驻资质需联系平台修改；选择门头照和位置后，请点击下方「保存门店主页」；保存成功后才会在用户端生效。</view>
+  <view class="notice">门店名称、类目、营业执照等资质在「入驻资料」提交变更、平台审核后生效；地址/位置变更同样需审核。选择门头照和位置后，请点击下方「保存门店主页」；保存成功后才会在用户端生效。</view>
 
   <view class="btn btn-block {{saving ? 'disabled' : ''}}" bindtap="save">{{saving ? '保存中…' : '保存门店主页'}}</view>
 </view>

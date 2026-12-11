@@ -40,7 +40,8 @@
         "pages/shop/shop",
         "pages/agreement/agreement",
         "pages/password/password",
-        "pages/customers/customers"
+        "pages/customers/customers",
+        "pages/qualification/qualification"
       ]
     }
   ],

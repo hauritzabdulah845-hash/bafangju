@@ -191,6 +191,9 @@ const AUDIT_META = {
   'merchant.entry_apply': ['info', '商家入驻申请', 'account'],
   'merchant.entry_approved': ['warn', '商家入驻审核通过', 'account'],
   'merchant.entry_rejected': ['warn', '商家入驻审核驳回', 'account'],
+  'merchant.profile_change_apply': ['info', '商家提交资料变更', 'account'],
+  'merchant.profile_change_approved': ['warn', '商家资料变更审核通过', 'account'],
+  'merchant.profile_change_rejected': ['warn', '商家资料变更审核驳回', 'account'],
   // 上传安全（P0-3）
   'upload.image': ['info', '图片上传', 'upload'],
   'upload.video': ['info', '广告视频上传（后台）', 'upload'],

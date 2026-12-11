@@ -269,7 +269,26 @@ function resolveInitialPassword(password) {
 /** 后台可编辑白名单：普通资料 + 资质字段。账户/资金字段（username/password/token/status/
  * boundUserId/收款微信/余额）不在此列，继续走各自专用接口与权限分级，update 传入一律忽略。 */
 const ADMIN_MERCHANT_EDITABLE = ['name', 'contact', 'category', 'address', 'lat', 'lng',
-  'phone', 'intro', 'businessHours', 'coverUrl', 'licenseImgUrl', 'shopImgUrl'];
+  'phone', 'intro', 'businessHours', 'coverUrl', 'galleryUrls', 'licenseImgUrl', 'shopImgUrl'];
+
+/** 门店相册归一化：最多 9 张、只接受站内公开上传路径、去重保序（顺序即展示顺序，可排序移除） */
+const GALLERY_MAX = 9;
+function sanitizeGalleryUrls(v) {
+  if (v === undefined) return undefined;
+  if (!Array.isArray(v)) throw new Error('门店相册格式不正确');
+  const out = [];
+  for (const item of v) {
+    const u = String(item || '').trim();
+    if (!u) continue;
+    if (!/^\/uploads\/[A-Za-z0-9._-]+$/.test(u)) throw new Error('相册图片地址不合法，请重新上传');
+    if (!out.includes(u)) out.push(u);
+  }
+  if (out.length > GALLERY_MAX) throw new Error(`门店相册最多 ${GALLERY_MAX} 张`);
+  return out;
+}
+function galleryOf(m) {
+  return Array.isArray(m && m.galleryUrls) ? m.galleryUrls.filter((u) => typeof u === 'string' && u) : [];
+}
 
 /**
  * 归一化 + 校验后台商家字段（建档与编辑共用，口径与商家自助 updateShopProfile 一致）。
@@ -326,6 +345,7 @@ function sanitizeAdminMerchantFields(input) {
     if (v && !/^\/uploads\/[A-Za-z0-9._-]+$/.test(v)) throw new Error('门头照地址不合法，请重新上传');
     patch.coverUrl = v;
   }
+  if (has('galleryUrls')) patch.galleryUrls = sanitizeGalleryUrls(input.galleryUrls);
   for (const k of ['licenseImgUrl', 'shopImgUrl']) {
     if (!has(k)) continue;
     const v = String(input[k] || '').trim();
@@ -354,8 +374,10 @@ function adminUpdateMerchant(db, input = {}) {
   }
   const changes = {};
   for (const [k, v] of Object.entries(patch)) {
-    const old = m[k] == null ? (k === 'lat' || k === 'lng' ? null : '') : m[k];
-    if (old !== v) changes[k] = { from: old, to: v };
+    const old = k === 'galleryUrls' ? galleryOf(m)
+      : m[k] == null ? (k === 'lat' || k === 'lng' ? null : '') : m[k];
+    const same = Array.isArray(v) ? JSON.stringify(old) === JSON.stringify(v) : old === v;
+    if (!same) changes[k] = { from: old, to: v };
   }
   if (!Object.keys(changes).length) return { merchant: m, changed: [] };
   const oldName = m.name;
@@ -380,9 +402,9 @@ function adminUpdateMerchant(db, input = {}) {
  * lat/lng：门店坐标（附近商家功能数据源），缺省不写。
  * @returns {{merchant:object, initialPassword:string}}
  */
-function adminCreateMerchant(db, { name, contact, username, password, category, address, lat, lng, phone, intro, businessHours, coverUrl, licenseImgUrl, shopImgUrl, boundUserRef, operator = 'admin' }) {
+function adminCreateMerchant(db, { name, contact, username, password, category, address, lat, lng, phone, intro, businessHours, coverUrl, galleryUrls, licenseImgUrl, shopImgUrl, boundUserRef, operator = 'admin' }) {
   // 完整资料与编辑共用同一套校验（类目/地址坐标/电话/简介/营业时间/门头照/证照）
-  const fields = sanitizeAdminMerchantFields({ name, contact, category, address, lat, lng, phone, intro, businessHours, coverUrl, licenseImgUrl, shopImgUrl });
+  const fields = sanitizeAdminMerchantFields({ name, contact, category, address, lat, lng, phone, intro, businessHours, coverUrl, galleryUrls, licenseImgUrl, shopImgUrl });
   name = fields.name;
   if (db.merchants.where((m) => m.name === name).length > 0) throw new Error('商家名称已存在');
   const uname = String(username || name).trim();
@@ -411,6 +433,7 @@ function adminCreateMerchant(db, { name, contact, username, password, category, 
     intro: fields.intro || '',
     businessHours: fields.businessHours || '',
     coverUrl: fields.coverUrl || '',
+    galleryUrls: fields.galleryUrls || [],
     licenseImgUrl: fields.licenseImgUrl || '',
     shopImgUrl: fields.shopImgUrl || '',
     passwordHash: adminAuth.hashPassword(initial.pwd),
@@ -501,6 +524,8 @@ function reviewEntryApplication(db, { applicationId, approved, reason, boundUser
   if (!a) throw new Error('申请不存在');
   if (a.status !== 'pending_review') throw new Error('该申请已处理');
   if (!approved && !reason) throw new Error('驳回必须填写原因');
+  // 资质变更申请（PR2）：与入驻申请共用审核区，通过才落库到商家档案，驳回旧资料继续展示
+  if (a.type === 'profile_change') return reviewProfileChange(db, a, { approved, reason, operator });
   if (approved && db.merchants.where((m) => m.name === a.name).length > 0) throw new Error('商家名称已存在，无法通过');
   // 绑定用户标识先校验再改申请状态：标识无效时申请保持待审，不被卡在 approved 无商家状态
   if (approved && boundUserRef !== undefined && boundUserRef !== null && String(boundUserRef).trim()) {
@@ -534,6 +559,105 @@ function reviewEntryApplication(db, { applicationId, approved, reason, boundUser
     applicationId: a.id, name: a.name, reason: a.reviewReason, merchantId: a.merchantId || null,
   });
   return { application: a, merchant: merchantRow, initialPassword };
+}
+
+
+// ---------- 商家资质变更申请（PR2：名称/证照/类目/地址坐标/联系人，平台审核后生效） ----------
+
+/** 资质字段：商家不能自助即时改，必须提交变更申请、平台审核通过才落库 */
+const PROFILE_CHANGE_FIELDS = ['name', 'contact', 'category', 'address', 'lat', 'lng', 'licenseImgUrl', 'shopImgUrl'];
+
+/** 商家当前待审的资质变更（同一商家同时只允许一单待审，避免审核口径打架） */
+function pendingProfileChange(db, merchantId) {
+  return db.merchantApplications.where((a) => a.type === 'profile_change'
+    && String(a.merchantId) === String(merchantId) && a.status === 'pending_review')[0] || null;
+}
+
+/** 商家最近一单资质变更（供商家端看审核进度/驳回原因） */
+function latestProfileChange(db, merchantId) {
+  const list = db.merchantApplications.where((a) => a.type === 'profile_change'
+    && String(a.merchantId) === String(merchantId))
+    .sort((x, y) => String(x.appliedAt || '').localeCompare(String(y.appliedAt || '')));
+  return list[list.length - 1] || null;
+}
+
+/** 商家端安全视图：只回状态与变更字段名，证照原图 URL 不下发 */
+function profileChangeView(a) {
+  if (!a) return null;
+  return {
+    id: a.id, status: a.status, appliedAt: a.appliedAt || null,
+    reviewedAt: a.reviewedAt || null, reviewReason: a.reviewReason || '',
+    fields: Object.keys(a.changes || {}),
+    licenseSubmitted: !!(a.changes && a.changes.licenseImgUrl),
+    shopSubmitted: !!(a.changes && a.changes.shopImgUrl),
+  };
+}
+
+/**
+ * 商家提交资质变更：只收白名单字段、只存与现值不同的项；
+ * 名称唯一性提交时先查（审核通过时再查一次，防期间被占用）；
+ * 审核期间商家档案不动，用户端继续展示旧资料。
+ */
+function submitProfileChange(db, { merchantId, changes = {}, remark, operator } = {}) {
+  const m = db.merchants.get(String(merchantId));
+  if (!m) throw new Error('商家不存在');
+  if (m.status === 'disabled') throw new Error('商家已被停用，请联系平台管理员');
+  if (pendingProfileChange(db, m.id)) throw new Error('已有待审核的资料变更，请等平台处理后再提交');
+  const input = {};
+  for (const k of PROFILE_CHANGE_FIELDS) if (changes[k] !== undefined) input[k] = changes[k];
+  const patch = sanitizeAdminMerchantFields(input);
+  const diff = {};
+  for (const [k, v] of Object.entries(patch)) {
+    const old = m[k] == null ? (k === 'lat' || k === 'lng' ? null : '') : m[k];
+    if (old !== v) diff[k] = v;
+  }
+  if (!Object.keys(diff).length) throw new Error('没有需要变更的资质内容');
+  if (diff.name && db.merchants.where((x) => x.name === diff.name && x.id !== m.id).length > 0) {
+    throw new Error('商家名称已存在');
+  }
+  if (diff.name && db.merchantApplications.where((x) => x.type !== 'profile_change'
+    && x.name === diff.name && x.status === 'pending_review').length > 0) {
+    throw new Error('该名称已有审核中的入驻申请');
+  }
+  const app = db.merchantApplications.insert({
+    type: 'profile_change',
+    merchantId: m.id,
+    name: m.name, // 审核区按现名展示；拟改名在 changes.name
+    contact: m.contact || '', phone: m.phone || '', category: m.category || '',
+    address: m.address || '', lat: m.lat == null ? null : m.lat, lng: m.lng == null ? null : m.lng,
+    licenseImgUrl: diff.licenseImgUrl || '', shopImgUrl: diff.shopImgUrl || '',
+    changes: diff,
+    remark: String(remark || '').slice(0, 300),
+    status: 'pending_review',
+    appliedAt: new Date().toISOString(),
+  });
+  audit(db, operator || `merchant:${m.id}`, 'merchant.profile_change_apply', {
+    applicationId: app.id, merchantId: m.id, fields: Object.keys(diff),
+  });
+  return app;
+}
+
+/** 审核资质变更：通过走后台编辑同口径落库（白名单/唯一性/改名同步/审计），驳回须给原因 */
+function reviewProfileChange(db, a, { approved, reason, operator }) {
+  const m = db.merchants.get(String(a.merchantId));
+  if (!m) throw new Error('商家不存在');
+  let changed = [];
+  if (approved) {
+    // 先落库再改申请状态：名称被占用等校验失败时申请保持待审，可驳回或等商家重提
+    const r = adminUpdateMerchant(db, {
+      merchantId: m.id, ...(a.changes || {}), operator: operator || 'admin',
+    });
+    changed = r.changed;
+  }
+  a.status = approved ? 'approved' : 'rejected';
+  a.reviewReason = reason || '';
+  a.reviewedAt = new Date().toISOString();
+  a.reviewedBy = operator || 'admin';
+  if (approved && a.changes && a.changes.name) a.name = a.changes.name;
+  audit(db, operator || 'admin', approved ? 'merchant.profile_change_approved' : 'merchant.profile_change_rejected', {
+    applicationId: a.id, merchantId: m.id, reason: a.reviewReason, changed,
+  });
+  return { application: a, merchant: db.merchants.get(m.id), initialPassword: null, changed };
 }
 
 function listEntryApplications(db, status) {
@@ -572,7 +696,7 @@ function adminListMerchants(db) {
       category: m.category || '', address: m.address || '',
       lat: m.lat == null ? null : m.lat, lng: m.lng == null ? null : m.lng,
       phone: m.phone || '', intro: m.intro || '', businessHours: m.businessHours || '',
-      coverUrl: m.coverUrl || '', licenseImgUrl: m.licenseImgUrl || '', shopImgUrl: m.shopImgUrl || '',
+      coverUrl: m.coverUrl || '', galleryUrls: galleryOf(m), licenseImgUrl: m.licenseImgUrl || '', shopImgUrl: m.shopImgUrl || '',
       profileUpdatedAt: m.profileUpdatedAt || null,
       createdAt: m.createdAt, lastLoginAt: m.lastLoginAt || null,
       financialReview: review,
@@ -606,26 +730,25 @@ function adminMerchantDetail(db, merchantId) {
  * - 坐标与地址同时更新（只改地址不改坐标会让"距离/导航"失真）。
  */
 function updateShopProfile(db, {
-  merchantId, coverUrl, intro, businessHours, phone, address, lat, lng, operator = 'merchant',
+  merchantId, coverUrl, galleryUrls, intro, businessHours, phone, address, lat, lng, operator = 'merchant',
 }) {
   const m = db.merchants.get(String(merchantId));
   if (!m) throw new Error('商家不存在');
   if (m.status === 'disabled') throw new Error('商家已被停用，请联系平台管理员');
 
+  // 普通资料即时生效；地址/坐标属资质字段，变更走审核（见 submitProfileChange），不在此直改
   const patch = {};
-
   if (coverUrl !== undefined) {
     const u = String(coverUrl || '').trim();
     if (u && !/^\/uploads\/[A-Za-z0-9._-]+$/.test(u)) throw new Error('门头照地址不合法，请重新上传');
     patch.coverUrl = u;
   }
-
+  if (galleryUrls !== undefined) patch.galleryUrls = sanitizeGalleryUrls(galleryUrls);
   if (intro !== undefined) {
     const s = String(intro || '').trim();
     if (s.length > 120) throw new Error('门店简介最多 120 字');
     patch.intro = s;
   }
-
   if (businessHours !== undefined) {
     const s = String(businessHours || '').trim();
     if (s && !/^([01]\d|2[0-3]):[0-5]\d\s*-\s*([01]\d|2[0-3]):[0-5]\d$/.test(s)) {
@@ -637,34 +760,50 @@ function updateShopProfile(db, {
     }
     patch.businessHours = s;
   }
-
   if (phone !== undefined) {
     const s = String(phone || '').trim();
     if (s && !/^[0-9+\-\s()]{6,20}$/.test(s)) throw new Error('联系电话格式不正确');
     patch.phone = s;
   }
 
-  if (address !== undefined) {
-    const s = String(address || '').trim();
-    if (s.length > 100) throw new Error('门店地址最多 100 字');
-    patch.address = s;
+  // 地址/坐标与现值不同 → 生成资质变更申请（已有待审时复用提示，不重复建单）
+  let profileChange = null;
+  const qual = {};
+  if (address !== undefined) qual.address = address;
+  if (lat !== undefined || lng !== undefined) { qual.lat = lat; qual.lng = lng; }
+  if (Object.keys(qual).length) {
+    const qp = sanitizeAdminMerchantFields(qual);
+    const differs = Object.entries(qp).some(([k, v]) => {
+      const old = m[k] == null ? (k === 'lat' || k === 'lng' ? null : '') : m[k];
+      return old !== v;
+    });
+    if (differs) {
+      const pending = pendingProfileChange(db, m.id);
+      if (pending) {
+        const pendFields = Object.keys(pending.changes || {});
+        const sameAsPending = Object.entries(qp).every(([k, v]) => pending.changes[k] === v);
+        if (!sameAsPending || pendFields.some((k) => !(k in qp))) {
+          throw new Error('已有待审核的资料变更，地址/位置请等平台处理后再改');
+        }
+        profileChange = pending;
+      } else {
+        profileChange = submitProfileChange(db, { merchantId: m.id, changes: qp, operator });
+      }
+    }
   }
 
-  if (lat !== undefined || lng !== undefined) {
-    const la = toCoord(lat, -90, 90);
-    const ln = toCoord(lng, -180, 180);
-    if (la == null || ln == null) throw new Error('门店坐标不合法，请在地图上重新选点');
-    patch.lat = la;
-    patch.lng = ln;
+  if (!Object.keys(patch).length && !profileChange) throw new Error('没有需要更新的内容');
+  if (Object.keys(patch).length) {
+    patch.profileUpdatedAt = new Date().toISOString();
+    db.merchants.update(m.id, patch);
+    audit(db, operator, 'merchant.shop_update', {
+      merchantId: m.id, fields: Object.keys(patch).filter((k) => k !== 'profileUpdatedAt'),
+    });
   }
-
-  if (!Object.keys(patch).length) throw new Error('没有需要更新的内容');
-  patch.profileUpdatedAt = new Date().toISOString();
-  db.merchants.update(m.id, patch);
-  audit(db, operator, 'merchant.shop_update', {
-    merchantId: m.id, fields: Object.keys(patch).filter((k) => k !== 'profileUpdatedAt'),
-  });
-  return db.merchants.get(m.id);
+  return {
+    merchant: db.merchants.get(m.id),
+    profileChange: profileChange ? profileChangeView(profileChange) : null,
+  };
 }
 
-module.exports = { merchantLogin, merchantLogout, merchantByToken, merchantChangePassword, updateShopProfile, issueCoupon, verifyCoupon, bookAdSlot, releaseExpiredAdSlots, adminCreateMerchant, adminUpdateMerchant, adminMerchantDetail, sanitizeAdminMerchantFields, ADMIN_MERCHANT_EDITABLE, adminResetMerchantPassword, adminSetMerchantStatus, adminResetMerchantToken, adminListMerchants, submitEntryApplication, reviewEntryApplication, listEntryApplications, resolveUserRef, bindMerchantUser, merchantBoundUserInfo };
+module.exports = { merchantLogin, merchantLogout, merchantByToken, merchantChangePassword, updateShopProfile, issueCoupon, verifyCoupon, bookAdSlot, releaseExpiredAdSlots, adminCreateMerchant, adminUpdateMerchant, adminMerchantDetail, sanitizeAdminMerchantFields, ADMIN_MERCHANT_EDITABLE, adminResetMerchantPassword, adminSetMerchantStatus, adminResetMerchantToken, adminListMerchants, submitEntryApplication, reviewEntryApplication, listEntryApplications, submitProfileChange, pendingProfileChange, latestProfileChange, profileChangeView, PROFILE_CHANGE_FIELDS, sanitizeGalleryUrls, galleryOf, GALLERY_MAX, resolveUserRef, bindMerchantUser, merchantBoundUserInfo };

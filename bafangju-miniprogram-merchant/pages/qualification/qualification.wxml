@@ -1,0 +1,62 @@
+<!-- 入驻资料：当前资质 → 审核进度 → 变更表单 -->
+<view class="page" wx:if="{{!loading}}">
+
+  <view class="card" wx:if="{{profileChange}}">
+    <view class="t1">资料变更审核</view>
+    <view class="hint" wx:if="{{profileChange.status === 'pending_review'}}">已提交，等待平台审核。审核通过后新资料生效，期间用户端仍展示当前资料。</view>
+    <view class="hint" wx:elif="{{profileChange.status === 'approved'}}">最近一次变更已审核通过并生效。</view>
+    <view class="hint" wx:else>最近一次变更已被驳回{{profileChange.reviewReason ? '：' + profileChange.reviewReason : ''}}。修改后可重新提交。</view>
+  </view>
+
+  <view class="card">
+    <view class="t1">当前入驻资料</view>
+    <view class="kv"><text class="k">商家名称</text><text class="v">{{profile.name}}</text></view>
+    <view class="kv"><text class="k">联系人</text><text class="v">{{profile.contact || '—'}}</text></view>
+    <view class="kv"><text class="k">经营类目</text><text class="v">{{profile.category || '—'}}</text></view>
+    <view class="kv"><text class="k">门店地址</text><text class="v">{{profile.address || '—'}}</text></view>
+    <view class="kv"><text class="k">营业执照</text><text class="v">{{profile.licenseSubmitted ? '已提交' : '未提交'}}</text></view>
+    <view class="kv"><text class="k">门店照片</text><text class="v">{{profile.shopSubmitted ? '已提交' : '未提交'}}</text></view>
+  </view>
+
+  <view class="card">
+    <view class="t1">提交资料变更</view>
+    <view class="hint">只改需要变更的项；提交后由平台审核，通过才生效。</view>
+
+    <view class="label">商家名称</view>
+    <input class="ipt" maxlength="60" value="{{form.name}}" data-key="name" bindinput="onInput" />
+    <view class="label">联系人</view>
+    <input class="ipt" maxlength="60" value="{{form.contact}}" data-key="contact" bindinput="onInput" />
+    <view class="label">经营类目</view>
+    <input class="ipt" maxlength="30" value="{{form.category}}" data-key="category" bindinput="onInput" />
+
+    <view class="label">门店地址与位置</view>
+    <view class="loc-pick {{locText ? 'picked' : ''}}" bindtap="chooseLocation">
+      <view class="lp-left">
+        <view class="lp-addr">{{form.address || '点击在地图上选择门店位置'}}</view>
+        <view class="lp-hint" wx:if="{{locText}}">坐标 {{locText}}</view>
+      </view>
+      <view class="lp-go">{{locText ? '重选' : '去选点'}}</view>
+    </view>
+    <input class="ipt" style="margin-top:16rpx" maxlength="100" placeholder="门店地址（可手动修正）" value="{{form.address}}" data-key="address" bindinput="onInput" />
+
+    <view class="label">营业执照（重新上传）</view>
+    <view class="cert-box" data-kind="license" bindtap="chooseCert">
+      <image wx:if="{{licensePreview}}" class="cert-img" src="{{licensePreview}}" mode="aspectFill" />
+      <view wx:else class="cert-empty">{{profile.licenseSubmitted ? '已提交，点击重新上传' : '点击上传营业执照'}}</view>
+    </view>
+    <view class="label">门店照片（重新上传）</view>
+    <view class="cert-box" data-kind="shop" bindtap="chooseCert">
+      <image wx:if="{{shopPreview}}" class="cert-img" src="{{shopPreview}}" mode="aspectFill" />
+      <view wx:else class="cert-empty">{{profile.shopSubmitted ? '已提交，点击重新上传' : '点击上传门店照片'}}</view>
+    </view>
+    <view class="hint">证照仅平台审核可见，不会展示给用户。</view>
+  </view>
+
+  <view class="btn btn-block {{saving ? 'disabled' : ''}}" bindtap="submit">{{saving ? '提交中…' : '提交变更申请'}}</view>
+</view>
+
+<view class="page" wx:elif="{{error}}">
+  <view class="empty">{{error}}</view>
+  <view class="btn-plain btn-block" bindtap="load">重试</view>
+</view>
+<view class="page" wx:else><view class="empty">加载中…</view></view>

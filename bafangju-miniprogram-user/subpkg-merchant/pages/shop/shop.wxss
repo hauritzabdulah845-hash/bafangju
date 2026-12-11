@@ -48,3 +48,18 @@
 .lp-hint { font-size: 24rpx; color: #666666; margin-top: 6rpx; }
 .lp-hint-tip { color: #999999; }
 .lp-go { font-size: 28rpx; color: #8F1F26; flex-shrink: 0; margin-left: 16rpx; }
+
+/* 门店相册九宫格 */
+.gallery-grid { display: flex; flex-wrap: wrap; margin-top: 20rpx; }
+.gallery-item, .gallery-add {
+  width: 31%; margin: 0 3.5% 16rpx 0; border-radius: 12rpx; overflow: hidden;
+}
+.gallery-item:nth-child(3n), .gallery-add:nth-child(3n) { margin-right: 0; }
+.gallery-img { width: 100%; height: 180rpx; display: block; background: #F4F5F7; }
+.gallery-ops { display: flex; justify-content: space-between; padding: 8rpx 4rpx 0; }
+.gallery-op { font-size: 24rpx; color: #666666; }
+.gallery-op.danger { color: #B02A30; }
+.gallery-add {
+  height: 180rpx; background: #F4F5F7; border: 2rpx dashed #C9D4E2;
+  display: flex; flex-direction: column; align-items: center; justify-content: center;
+}

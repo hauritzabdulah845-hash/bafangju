@@ -1,0 +1,30 @@
+/* 入驻资料 */
+.page { padding: 24rpx 0 40rpx; }
+.kv { display: flex; justify-content: space-between; padding: 14rpx 0; border-bottom: 1rpx solid #F0F2F5; }
+.kv:last-child { border-bottom: none; }
+.kv .k { font-size: 28rpx; color: #999999; flex-shrink: 0; margin-right: 24rpx; }
+.kv .v { font-size: 28rpx; color: #333333; text-align: right; }
+.label { font-size: 28rpx; color: #666666; margin: 24rpx 0 10rpx; }
+.ipt {
+  border: 1rpx solid #E5E9F0; border-radius: 12rpx; padding: 18rpx 24rpx;
+  font-size: 30rpx; background: #FFFFFF; box-sizing: border-box; width: 100%;
+}
+.hint { font-size: 24rpx; color: #999999; margin-top: 10rpx; line-height: 1.6; }
+.loc-pick {
+  border: 1rpx solid #E5E9F0; border-radius: 12rpx; padding: 20rpx 24rpx;
+  display: flex; align-items: center; justify-content: space-between; background: #FFFFFF;
+}
+.loc-pick.picked { border-color: #B02A30; background: #FAF0F0; }
+.lp-left { flex: 1; min-width: 0; }
+.lp-addr { font-size: 30rpx; color: #333333; line-height: 1.4; }
+.lp-hint { font-size: 24rpx; color: #666666; margin-top: 6rpx; }
+.lp-go { font-size: 28rpx; color: #8F1F26; flex-shrink: 0; margin-left: 16rpx; }
+.cert-box {
+  width: 100%; height: 240rpx; border-radius: 16rpx; overflow: hidden;
+  background: #F4F5F7; border: 2rpx dashed #C9D4E2;
+}
+.cert-img { width: 100%; height: 100%; display: block; }
+.cert-empty {
+  height: 100%; display: flex; align-items: center; justify-content: center;
+  font-size: 28rpx; color: #8A97A8;
+}

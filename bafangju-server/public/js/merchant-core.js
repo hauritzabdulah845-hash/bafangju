@@ -118,7 +118,7 @@ function logout(msg) {
 // ---------- 导航 ----------
 const TABS = { home: '工作台', verify: '核销', products: '商品', orders: '订单', me: '我的' };
 let curTab = 'home';
-const SUB_TITLES = { earnings: '收益明细', withdraw: '提现', coupons: '优惠券', ads: '轮播广告', adVideos: '视频广告', password: '修改密码' };
+const SUB_TITLES = { earnings: '收益明细', withdraw: '提现', coupons: '优惠券', ads: '轮播广告', adVideos: '视频广告', password: '修改密码', shop: '门店资料' };
 let curSub = '';
 
 function switchTab(tab) {
@@ -140,7 +140,7 @@ function openSub(sub) {
   pane.classList.add('on');
   document.getElementById('pageTitle').textContent = SUB_TITLES[sub] || '';
   document.getElementById('pageBody').scrollTop = 0;
-  const L = { earnings: loadEarnings, withdraw: loadWithdraw, coupons: loadCoupons, ads: loadAds, adVideos: loadAdVideos, password: renderPassword }[sub];
+  const L = { earnings: loadEarnings, withdraw: loadWithdraw, coupons: loadCoupons, ads: loadAds, adVideos: loadAdVideos, password: renderPassword, shop: loadShopProfile }[sub];
   if (L) L(pane);
 }
 function closeSub() { switchTab(curTab); }
@@ -150,7 +150,8 @@ function subHeadHtml(title) {
 }
 
 // ---------- 图片上传（商品图 / 广告素材） ----------
-function pickImage(cb) {
+function pickImage(cb) { pickImagePurpose('material', cb); }
+function pickImagePurpose(purpose, cb) {
   const inp = document.createElement('input');
   inp.type = 'file';
   inp.accept = 'image/*';
@@ -163,7 +164,7 @@ function pickImage(cb) {
       const base64 = String(reader.result).split(',')[1] || '';
       const ext = (f.name.split('.').pop() || 'jpg').toLowerCase();
       try {
-        const u = await apiPost('/api/upload', { dataBase64: base64, ext, purpose: 'material' });
+        const u = await apiPost('/api/upload', { dataBase64: base64, ext, purpose });
         cb(null, u.url);
       } catch (e) { cb(e); }
     };

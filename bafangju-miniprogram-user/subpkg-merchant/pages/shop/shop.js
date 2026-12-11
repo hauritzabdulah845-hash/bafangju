@@ -12,6 +12,7 @@ Page({
   data: {
     coverUrl: '',        // 服务端地址（提交用）
     coverPreview: '',    // 本地临时图（预览用，上传成功前也能看到）
+    gallery: [],         // 门店相册 [{url, preview}]，最多 9 张，顺序即展示顺序
     intro: '',
     businessHours: '',
     startTime: '09:00',
@@ -56,6 +57,7 @@ Page({
         this.setData({
           coverUrl: m.coverUrl || '',
           coverPreview: m.coverUrl ? api.BASE_URL + m.coverUrl : '',
+          gallery: (m.galleryUrls || []).map((u) => ({ url: u, preview: api.BASE_URL + u })),
           intro: m.intro || '',
           businessHours: m.businessHours || '',
           startTime: start,
@@ -119,6 +121,56 @@ Page({
     this.setData({ coverUrl: '', coverPreview: '' });
   },
 
+  // 门店相册：多选上传（公开目录），可前移排序、移除；保存即时生效
+  chooseGallery() {
+    if (this.data.uploading) return;
+    const remain = 9 - this.data.gallery.length;
+    if (remain <= 0) return wx.showToast({ title: '相册最多 9 张', icon: 'none' });
+    wx.chooseMedia({
+      count: remain, mediaType: ['image'], sizeType: ['compressed'],
+      success: (res) => {
+        const paths = res.tempFiles.map((f) => f.tempFilePath);
+        this.setData({ uploading: true });
+        wx.showLoading({ title: '上传中', mask: true });
+        const uploadOne = (path) => new Promise((resolve, reject) => {
+          wx.getFileSystemManager().readFile({
+            filePath: path, encoding: 'base64',
+            success: (f) => api.post('/api/upload', { dataBase64: f.data, ext: path.split('.').pop(), purpose: 'material' })
+              .then((r) => resolve({ url: r.url, preview: path, review: r.securityStatus === 'review' }))
+              .catch(reject),
+            fail: reject,
+          });
+        });
+        Promise.all(paths.map(uploadOne))
+          .then((items) => {
+            this.setData({ gallery: this.data.gallery.concat(items).slice(0, 9) });
+            if (items.some((i) => i.review)) {
+              wx.showModal({ title: '相册图待审核', content: '有图片需要人工审核，审核通过后才能保存使用。', showCancel: false });
+            } else {
+              wx.showToast({ title: '已上传，请保存', icon: 'none' });
+            }
+          })
+          .catch((e) => wx.showToast({ title: (e && e.message) || '上传失败', icon: 'none' }))
+          .finally(() => { wx.hideLoading(); this.setData({ uploading: false }); });
+      },
+    });
+  },
+
+  removeGallery(e) {
+    const idx = Number(e.currentTarget.dataset.idx);
+    const gallery = this.data.gallery.slice();
+    gallery.splice(idx, 1);
+    this.setData({ gallery });
+  },
+
+  moveGallery(e) {
+    const idx = Number(e.currentTarget.dataset.idx);
+    if (idx <= 0) return;
+    const gallery = this.data.gallery.slice();
+    const t = gallery[idx - 1]; gallery[idx - 1] = gallery[idx]; gallery[idx] = t;
+    this.setData({ gallery });
+  },
+
   pickTime(e) {
     const key = e.currentTarget.dataset.key; // startTime | endTime
     this.setData({ [key]: e.detail.value });
@@ -150,21 +202,30 @@ Page({
   save() {
     if (this.data.saving) return;
     if (this.data.uploading) return wx.showToast({ title: '图片上传中，请稍候', icon: 'none' });
-    const { startTime, endTime, address, lat, lng, intro, phone, coverUrl } = this.data;
+    const { startTime, endTime, address, lat, lng, intro, phone, coverUrl, gallery } = this.data;
     if (startTime === endTime) return wx.showToast({ title: '营业开始与结束时间不能相同', icon: 'none' });
     if (!address) return wx.showToast({ title: '请填写门店地址', icon: 'none' });
     if (lat == null || lng == null) return wx.showToast({ title: '请在地图上选择门店位置', icon: 'none' });
 
     this.setData({ saving: true });
     api.post('/api/merchant/shop', {
-      coverUrl, intro: String(intro || '').trim(),
+      coverUrl, galleryUrls: gallery.map((g) => g.url), intro: String(intro || '').trim(),
       businessHours: `${startTime}-${endTime}`,
       phone: String(phone || '').trim(),
       address: String(address).trim(), lat, lng,
     })
-      .then(() => {
-        wx.showToast({ title: '门店主页已保存', icon: 'success' });
-        setTimeout(() => wx.navigateBack(), 700);
+      .then((r) => {
+        if (r && r.profileChange) {
+          wx.showModal({
+            title: '地址变更待审核',
+            content: '门店主页其他内容已保存；新地址/位置已提交平台审核，通过后生效，审核期间用户端仍展示旧地址。',
+            showCancel: false,
+            success: () => wx.navigateBack(),
+          });
+        } else {
+          wx.showToast({ title: '门店主页已保存', icon: 'success' });
+          setTimeout(() => wx.navigateBack(), 700);
+        }
       })
       .catch((e) => wx.showToast({ title: e.message, icon: 'none' }))
       .finally(() => this.setData({ saving: false }));
