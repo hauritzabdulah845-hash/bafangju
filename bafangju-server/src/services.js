@@ -162,7 +162,10 @@ function createOrder(db, { userId, productId, addressId, idempotencyKey, service
     const n = progress && progress.done > 0 && progress.n ? progress.n : ladder.stepCount(category.r);
     const cycleSequence = progress ? (progress.periodCount || 0) : 0;
     const { step } = currentStep(db, userId, category.id, productId);
-    const grossPaidFen = ladder.priceAtStep(product.priceFen, n, step);
+    // 商品级复购开关：关闭时恒按标价全价，且该单不计入复购进度（见 onPaid），
+    // 之后重新打开时从关闭前的进度继续；老商品无字段 = 参加（原口径不变）。
+    const ladderEnabled = product.ladderEnabled !== false;
+    const grossPaidFen = ladderEnabled ? ladder.priceAtStep(product.priceFen, n, step) : product.priceFen;
     if (!Number.isSafeInteger(dividendUseFen) || dividendUseFen < 0 || dividendUseFen >= grossPaidFen) {
       throw new Error('消费余额抵扣须为非负整数分，且每单微信实付至少1分');
     }
@@ -188,17 +191,20 @@ function createOrder(db, { userId, productId, addressId, idempotencyKey, service
     // 周期系数：把"免单那张负单"的成本摊回本周期每一单，使分佣总额不超过周期真实可分配收益
     const econ = ladder.cycleEconomics({ priceFen: product.priceFen, n, costFen, taxFeeRate: Number.isFinite(taxFeeRate) ? taxFeeRate : 0, opCostFen });
     const retainRate = Math.min(0.9, Math.max(0, Number(db.switches.get('commissionPlatformRetainRate') ?? 0) || 0));
-    const commissionFactor = econ.factor * (1 - retainRate);
+    // 不参加复购的单没有让利段要摊：分佣系数只扣平台留存比例，不走周期系数
+    const commissionFactor = (ladderEnabled ? econ.factor : 1) * (1 - retainRate);
     if (dividendUseFen > 0) {
       // 不让余额抵扣把整个商品周期变成负利润却保留已计提的分佣；未发生后续单按不使用余额估算。
       const previousAlloc = progress ? (progress.cycleAllocFen || 0) : 0;
       const previousBase = progress ? (progress.cycleBaseFen || 0) : 0;
       const proposedBase = Math.min(Math.floor(Math.max(0, allocFen) * commissionFactor), Math.max(0, previousAlloc + allocFen - previousBase));
-      const futureAlloc = econ.rows.slice(step).reduce((sum, row) => sum + row.allocFen, 0);
+      const futureAlloc = ladderEnabled ? econ.rows.slice(step).reduce((sum, row) => sum + row.allocFen, 0) : 0;
       if (previousAlloc + allocFen + futureAlloc < previousBase + proposedBase) throw new Error('本轮可用优惠资金不足，暂不能使用该金额的消费余额');
     }
     const snap = ladder.makeSnapshot({ productId, categoryId: category.id, priceYuan: product.priceFen / 100, r: category.r });
     snap.n = n; snap.total = n + ladder.REBATE_RATES.length;
+    snap.ladderEnabled = ladderEnabled; // 下单时点固化：开关之后变更不追溯本单
+    if (!ladderEnabled) snap.rebateRates = [];
     snap.step = step;
     snap.paidFen = paidFen;
     snap.allocFen = allocFen;
@@ -216,6 +222,7 @@ function createOrder(db, { userId, productId, addressId, idempotencyKey, service
       dividendReservationStatus: dividendUseFen ? 'held' : null,
       paidFen,
       step,
+      ladderEnabled,
       cycleSequence,
       productCycleVersion: 1,
       cycleTerms: terms,
@@ -332,6 +339,28 @@ function onPaid(db, { orderId, wxTransactionId }) {
     if (!settleDividendOrderHold(db, db.orders.get(orderId))) {
       db.orders.update(orderId, { progressReview: true, progressReviewReason: '消费余额占用异常', progressReviewAt: new Date().toISOString() });
       return { orderId, step: order.step, progressReview: true };
+    }
+    // 不参加复购的单：全价成交、不计进度、不发队位；分佣按本单可分配收益独立记账，
+    // 退款时 periodId 为空、进度不回退（与下单口径一致）。老订单无此字段 = 参加。
+    if (order.ladderEnabled === false) {
+      const allocFen0 = Number.isInteger(order.allocFen)
+        ? order.allocFen
+        : order.paidFen - (order.costFen || 0) - (order.taxAndFeeFen || 0) - (order.opCostFen || 0);
+      const factor0 = Number.isFinite(order.commissionFactor) ? Math.max(0, Math.min(1, order.commissionFactor)) : 1;
+      const baseFen0 = Math.floor(Math.max(0, allocFen0) * factor0);
+      const booked0 = commission.bookCommission(db, {
+        orderId, baseFen: baseFen0, plan: db.switches.get('commissionPlanA'),
+        indirectEnabled: db.switches.get('indirectReferralEnabled') === true,
+        directUserId: order.directUserId || null,
+        indirectUserId: order.indirectUserId || null,
+        leaderUserId: order.leaderUserId || null,
+      });
+      if (booked0.toPoolFen > 0) db.dividendPoolFlows.insert({ direction: 'in', orderId, fen: booked0.toPoolFen, ts: new Date().toISOString() });
+      if (booked0.unattributedFen > 0) {
+        db.platformFlows.insert({ direction: 'in', type: 'unattributed_commission', orderId, fen: booked0.unattributedFen, ts: new Date().toISOString() });
+      }
+      audit(db, 'system', 'order.paid', { orderId, paidFen: order.paidFen, step: order.step, ladderEnabled: false });
+      return { orderId, step: order.step };
     }
     const category = db.categories.get(order.categoryId);
     const snap = order.snapshotId && db.snapshots.get(order.snapshotId);
@@ -939,7 +968,8 @@ function rebuyOverview(db, userId) {
     products.push({
       productId, name: p.name, imageUrl: p.imageUrl || '', priceFen: p.priceFen,
       categoryId: cat.id, categoryName: cat.name, n, total: n + ladder.REBATE_RATES.length, step,
-      pricingReview, nextPayFen: pricingReview ? null : ladder.priceAtStep(p.priceFen, n, step),
+      pricingReview, ladderEnabled: p.ladderEnabled !== false,
+      nextPayFen: pricingReview ? null : (p.ladderEnabled === false ? p.priceFen : ladder.priceAtStep(p.priceFen, n, step)),
       buyCount: agg.count, lastPaidAt: agg.lastAt,
     });
   }
@@ -976,7 +1006,8 @@ function returnPlans(db, userId) {
     const ref = p.productId ? db.products.get(p.productId) : null;
     const pricingReview = ref ? productPricingReview(db, uid, ref) : true;
     const refPriceFen = ref && !pricingReview ? ref.priceFen : null;
-    const table = refPriceFen ? ladder.ladderTable(refPriceFen, n) : [];
+    const ladderOff = !!(ref && ref.ladderEnabled === false);
+    const table = refPriceFen && !ladderOff ? ladder.ladderTable(refPriceFen, n) : [];
 
     return {
       categoryId: p.categoryId,
@@ -991,8 +1022,9 @@ function returnPlans(db, userId) {
       periodCount: p.periodCount || 0,
       refPriceFen,
       refProductName: ref ? ref.name : '',
-      nextPayFen: table.length ? table[step - 1] : null,
-      ladder: table, // 下标 k-1 = 第 k 步实付（分），长度 = total
+      ladderEnabled: !ladderOff,
+      nextPayFen: ladderOff && refPriceFen ? refPriceFen : (table.length ? table[step - 1] : null),
+      ladder: table, // 下标 k-1 = 第 k 步实付（分），长度 = total；不参加复购时为空表
     };
   });
 

@@ -129,6 +129,7 @@ function showProductDetail(id) {
     row('库存', p.stock == null ? '不限' : p.stock) +
     row('核销有效期', p.verifyValidDays == null ? '长期有效' : p.verifyValidDays + ' 天') +
     row('下单须选服务日期', p.requireServiceDate ? '是' : '否') +
+    row('参加复购阶梯优惠', p.ladderEnabled === false ? '否（恒全价）' : '是') +
     row('商品卖点', p.sellingPoint ? escHtml(p.sellingPoint) : '-') +
     row('商品详情', p.description ? `<div style="white-space:pre-wrap;line-height:1.7">${escHtml(p.description)}</div>` : '-') +
     row('状态', `<span class="tag ${p.status === 'on_sale' ? 'green' : 'accent'}">${p.status === 'on_sale' ? '在售' : '已下架'}</span>`) +
@@ -404,6 +405,7 @@ async function createProduct() {
     stock: stockVal,
     verifyValidDays: vdVal,
     requireServiceDate: document.getElementById('prodRequireDate').value === 'true',
+    ladderEnabled: document.getElementById('prodLadder').value === 'true',
   };
   submit.disabled = true;
   let res;
@@ -450,6 +452,7 @@ function editProduct(id) {
   setVal('epStock', p.stock == null ? '' : String(p.stock));
   setVal('epVerifyDays', p.verifyValidDays == null ? '' : String(p.verifyValidDays));
   setVal('epRequireDate', p.requireServiceDate ? 'true' : '');
+  setVal('epLadder', p.ladderEnabled === false ? '' : 'true');
   const pv = document.getElementById('epImgPreview');
   if (pv) {
     if (p.imageUrl) { pv.src = p.imageUrl; pv.style.display = ''; }
@@ -497,6 +500,7 @@ async function saveProductEdit() {
     stock: stockVal,
     verifyValidDays: vdVal,
     requireServiceDate: document.getElementById('epRequireDate').value === 'true',
+    ladderEnabled: document.getElementById('epLadder').value === 'true',
   };
   const res = await post('/api/admin/catalog/products/update', body);
   if (res.error) { toast('保存失败：' + res.error, 'err'); return; }

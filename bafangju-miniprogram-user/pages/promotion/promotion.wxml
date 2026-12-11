@@ -82,7 +82,7 @@
       <view class="notice" style="margin:20rpx 0 0">商品直接推广佣金按直接邀请关系结算；间接佣金默认关闭。季度分红资格及分配另按规则使用团队数据。奖励不承诺金额，以到账记录为准。</view>
     </view>
 
-    <!-- 推广佣金提现规则；额度来自服务端，实际到账以微信处理结果为准 -->
+    <!-- 推广佣金提现规则；额度来自服务端动态下发 -->
     <view class="card">
       <view class="row-between">
         <view class="t1">推广佣金提现规则</view>
@@ -90,9 +90,9 @@
       </view>
       <view class="promo-rules" wx:if="{{limits}}">
         <view class="pr-row"><text class="pr-k">提现范围</text><text class="pr-v">仅已结算至可提现余额的推广佣金可申请提现；待结算金额不可提现。我的奖励账户与本账户分别计算。</text></view>
-        <view class="pr-row"><text class="pr-k">起提与额度</text><text class="pr-v">每次申请金额不低于 ¥{{limits.min}}，且不超过可提现余额。每笔转账最高 ¥{{limits.perTxn}}，超出自动拆笔；每人每天累计发放最高 ¥{{limits.daily}}。</text></view>
-        <view class="pr-row"><text class="pr-k">次数与时间</text><text class="pr-v">申请次数不限，正常情况下全天可提交。超过当日发放额度的部分将在后续日期继续处理，可能无法立即到账。</text></view>
-        <view class="pr-row"><text class="pr-k">收款与到账</text><text class="pr-v">提现至本人绑定的微信零钱。提交后系统发起转账；如微信要求确认，请在转账明细中按微信页面提示及时确认。到账时间以微信处理结果为准。</text></view>
+        <view class="pr-row"><text class="pr-k">起提与额度</text><text class="pr-v">满 ¥{{limits.min}} 即可提现（微信商家转账最低限额，平台无额外门槛），且不超过可提现余额。单笔最高 ¥{{limits.perTxn}}，超限自动拆笔同日发放；每人每天累计发放最高 ¥{{limits.daily}}，超过每日上限的部分次日自动发放。</text></view>
+        <view class="pr-row"><text class="pr-k">次数与时间</text><text class="pr-v">申请次数不限，全天 24 小时随时可提交。</text></view>
+        <view class="pr-row"><text class="pr-k">收款与到账</text><text class="pr-v">提现至本人绑定的微信零钱。提交后系统自动发起转账；请在转账明细中确认收款，确认收款后到账零钱。</text></view>
         <view class="pr-row"><text class="pr-k">限制与费用</text><text class="pr-v">通道维护、收款微信未绑定或账户存在挂账等情况暂不可提现；平台不收提现手续费。进度及失败处理请查看提现详情或联系客服。</text></view>
       </view>
       <view class="notice" wx:else>提现规则暂未加载，请稍后重试或进入提现详情查看。</view>

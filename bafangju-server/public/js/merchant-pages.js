@@ -168,6 +168,11 @@ function renderProducts() {
         <option value="" ${editing && !editing.requireServiceDate ? 'selected' : ''}>否（普通商品）</option>
         <option value="true" ${editing && editing.requireServiceDate ? 'selected' : ''}>是（用户下单必须选日期）</option>
       </select>
+      <div class="form-label">参加复购阶梯优惠</div>
+      <select id="pdLadder" class="inp">
+        <option value="true" ${!editing || editing.ladderEnabled !== false ? 'selected' : ''}>参加（复购后段单数按阶梯让利）</option>
+        <option value="" ${editing && editing.ladderEnabled === false ? 'selected' : ''}>不参加（恒按售价全价，适合最低限价商品）</option>
+      </select>
       <div class="form-label">商品图</div>
       <div class="img-picker">
         <div id="pdImgBox">${P.imageUrl ? `<img class="img-preview" src="${escHtml(P.imageUrl)}" alt="" onerror="imgFallback(this,'🖼️','thumb-ph')">` : ''}</div>
@@ -254,6 +259,7 @@ async function submitProduct() {
     stock,
     verifyValidDays,
     requireServiceDate: document.getElementById('pdRequireDate').value === 'true',
+    ladderEnabled: document.getElementById('pdLadder').value === 'true',
   };
   const btn = document.getElementById('pdSubmit');
   btn.disabled = true;

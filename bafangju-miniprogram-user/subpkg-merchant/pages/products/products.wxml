@@ -30,6 +30,11 @@
     <switch checked="{{requireServiceDate}}" color="#B02A30" bindchange="onRequireDate" />
   </view>
   <view class="field-tip">开启后用户下单必须选择服务日期（今天起 365 天内）。</view>
+  <view class="row" style="align-items:center;justify-content:space-between">
+    <view class="field-label" style="margin:0">参加复购阶梯优惠</view>
+    <switch checked="{{ladderEnabled}}" color="#B02A30" bindchange="onLadder" />
+  </view>
+  <view class="field-tip">默认参加：同一用户复购到后段单数时按阶梯让利。关闭后该商品恒按售价全价出售，不再打折（适合有最低限价的商品）。</view>
   <view class="field-tip">商品主图：建议上传清晰真实、能展示商品全貌和规格的主图。</view>
   <view class="img-row" wx:if="{{imageFull}}">
     <image class="preview" src="{{imageFull}}" mode="aspectFill" />
@@ -60,10 +65,11 @@
     <text class="tag {{item.statusClass}}">{{item.statusText}}</text>
   </view>
   <view class="t-weak" style="margin-top:8rpx">{{item.categoryName}} · 售价 ¥{{item.priceYuan}} · {{item.deliveryText}}</view>
-  <view class="t-weak" wx:if="{{item.stockText || item.verifyText || item.requireDateText}}" style="margin-top:4rpx">
+  <view class="t-weak" wx:if="{{item.stockText || item.verifyText || item.requireDateText || item.ladderText}}" style="margin-top:4rpx">
     <block wx:if="{{item.stockText}}">{{item.stockText}}</block>
     <block wx:if="{{item.verifyText}}"> · {{item.verifyText}}</block>
     <block wx:if="{{item.requireDateText}}"> · {{item.requireDateText}}</block>
+    <block wx:if="{{item.ladderText}}"> · {{item.ladderText}}</block>
   </view>
   <view class="prod-selling" wx:if="{{item.sellingPoint}}">{{item.sellingPoint}}</view>
   <view class="prod-desc" wx:if="{{item.description}}">{{item.description}}</view>
