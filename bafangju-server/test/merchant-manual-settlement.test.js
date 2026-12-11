@@ -49,6 +49,12 @@ test('商家完成订单后申请须人工审核：接口防越权、重复申�
   assert.throws(() => withdraw.approveWithdraw(db, { requestId, operator: 'system:auto' }), /人工审核/);
   assert.equal(db.withdrawRequests.get(requestId).status, 'pending_review');
   const admin = await post('/api/admin/login', { username: 'admin', password: process.env.ADMIN_PASSWORD });
+  db.orders.insert({ id: 'unsettled-test', merchantId: m.id, status: 'done', progressReview: true });
+  const missing = await get('/api/admin/merchants/unsettled-orders', admin.body.token);
+  assert.equal(missing.status, 200);
+  assert.ok(missing.body.orders.some(o => o.orderId === 'unsettled-test' && o.progressReview));
+  assert.ok(!missing.body.orders.some(o => o.orderId === 'settlement-order'));
+  assert.equal((await get('/api/admin/merchants/unsettled-orders', '')).status, 401);
   const daily = await get(`/api/admin/merchants/daily-settlement?merchantId=${encodeURIComponent(m.id)}&date=${bizdate.today()}`, admin.body.token);
   assert.equal(daily.status, 200); assert.equal(daily.body.settledFen, report.settledFen);
   assert.equal((await get(`/api/admin/merchants/daily-settlement?merchantId=${m.id}&date=2026-02-30`, admin.body.token)).status, 400);

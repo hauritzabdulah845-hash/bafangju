@@ -19,7 +19,7 @@ const consent = { userId: 'member', enabled: true, inviterId: 'inviter', binding
 test('默认不分享，只有本人授权并绑定同一直接邀请人才可看，撤回后立即失效', () => {
   const d = createStore(); seed(d);
   let row = promotion.teamMembers(d, 'inviter', { includeSharedProfile: true })[0];
-  assert.equal(row.displayName, '张**'); assert.equal(row.avatarUrl, ''); assert.equal(row.profileShared, false);
+  assert.equal(row.displayName, '张**'); assert.equal(row.nickname, ''); assert.equal(row.avatarUrl, ''); assert.equal(row.profileShared, false);
   assert.doesNotMatch(JSON.stringify(row), /张三丰|1101\*|13800000000|avatar\.png/);
   assert.throws(() => promotion.setTeamProfileSharing(d, { ...consent, consentVersion: 'old' }), /最新/);
   assert.throws(() => promotion.setTeamProfileSharing(d, { ...consent, inviterId: 'other' }), /邀请人/);

@@ -476,20 +476,31 @@ async function autoPayRewardWithdraw(db, { withdrawalId }) {
     withdrawalId: w.id, userId: w.userId, fen: paidFen,
     receiverName: w.realnameName,
   };
+  // 持久化在途状态和固定商户单号后才发起请求；出错不能认定微信未受理。
+  w.status = 'pending_confirm';
+  w.paidFen = paidFen;
+  w.submissionState = 'submitting';
   let r;
   try {
-    r = await db._rewardTransferHook(t); // 支持同步/异步通道
+    r = await db._rewardTransferHook(t);
   } catch (e) {
-    return failRefund(String(e.message || e), 'channel_error');
+    if (w.status !== 'pending_confirm') return db.rewardWithdrawals.get(w.id);
+    w.submissionState = 'unknown';
+    w.lastPayError = String(e.message || e).slice(0, 200);
+    audit(db, actorRef('system', 'system:auto'), 'adReward.withdraw_submit_unknown', { withdrawalId: w.id });
+    return db.rewardWithdrawals.get(w.id);
   }
+  if (w.status !== 'pending_confirm') return db.rewardWithdrawals.get(w.id);
+  w.submissionState = 'submitted';
   const transferNo = r && r.transferNo ? String(r.transferNo).trim() : '';
   if (!transferNo || /^RTMOCK/i.test(transferNo)) {
-    w.status = 'approved';
-    w.lastPayError = '转账通道未返回有效流水号，未标记为已打款';
+    w.status = 'pending_confirm';
+    w.submissionState = 'unknown';
+    w.lastPayError = '转账通道未返回有效流水号，须按原单号查单';
     w.lastPayFailedAt = nowISO();
     audit(db, actorRef('system', 'system:auto'), 'adReward.withdraw_auto_pay_failed', {
-      withdrawalId: w.id, status: 'approved', reason: 'invalid_transfer_no',
-      transferNo: transferNo || null, retryable: true,
+      withdrawalId: w.id, status: 'pending_confirm', reason: 'invalid_transfer_no',
+      transferNo: transferNo || null, retryable: false,
     });
     return db.rewardWithdrawals.get(w.id);
   }
@@ -502,12 +513,12 @@ async function autoPayRewardWithdraw(db, { withdrawalId }) {
   // 必须置「待确认收款」并透传 packageInfo 供前端拉起官方确认页，确认后才记已到账；
   // 无 packageInfo（直达模式）保持原 paid 口径。
   const packageInfo = r && r.packageInfo ? String(r.packageInfo) : '';
-  if (packageInfo) {
+  if (packageInfo || (db._transferProvider?.name === 'wechat' && r.state !== 'SUCCESS')) {
     w.status = 'pending_confirm';
     w.packageInfo = packageInfo;
     w.confirmDeadline = Date.now() + switchVal(db, 'transferConfirmTimeoutHours') * 3600 * 1000;
     pushMsg(db, w.userId, 'reward_withdraw_result', '提现待确认收款',
-      `¥${(paidFen / 100).toFixed(2)} 已通过商家转账发起，请在 ${switchVal(db, 'transferConfirmTimeoutHours')} 小时内到「我的奖励」提现记录中确认收款，超时将自动退回余额。`);
+      `¥${(paidFen / 100).toFixed(2)} 已通过商家转账发起，请在 ${switchVal(db, 'transferConfirmTimeoutHours')} 小时内到「我的奖励」提现记录中确认收款；实际结果以微信查单为准。`);
     audit(db, actorRef('system', 'system:auto'), 'adReward.withdraw_auto_pay', {
       withdrawalId: w.id, status: w.status, transferNo, paidFen,
     });
@@ -569,18 +580,21 @@ async function syncRewardWithdrawState(db, { withdrawalId, userId } = {}) {
   if (w.status !== 'pending_confirm') return w;
   const remote = await provider.queryBill({ outBillNo: `RW${w.id}` });
   const state = String((remote && remote.state) || '');
-  w.remoteState = state || w.remoteState;
-  if (state === 'SUCCESS') return confirmRewardWithdraw(db, { withdrawalId: w.id, userId: w.userId });
-  if (state === 'FAIL' || state === 'CANCELLED') {
-    w.status = 'failed';
-    w.failReason = '微信侧转账失败，金额已退回余额';
-    moveCash(db, w.userId, w.fen, 'withdraw_fail_refund', `rewardWithdraw:${w.id}`);
-    pushMsg(db, w.userId, 'reward_withdraw_result', '提现打款失败',
-      `打款失败：${w.failReason}，资金已退回余额，请稍后重试。`);
-    audit(db, 'system', 'adReward.withdraw_sync_failed', { withdrawalId: w.id, state });
+  return db.transaction(() => {
+    // 请求并发返回时只允许第一个终态更新账本。
+    if (w.status !== 'pending_confirm') return w;
+    w.remoteState = state || w.remoteState;
+    if (state === 'SUCCESS') return confirmRewardWithdraw(db, { withdrawalId: w.id, userId: w.userId });
+    if (state === 'FAIL' || state === 'CANCELLED') {
+      w.status = 'failed';
+      w.failReason = '微信侧转账失败，金额已退回余额';
+      moveCash(db, w.userId, w.fen, 'withdraw_fail_refund', `rewardWithdraw:${w.id}`);
+      pushMsg(db, w.userId, 'reward_withdraw_result', '提现打款失败',
+        `打款失败：${w.failReason}，资金已退回余额，请稍后重试。`);
+      audit(db, 'system', 'adReward.withdraw_sync_failed', { withdrawalId: w.id, state });
+    }
     return db.rewardWithdrawals.get(w.id);
-  }
-  return w;
+  });
 }
 
 /**
@@ -719,29 +733,32 @@ async function payRewardWithdraw(db, { withdrawalId, operator = 'admin', operato
     withdrawalId: w.id, userId: w.userId, fen: paidFen,
     receiverName: w.realnameName,
   };
+  w.status = 'pending_confirm';
+  w.paidFen = paidFen;
+  w.submissionState = 'submitting';
   let r;
   try {
-    r = await db._rewardTransferHook(t); // 支持同步/异步通道
+    r = await db._rewardTransferHook(t);
   } catch (e) {
-    w.status = 'failed'; w.failReason = String(e.message || e).slice(0, 200);
-    moveCash(db, w.userId, w.fen, 'withdraw_fail_refund', `rewardWithdraw:${w.id}`);
-    pushMsg(db, w.userId, 'reward_withdraw_result', '提现打款失败',
-      `打款失败：${w.failReason}，资金已退回余额，请稍后重试。`);
-    audit(db, actorRef(operatorId, operator), 'adReward.withdraw_pay_failed', {
-      withdrawalId: w.id, status: w.status, failReason: w.failReason, refunded: true,
-    });
+    if (w.status !== 'pending_confirm') return db.rewardWithdrawals.get(w.id);
+    w.submissionState = 'unknown';
+    w.lastPayError = String(e.message || e).slice(0, 200);
+    audit(db, actorRef(operatorId, operator), 'adReward.withdraw_submit_unknown', { withdrawalId: w.id });
     return db.rewardWithdrawals.get(w.id);
   }
+  if (w.status !== 'pending_confirm') return db.rewardWithdrawals.get(w.id);
+  w.submissionState = 'submitted';
   const transferNo = r && r.transferNo ? String(r.transferNo).trim() : '';
   if (!transferNo || /^RTMOCK/i.test(transferNo)) {
-    // 通道未给出可核对流水号：保持 approved（可重试），绝不记已打款，也不退款（避免重复出款）
-    w.lastPayError = '转账通道未返回有效流水号，未标记为已打款';
+    // 已可能受理，只允许按固定商户单号查单。
+    w.submissionState = 'unknown';
+    w.lastPayError = '转账通道未返回有效流水号，须按原单号查单';
     w.lastPayFailedAt = nowISO();
     audit(db, actorRef(operatorId, operator), 'adReward.withdraw_pay_failed', {
-      withdrawalId: w.id, status: 'approved', reason: 'invalid_transfer_no',
-      transferNo: transferNo || null, retryable: true,
+      withdrawalId: w.id, status: 'pending_confirm', reason: 'invalid_transfer_no',
+      transferNo: transferNo || null, retryable: false,
     });
-    throw new Error('转账通道未返回有效流水号，已中止打款；可稍后重试或退回初审处理（未标记为已打款）');
+    return db.rewardWithdrawals.get(w.id);
   }
   w.transferNo = transferNo;
   w.paidFen = paidFen;
@@ -750,12 +767,12 @@ async function payRewardWithdraw(db, { withdrawalId, operator = 'admin', operato
   w.lastPayError = '';
   // 拒审根因修复：与自动打款同口径——有 packageInfo 置「待确认收款」，确认后才记已到账
   const packageInfo = r && r.packageInfo ? String(r.packageInfo) : '';
-  if (packageInfo) {
+  if (packageInfo || (db._transferProvider?.name === 'wechat' && r.state !== 'SUCCESS')) {
     w.status = 'pending_confirm';
     w.packageInfo = packageInfo;
     w.confirmDeadline = Date.now() + switchVal(db, 'transferConfirmTimeoutHours') * 3600 * 1000;
     pushMsg(db, w.userId, 'reward_withdraw_result', '提现待确认收款',
-      `¥${(paidFen / 100).toFixed(2)} 已通过商家转账发起，请在 ${switchVal(db, 'transferConfirmTimeoutHours')} 小时内到「我的奖励」提现记录中确认收款，超时将自动退回余额。`);
+      `¥${(paidFen / 100).toFixed(2)} 已通过商家转账发起，请在 ${switchVal(db, 'transferConfirmTimeoutHours')} 小时内到「我的奖励」提现记录中确认收款；实际结果以微信查单为准。`);
     audit(db, actorRef(operatorId, operator), 'adReward.withdraw_pay', {
       withdrawalId: w.id, status: w.status, transferNo, paidFen, initiator: w.reviewedBy,
     });
@@ -885,7 +902,7 @@ function myRewardWithdrawals(db, userId) {
     .sort((a, b) => (a.appliedAt < b.appliedAt ? 1 : -1))
     .map((w) => ({
       id: w.id, fen: w.fen, taxFen: w.taxFen, paidFen: w.paidFen || 0,
-      status: w.status, appliedAt: w.appliedAt, paidAt: w.paidAt || '',
+      status: w.status, submissionState: w.submissionState || '', appliedAt: w.appliedAt, paidAt: w.paidAt || '',
       transferNo: w.transferNo || '', voucherNo: w.offlineVoucherNo || '',
       // 待确认收款：透传 packageInfo 供前端拉起微信官方确认页（拒审根因修复）
       packageInfo: w.status === 'pending_confirm' ? (w.packageInfo || '') : '',

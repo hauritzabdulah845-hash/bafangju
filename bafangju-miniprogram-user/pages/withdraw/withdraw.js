@@ -51,7 +51,7 @@ Page({
   confirm(e) {
     const { id, package: packageInfo } = e.currentTarget.dataset;
     const syncConfirm = () => api.post('/api/user/withdraw/confirm', { userId: app.globalData.userId, transferId: id })
-      .then(() => { wx.showToast({ title: '已确认收款', icon: 'success' }); this.refresh(); })
+      .then((r) => { const ok = r.transfer && r.transfer.status === 'confirmed'; wx.showToast({ title: ok ? '已确认收款' : '状态已查询，请查看记录', icon: ok ? 'success' : 'none' }); this.refresh(); })
       .catch((err) => wx.showToast({ title: err.message, icon: 'none' }));
     // 真实通道：拉起微信官方确认收款页（24 小时内确认）；无 package_info（开发/mock）时直接同步记账
     // wx.requestMerchantTransfer 必须传 {mchId, appId, package}；只传 packageInfo 会报「商户号错误」

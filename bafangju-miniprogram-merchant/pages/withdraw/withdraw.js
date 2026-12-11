@@ -82,8 +82,9 @@ Page({
   async confirm(e) {
     const { id, package: packageInfo } = e.currentTarget.dataset;
     const syncConfirm = async () => {
-      await api.post('/api/merchant/withdraw/confirm', { transferId: id });
-      wx.showToast({ title: '已确认收款', icon: 'success' });
+      const r = await api.post('/api/merchant/withdraw/confirm', { transferId: id });
+      const ok = r.transfer && r.transfer.status === 'confirmed';
+      wx.showToast({ title: ok ? '已确认收款' : '状态已查询，请查看记录', icon: ok ? 'success' : 'none' });
       this.refresh();
     };
     try {

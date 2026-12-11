@@ -295,6 +295,10 @@
       <button class="sm" onclick="loadDailySettlement()">查询日流水</button>
     </div>
     <div id="settleDailyResult" class="hint-live">日流水仅供人工核对，不代表已付款；挂账、退款及历史数据须逐笔核查。</div>
+    <div class="hint-live">已完成但未记商家货款的订单需人工核对；列表不自动补账或付款。
+      <button class="btn" onclick="loadUnsettledOrders()">查询待核对订单</button>
+      <div id="unsettledOrders">尚未查询</div>
+    </div>
     <div id="settleResult" class="hint-live">输入商家 ID 后点「查询结算」，这里显示该商家当月已赚 / 冻结 / 广告花费 / 提现明细</div>
   </div>
   <div class="card">

@@ -28,6 +28,8 @@ module.exports = function createDailyJobs(ctx) {
     const today = bizdate.today();   // 北京时间自然日（不再用 UTC 的 toISOString）
     // 超时订单每分钟都扫描，不能放进下面的"同日只执行一次"分支里
     const ordersReleased = releaseExpiredOrders();
+    // 重启后恢复尚未开始提交的持久化转账队列；未知状态绝不重发。
+    require('./domain/transfer').sweepQueuedTransfers(db);
     // 微信真实支付需异步验签查单及关单，绝不只凭本地超时取消。
     if (typeof ctx.sweepExpiredWxOrders === 'function') {
       Promise.resolve().then(() => ctx.sweepExpiredWxOrders())

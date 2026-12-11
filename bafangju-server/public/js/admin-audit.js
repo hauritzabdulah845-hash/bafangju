@@ -99,6 +99,7 @@ const AUDIT_META = {
   'adReward.realname': ['warn', '用户实名认证', 'account'],
   'adReward.withdraw_apply': ['warn', '奖励提现申请', 'pay'],
   'adReward.withdraw_auto_pay': ['warn', '奖励提现自动打款', 'pay'],
+  'adReward.withdraw_submit_unknown': ['alert', '奖励提现提交结果待核对', 'pay'],
   'adReward.withdraw_auto_pay_failed': ['alert', '奖励提现自动打款失败', 'pay'],
   'adReward.withdraw_approve': ['warn', '奖励提现初审通过', 'pay'],
   'adReward.withdraw_pay': ['warn', '奖励提现复核打款', 'pay'],

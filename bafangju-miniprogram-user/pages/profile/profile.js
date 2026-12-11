@@ -109,7 +109,7 @@ Page({
     if (!info.inviterId) { wx.showModal({ title: '暂不能开启', content: '尚未绑定直接邀请人，绑定后可自主选择是否分享。', showCancel: false }); return; }
     wx.showModal({
       title: '确认向直接邀请人分享资料？',
-      content: `开启后，直接邀请人 ${info.inviterName || '用户'}（ID：${info.inviterId}）可在团队列表看到你现在及以后填写的姓名、头像和昵称，用于识别团队成员；此项授权不包括手机号，手机号需另行选择分享。不会展示证件号或地址。你可随时关闭，关闭后不再向其提供这些新增资料，但无法收回对方已保存的信息。不开启不影响其他功能。`,
+      content: `开启后，直接邀请人 ${info.inviterName || '用户'}（ID：${info.inviterId}）可在团队列表看到你现在及以后填写的姓名、头像和昵称，用于识别团队成员；此项授权不包括手机号，手机号需另行选择分享。不会展示证件号或地址。你可随时关闭，关闭后团队接口不再提供这些新增资料，但公开头像旧链接可能仍可访问，也无法收回已保存的信息。不开启不影响其他功能。`,
       confirmText: '同意分享', cancelText: '暂不分享',
       success: (r) => { if (r.confirm && String(app.globalData.userId) === String(uid)) this.saveTeamSharing(true, info.inviterId, info.bindingAt, uid); },
     });

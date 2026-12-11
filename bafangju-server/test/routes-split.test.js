@@ -48,6 +48,7 @@ GET /api/admin/merchants
 GET /api/admin/merchants/audit
 GET /api/admin/merchants/detail
 GET /api/admin/merchants/daily-settlement
+GET /api/admin/merchants/unsettled-orders
 GET /api/admin/merchants/settlement
 GET /api/admin/messages
 GET /api/admin/orders
