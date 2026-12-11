@@ -45,6 +45,7 @@ GET /api/admin/ops-slides
 GET /api/admin/level-config
 GET /api/admin/merchant-applications
 GET /api/admin/merchants
+GET /api/admin/merchants/daily-settlement
 GET /api/admin/merchants/settlement
 GET /api/admin/messages
 GET /api/admin/orders
@@ -117,6 +118,10 @@ GET /api/user/promotion/qrcode
 GET /api/user/promotion/share-rewards
 GET /api/user/promotion/team
 GET /api/user/account/cancellation-check
+GET /api/user/team-contact-sharing
+POST /api/user/team-contact-sharing
+GET /api/user/team-profile-sharing
+POST /api/user/team-profile-sharing
 GET /api/user/profile
 GET /api/user/rebuy
 GET /api/user/withdraw/status
@@ -307,7 +312,7 @@ function indexOfMiddleware(fnName) {
   return -1;
 }
 
-test('路由清单与拆分前基线完全一致（242 条）', () => {
+test('路由清单与维护基线完全一致', () => {
   const actual = collectRoutes();
   assert.strictEqual(actual.length, EXPECTED_ROUTES.length, `路由总数应为 ${EXPECTED_ROUTES.length}，实际 ${actual.length}`);
   const missing = EXPECTED_ROUTES.filter((r) => !actual.includes(r));

@@ -84,7 +84,7 @@
       <view class="t3">还没有购买记录。在平台买完第一单后，这里会显示你的优惠进度。</view>
     </view>
 
-    <view class="card" wx:if="{{!downgrade}}">
+    <view class="card">
       <view class="t1">我的分红</view>
       <view class="t3" style="margin-top:8rpx">每买完一轮（最后一单便宜 40%）就送 1 个分红排队号，按号分享平台真实利润。</view>
       <view class="btn-primary" style="margin-top:24rpx" bindtap="goDividend">查看我的排队号</view>

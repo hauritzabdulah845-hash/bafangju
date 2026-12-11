@@ -135,6 +135,44 @@ module.exports = function register(app, ctx) {
     } catch (e) { res.status(e.status || 400).json({ error: e.message, code: e.code }); }
   });
 
+  // 姓名、头像仅在成员单独确认后向其指定的直接邀请人展示；可随时撤回。
+  app.get('/api/user/team-profile-sharing', requireUser, (req, res) => {
+    res.set('Cache-Control', 'private, no-store');
+    try { res.json(promotion.teamProfileSharingStatus(db, req.user.id)); }
+    catch (e) { res.status(400).json({ error: e.message }); }
+  });
+  app.post('/api/user/team-profile-sharing', requireUser, (req, res, next) => {
+    // 开启分享涉及姓名资料，要求近期登录；撤回不增加额外验证障碍。
+    if (req.body?.enabled === true) return requireRecentAuth(req, res, next);
+    next();
+  }, (req, res) => {
+    res.set('Cache-Control', 'private, no-store');
+    try {
+      const { enabled, inviterId, bindingAt, consentVersion, expectedUserId } = req.body || {};
+      // 前端确认的是指定账号；自动重登或切换账号后不能替另一个账号作决定。
+      if (!expectedUserId || String(expectedUserId) !== String(req.user.id)) return res.status(409).json({ error: '账号已变化，请重新确认' });
+      res.json(promotion.setTeamProfileSharing(db, { userId: req.user.id, enabled, inviterId, bindingAt, consentVersion }));
+    } catch (e) { res.status(400).json({ error: e.message }); }
+  });
+
+  // 手机号分享与姓名头像分开同意，关闭时删除本功能保存的号码。
+  app.get('/api/user/team-contact-sharing', requireUser, (req, res) => {
+    res.set('Cache-Control', 'private, no-store');
+    try { res.json(promotion.teamContactSharingStatus(db, req.user.id)); }
+    catch (e) { res.status(400).json({ error: e.message }); }
+  });
+  app.post('/api/user/team-contact-sharing', requireUser, (req, res, next) => {
+    if (req.body?.enabled === true) return requireRecentAuth(req, res, next);
+    next();
+  }, (req, res) => {
+    res.set('Cache-Control', 'private, no-store');
+    try {
+      const { enabled, inviterId, bindingAt, consentVersion, expectedUserId, phone } = req.body || {};
+      if (!expectedUserId || String(expectedUserId) !== String(req.user.id)) return res.status(409).json({ error: '账号已变化，请重新确认' });
+      res.json(promotion.setTeamContactSharing(db, { userId: req.user.id, enabled, inviterId, bindingAt, consentVersion, phone }));
+    } catch (e) { res.status(400).json({ error: e.message }); }
+  });
+
   // ---------- 收货地址簿（登录态） ----------
   app.get('/api/user/addresses', requireUser, (req, res) => {
     res.json(userAccount.listAddresses(db, req.user.id));
@@ -283,7 +321,8 @@ module.exports = function register(app, ctx) {
     res.json(promotion.referralProfile(db, req.user.id));
   });
   app.get('/api/user/promotion/team', requireUser, (req, res) => {
-    res.json(promotion.teamMembers(db, req.user.id));
+    res.set('Cache-Control', 'private, no-store');
+    res.json(promotion.teamMembers(db, req.user.id, { includeSharedProfile: true }));
   });
   app.get('/api/user/promotion/earnings', requireUser, (req, res) => {
     res.json(promotion.promotionEarnings(db, req.user.id));

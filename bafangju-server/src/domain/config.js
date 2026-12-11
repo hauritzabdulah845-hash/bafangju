@@ -10,8 +10,6 @@ const DEFAULTS = {
   queueDividendEnabled: true,
   // 财务应急暂停：仅由管理员主动开启。阻止新提现、待发补发与分红发放；在途转账仍需查单对账。
   financialSafetyHold: false,
-  // 审核降级开关：开启时前端隐藏"我的分红/我的团队"入口、规则页降级（资金侧照常记账）
-  auditDowngrade: false,
   // 免单订单特殊退款通道（默认关闭；开启后退款则周期作废、进度清零、队位收回）
   freeOrderRefundEnabled: false,
   // 季度分红：贡献分单位参考价值公示开关（只读公示，无任何兑付入口）

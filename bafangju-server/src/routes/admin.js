@@ -247,13 +247,13 @@ module.exports = function register(app, ctx) {
   // 后台读开关走鉴权接口（致命-1：/api/home 已改为白名单下发）；wxmp 密钥永不下发，
   // 小程序码配置走独立脱敏接口 GET /api/admin/settings/wxmp。
   app.get('/api/admin/switches', (req, res) => {
-    const switches = Object.fromEntries([...db.switches].filter(([k]) => k !== 'wxmp'));
+    const switches = Object.fromEntries([...db.switches].filter(([k]) => k !== 'wxmp' && k !== 'auditDowngrade'));
     res.json({ switches });
   });
 
   app.post('/api/admin/switches', (req, res) => {
     const { key, value, operator = 'admin' } = req.body || {};
-    if (!db.switches.has(key)) return res.status(400).json({ error: 'unknown switch: ' + key });
+    if (key === 'auditDowngrade' || !db.switches.has(key)) return res.status(400).json({ error: 'unknown switch: ' + key });
     try {
       config.validateSwitchValue(key, value); // 高-5：误配拦截（比例和/范围/正整数分），校验失败不落库
     } catch (e) { return res.status(400).json({ error: e.message }); }
@@ -484,6 +484,12 @@ module.exports = function register(app, ctx) {
   });
   app.get('/api/admin/risk/alerts', (req, res) => {
     res.json([...db.riskAlerts.all()].sort((a, b) => (a.ts < b.ts ? 1 : -1)));
+  });
+
+  // 实时读取商家货款日流水（北京时间），不自动付款，也不是银行对账单。
+  app.get('/api/admin/merchants/daily-settlement', (req, res) => {
+    try { res.json(commission.merchantDailyLedger(db, req.query.merchantId, req.query.date || bizdate.today())); }
+    catch (e) { res.status(400).json({ error: e.message }); }
   });
 
   // ---------- 商家结算单（按自然月汇总，只读） ----------
@@ -845,7 +851,7 @@ module.exports = function register(app, ctx) {
 
   app.post('/api/admin/withdraw/approve', (req, res) => {
     try {
-      const result = withdraw.approveWithdraw(db, { requestId: req.body.requestId, operator: req.body.operator || 'admin' });
+      const result = withdraw.approveWithdraw(db, { requestId: req.body.requestId, operator: `admin:${req.admin.username}` });
       res.json({ ok: true, ...result });
     } catch (e) { res.status(400).json({ error: e.message }); }
   });
@@ -854,7 +860,7 @@ module.exports = function register(app, ctx) {
   app.post('/api/admin/withdraw/reject', (req, res) => {
     try {
       const result = withdraw.rejectWithdraw(db, {
-        requestId: req.body.requestId, note: req.body.note, operator: req.body.operator || 'admin',
+        requestId: req.body.requestId, note: req.body.note, operator: `admin:${req.admin.username}`,
       });
       res.json({ ok: true, refundFen: result.refundFen, request: result.request });
     } catch (e) { res.status(400).json({ error: e.message }); }

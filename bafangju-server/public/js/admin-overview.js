@@ -84,7 +84,7 @@ async function loadOverview() {
   // 系统开关 chips
   document.getElementById('swChips').innerHTML = Object.entries(S).map(([k, label]) => {
     const on = !!home.switches[k];
-    const cls = k === 'auditDowngrade' && on ? 'alert' : (on ? 'on' : 'off');
+    const cls = on ? 'on' : 'off';
     return `<span class="sw-chip ${cls}"><i></i>${label}${on ? ' · 开启' : ' · 关闭'}</span>`;
   }).join('') + `<span class="sw-chip ${home.switches.withdrawEnabled ? 'on' : 'off'}"><i></i>提现总开关${home.switches.withdrawEnabled ? ' · 开启' : ' · 关闭'}</span>`;
 

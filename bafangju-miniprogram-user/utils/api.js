@@ -1,6 +1,7 @@
 // 请求封装：BASE_URL 统一在项目根目录 config.js 配置
 // V3.8：身份一律由服务端会话（Bearer token）决定；token 失效时自动静默重登一次再重试。
 const { BASE_URL } = require('../config');
+const privacy = require('./privacy');
 
 let reloginPromise = null;
 
@@ -35,7 +36,15 @@ function wxLogin() {
 function relogin() {
   if (reloginPromise) return reloginPromise;
   reloginPromise = new Promise((resolve, reject) => {
-    wx.login({
+    privacy.needAuthorization((need) => {
+      if (need) {
+        try { const app = getApp(); if (app && app.globalData) app.globalData.privacyPending = true; } catch (_) {}
+        privacy.requestConsent(() => {
+          try { const app = getApp(); if (app && app.globalData) { app.globalData.privacyPending = false; app._privacyChecked = true; } } catch (_) {}
+        });
+        reject(new Error('请先阅读并同意隐私政策')); return;
+      }
+      wx.login({
       success: (res) => {
         const code = String(res.code || '');
         wx.request({
@@ -62,6 +71,7 @@ function relogin() {
         });
       },
       fail: () => reject(new Error('登录失败')),
+      });
     });
   });
   // 无论成败都释放锁，避免卡死

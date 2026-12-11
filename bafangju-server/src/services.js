@@ -1009,8 +1009,8 @@ function returnPlans(db, userId) {
 /** 当前规则版本（后台可改，改版后用户需重新确认） */
 function currentRules(db) {
   return {
-    version: String(db.switches.get('rulesVersion') || '2026-10-24') + '-product-wallet-1',
-    clientRevision: 'product-wallet-1',
+    version: String(db.switches.get('rulesVersion') || '2026-10-24') + '-product-wallet-2',
+    clientRevision: 'product-wallet-2',
     updatedAt: String(db.switches.get('rulesUpdatedAt') || ''),
   };
 }

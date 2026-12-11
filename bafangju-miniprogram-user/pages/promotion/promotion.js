@@ -8,7 +8,6 @@ Page({
   data: {
     profile: null,
     earnings: [],
-    downgrade: false, // 降级审核模式：分享不带邀请参数（合规），此模式下分享不会产生邀请绑定
     shareRewards: [], // 分享奖励记录（好友绑定成功 +N 贡献值）
     withdrawYuan: '0.00',
     withdrawEnabled: false,
@@ -28,7 +27,6 @@ Page({
   },
   load() {
     const userId = app.globalData.userId;
-    this.setData({ downgrade: !!app.globalData.downgrade });
     api.get('/api/user/promotion/profile?userId=' + userId).then((p) => this.setData({
       profile: p,
       withdrawYuan: api.fen2yuan(p.balanceFen),
@@ -95,9 +93,8 @@ Page({
       fail: write,
     });
   },
-  // 降级模式分享不带推广参数（auditDowngrade 生效时不推广）
   onShareAppMessage() {
-    if (app.globalData.downgrade || !app.globalData.userId) return { title: '八方聚共享平台', path: '/pages/index/index' };
+    if (!app.globalData.userId) return { title: '八方聚共享平台', path: '/pages/index/index' };
     return {
       title: '八方聚共享平台 · 阶梯优惠商城',
       path: '/pages/index/index?inviter=' + app.globalData.userId,

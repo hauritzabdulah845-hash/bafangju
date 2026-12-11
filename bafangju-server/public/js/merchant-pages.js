@@ -420,7 +420,7 @@ async function loadEarnings(pane) {
 }
 
 // ==================== 子页：提现 ====================
-const WD_ST = { pending_review: '待平台审核', approved: '发放中', issuing: '发放中', done: '发放完成', rejected: '已驳回' };
+const WD_ST = { pending_review: '待平台审核', approved: '发放中', issuing: '发放中', done: '已处理，请查看转账明细', rejected: '已驳回' };
 const WD_TX = { transferred_pending_confirm: '已转账 · 待确认收款', confirmed: '已到账', expired_refunded: '超时未确认 · 已退回重发' };
 
 async function loadWithdraw(pane) {

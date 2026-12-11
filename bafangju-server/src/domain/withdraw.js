@@ -103,6 +103,13 @@ function applyWithdraw(db, { userId, fen, idempotencyKey }) {
  * （由 jobs/issue-queued 次日再发）。申请后由系统自动调用（无人工审核前置）；
  * 管理员对历史 pending_review 单亦可手动调用。已完成单重复调用幂等返回。
  */
+// 退款可能发生在申请冻结之后：有挂账时不得继续出款，须先人工核对。
+function assertMerchantPayable(db, req) {
+  if (financialAccounts.merchantIdOf(req.userId) === null) return;
+  const acc = db.earnings.get(req.userId);
+  if (!acc || acc.withdrawBlocked || (acc.debtFen || 0) > 0) throw new Error('商家账户有挂账或状态异常，请先核对后再付款');
+}
+
 function approveWithdraw(db, { requestId, operator = 'admin', date }) {
   if (switchVal(db, 'financialSafetyHold') === true) throw new Error('财务安全暂停中，暂不可发放');
   const req = db.withdrawRequests.get(requestId);
@@ -110,6 +117,17 @@ function approveWithdraw(db, { requestId, operator = 'admin', date }) {
   financialAccounts.assertUnambiguous(db, req.userId);
   if (req.status === 'done') return { issuedFen: 0, deferredFen: 0, done: true };
   if (req.status === 'rejected') throw new Error('提现单已驳回，不可发放');
+  const isMerchant = financialAccounts.merchantIdOf(req.userId) !== null;
+  if (isMerchant) {
+    if (!operator || /^(system|cron)(:|$)/i.test(String(operator))) throw new Error('商家提现须由管理员人工审核');
+    assertMerchantPayable(db, req);
+    // 旧自动批准但尚未发完的申请也必须重新人工确认。
+    if (!req.merchantReviewedAt) {
+      req.merchantReviewedAt = new Date().toISOString();
+      req.merchantReviewedBy = String(operator);
+      audit(db, operator, 'withdraw.merchant_review', { requestId });
+    }
+  }
   if (req.status === 'pending_review') {
     req.status = 'approved';
     audit(db, operator, 'withdraw.approve', { requestId });
@@ -172,6 +190,10 @@ function issueQueuedWithdrawalsInner(db, { requestId, date }) {
   if (!req) throw new Error('提现单不存在');
   financialAccounts.assertUnambiguous(db, req.userId);
   if (!['approved', 'issuing'].includes(req.status)) throw new Error('提现单状态不可发放');
+  if (financialAccounts.merchantIdOf(req.userId) !== null) {
+    if (!req.merchantReviewedAt) throw new Error('商家申请尚未人工审核');
+    assertMerchantPayable(db, req);
+  }
   const issueDate = date || bizdate.today();
   const perTxn = switchVal(db, 'withdrawPerTxnLimitFen');
   const dailyCap = switchVal(db, 'withdrawDailyLimitFen');
@@ -365,4 +387,4 @@ function withdrawStatus(db, userId) {
   };
 }
 
-module.exports = { applyWithdraw, approveWithdraw, rejectWithdraw, issueQueuedWithdrawals, confirmTransfer, expireStaleTransfers, expireOneTransfer, dailyIssuedFen, withdrawStatus, bindReceiver, receiverOf };
+module.exports = { applyWithdraw, approveWithdraw, rejectWithdraw, issueQueuedWithdrawals, assertMerchantPayable, confirmTransfer, expireStaleTransfers, expireOneTransfer, dailyIssuedFen, withdrawStatus, bindReceiver, receiverOf };

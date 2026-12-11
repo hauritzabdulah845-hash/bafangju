@@ -83,7 +83,7 @@ function bindReferral(db, { userId, inviterUserId, inviterId, inviterCode }) {
       seen.add(id);
       current = current.directUserId ? db.users.get(String(current.directUserId)) : null;
     }
-    db.users.update(userId, { directUserId: resolvedId, boundAt: new Date().toISOString() });
+    db.users.update(userId, { directUserId: resolvedId, boundAt: new Date().toISOString(), teamProfileSharing: null, teamContactSharing: null, teamContactPhone: '' });
     const shareReward = Math.max(0, Math.floor(Number((db.switches.get('taskRewards') || {}).share ?? 10)));
     if (shareReward > 0) {
       const acc = db.contributions.get(resolvedId) || db.contributions.insert({ id: resolvedId, weight: 0 });
@@ -142,17 +142,102 @@ function displayNameOf(u) {
   return u.nickname || '用户';
 }
 
+// 成员只可向本人明确确认的直接邀请人分享，关系变化时自动失效。
+const TEAM_PROFILE_CONSENT_VERSION = 'team-profile-share-1';
+function teamProfileSharingStatus(db, userId) {
+  const u = db.users.get(String(userId));
+  if (!u) throw new Error('用户不存在');
+  const inviterId = String(u.directUserId || '');
+  const inviter = inviterId && db.users.get(inviterId);
+  const validInviter = inviter && inviter.status !== 'deleted';
+  const consent = u.teamProfileSharing;
+  return {
+    enabled: !!(validInviter && consent && consent.version === TEAM_PROFILE_CONSENT_VERSION && consent.inviterId === inviterId && consent.boundAt === String(u.boundAt || '')),
+    bindingAt: validInviter ? String(u.boundAt || '') : '',
+    inviterId: validInviter ? inviterId : '',
+    inviterName: validInviter ? displayNameOf(inviter) : '',
+  };
+}
+
+function setTeamProfileSharing(db, { userId, enabled, inviterId, bindingAt, consentVersion }) {
+  if (typeof enabled !== 'boolean') throw new Error('分享设置必须为布尔值');
+  return db.transaction(() => {
+    const u = db.users.get(String(userId));
+    if (!u || u.status === 'deleted') throw new Error('用户不存在');
+    if (enabled) {
+      const current = teamProfileSharingStatus(db, userId);
+      if (!current.inviterId || String(inviterId || '') !== current.inviterId || typeof bindingAt !== 'string' || bindingAt !== current.bindingAt) throw new Error('直接邀请人已变更或不存在，请重新确认');
+      if (consentVersion !== TEAM_PROFILE_CONSENT_VERSION) throw new Error('请阅读并确认最新分享说明');
+      db.users.update(String(userId), { teamProfileSharing: { version: TEAM_PROFILE_CONSENT_VERSION, inviterId: current.inviterId, boundAt: current.bindingAt, grantedAt: new Date().toISOString() } });
+    } else {
+      db.users.update(String(userId), { teamProfileSharing: null });
+    }
+    audit(db, String(userId), 'user.team_profile_sharing', { enabled, consentVersion: enabled ? TEAM_PROFILE_CONSENT_VERSION : null, inviterId: enabled ? String(inviterId) : null });
+    return teamProfileSharingStatus(db, userId);
+  });
+}
+
+// 手机号为独立填写和独立同意，不复用收货、实名或商家资料。
+const TEAM_CONTACT_CONSENT_VERSION = 'team-contact-share-1';
+function teamContactSharingStatus(db, userId) {
+  const u = db.users.get(String(userId));
+  if (!u || u.status === 'deleted') throw new Error('用户不存在');
+  const current = teamProfileSharingStatus(db, userId);
+  const consent = u.teamContactSharing;
+  const enabled = !!(current.inviterId && consent && consent.version === TEAM_CONTACT_CONSENT_VERSION
+    && consent.inviterId === current.inviterId && consent.boundAt === current.bindingAt
+    && /^1[3-9]\d{9}$/.test(String(u.teamContactPhone || '')));
+  return { enabled, inviterId: current.inviterId, inviterName: current.inviterName, bindingAt: current.bindingAt,
+    hasStoredPhone: !!u.teamContactPhone, phone: enabled ? String(u.teamContactPhone) : '' };
+}
+
+function setTeamContactSharing(db, { userId, enabled, inviterId, bindingAt, consentVersion, phone }) {
+  if (typeof enabled !== 'boolean') throw new Error('分享设置必须为布尔值');
+  return db.transaction(() => {
+    const u = db.users.get(String(userId));
+    if (!u || u.status === 'deleted') throw new Error('用户不存在');
+    if (enabled) {
+      const current = teamContactSharingStatus(db, userId);
+      if (!current.inviterId || String(inviterId || '') !== current.inviterId || typeof bindingAt !== 'string' || bindingAt !== current.bindingAt) throw new Error('直接邀请人已变更或不存在，请重新确认');
+      if (consentVersion !== TEAM_CONTACT_CONSENT_VERSION) throw new Error('请阅读并确认最新手机号分享说明');
+      const number = typeof phone === 'string' ? phone.trim() : '';
+      if (!/^1[3-9]\d{9}$/.test(number)) throw new Error('请填写有效格式的中国大陆 11 位手机号');
+      db.users.update(String(userId), { teamContactPhone: number, teamContactSharing: {
+        version: TEAM_CONTACT_CONSENT_VERSION, inviterId: current.inviterId, boundAt: current.bindingAt, grantedAt: new Date().toISOString(),
+      } });
+    } else {
+      // 撤回时删除本功能保存的手机号；已由接收人保存的副本无法回收。
+      db.users.update(String(userId), { teamContactPhone: '', teamContactSharing: null });
+    }
+    // 审计仅保留同意状态、版本与接收人，不记录手机号。
+    audit(db, String(userId), 'user.team_contact_sharing', { enabled, consentVersion: enabled ? TEAM_CONTACT_CONSENT_VERSION : null, inviterId: enabled ? String(inviterId) : null });
+    return teamContactSharingStatus(db, userId);
+  });
+}
+
+function shareableAvatar(value) {
+  const url = typeof value === 'string' ? value.trim() : '';
+  if (/^https:\/\/(?:[a-z0-9-]+\.)*(?:qlogo\.cn|qpic\.cn)\//i.test(url)) return url;
+  if (/^\/uploads\/[\w.\/-]+$/i.test(url) && !url.includes('..')) return url;
+  return '';
+}
+
 /** 我的团队：直推成员列表（含其累计订单数，仅汇总不下单明细，保护隐私）。
  * isMerchant：该成员已绑定为商家（商家 boundUserId 指向此用户），前端据此显示「商家」徽标。 */
-function teamMembers(db, userId) {
+function teamMembers(db, userId, { includeSharedProfile = false } = {}) {
   const merchantUserIds = new Set(db.merchants.all().map((m) => m.boundUserId).filter(Boolean).map(String));
   return db.users.where((u) => u.directUserId === String(userId))
     .map((u) => {
       const orders = db.orders.where((o) => o.userId === u.id && o.status !== 'pending_pay' && o.status !== 'cancelled');
+      const shared = includeSharedProfile && u.status !== 'deleted' && teamProfileSharingStatus(db, u.id).enabled;
+      const contact = includeSharedProfile && u.status !== 'deleted' ? teamContactSharingStatus(db, u.id) : { enabled: false };
       return {
         id: u.id,
         nickname: u.nickname,
-        displayName: displayNameOf(u),
+        displayName: shared && u.realnameName ? String(u.realnameName) : displayNameOf(u),
+        profileShared: shared,
+        avatarUrl: shared ? shareableAvatar(u.avatarUrl) : '',
+        ...(contact.enabled ? { contactPhone: contact.phone } : {}),
         isMerchant: merchantUserIds.has(String(u.id)),
         joinedAt: u.boundAt || u.createdAt, // 绑定时间（老数据无 boundAt 时回退注册时间）
         orderCount: orders.length,
@@ -204,4 +289,4 @@ function shareRewardRecords(db, userId) {
     });
 }
 
-module.exports = { bindReferral, referralProfile, teamMembers, promotionEarnings, shareRewardRecords, resolveInviter, displayNameOf, ensureInviteCode };
+module.exports = { TEAM_CONTACT_CONSENT_VERSION, teamContactSharingStatus, setTeamContactSharing, TEAM_PROFILE_CONSENT_VERSION, teamProfileSharingStatus, setTeamProfileSharing, bindReferral, referralProfile, teamMembers, promotionEarnings, shareRewardRecords, resolveInviter, displayNameOf, ensureInviteCode };

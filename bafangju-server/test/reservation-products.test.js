@@ -255,7 +255,7 @@ test('POST /api/orders 透传 serviceDate；商品详情下发预约字段', asy
     await fetch(base + '/api/user/rules/confirm', {
       method: 'POST',
       headers: { 'content-type': 'application/json', authorization: 'Bearer ' + token },
-      body: JSON.stringify({ version: rules.version, source: 'order', clientRevision: 'product-wallet-1' }),
+      body: JSON.stringify({ version: rules.version, source: 'order', clientRevision: 'product-wallet-2' }),
     });
 
     // 服务端 db 是独立实例：补种商家/类目后建商品
@@ -274,7 +274,7 @@ test('POST /api/orders 透传 serviceDate；商品详情下发预约字段', asy
     const miss = await fetch(base + '/api/orders', {
       method: 'POST',
       headers: { 'content-type': 'application/json', authorization: 'Bearer ' + token },
-      body: JSON.stringify({ productId: hotel.id, clientRevision: 'product-wallet-1', idempotencyKey: 'http1' }),
+      body: JSON.stringify({ productId: hotel.id, clientRevision: 'product-wallet-2', idempotencyKey: 'http1' }),
     });
     assert.strictEqual(miss.status, 400);
     assert.match((await miss.json()).error, /服务日期/);
@@ -283,7 +283,7 @@ test('POST /api/orders 透传 serviceDate；商品详情下发预约字段', asy
     const ok = await fetch(base + '/api/orders', {
       method: 'POST',
       headers: { 'content-type': 'application/json', authorization: 'Bearer ' + token },
-      body: JSON.stringify({ productId: hotel.id, clientRevision: 'product-wallet-1', idempotencyKey: 'http2', serviceDate: day }),
+      body: JSON.stringify({ productId: hotel.id, clientRevision: 'product-wallet-2', idempotencyKey: 'http2', serviceDate: day }),
     });
     assert.strictEqual(ok.status, 200);
     const body = await ok.json();

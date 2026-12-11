@@ -173,9 +173,9 @@ Page({
     const userId = app.globalData.userId;
     const addressId = (this.data.selectedAddress || {}).id;
     // 记录规则版本确认（V3.3 §5.2-1：首次下单强制，留档版本号）；服务端未确认会拒绝下单
-    api.post('/api/user/rules/confirm', { version: app.globalData.rulesVersion || '', source: 'order', clientRevision: 'product-wallet-1' })
+    api.post('/api/user/rules/confirm', { version: app.globalData.rulesVersion || '', source: 'order', clientRevision: 'product-wallet-2' })
       .then(() => api.post('/api/orders', {
-        userId, productId: this.productId, addressId, clientRevision: 'product-wallet-1',
+        userId, productId: this.productId, addressId, clientRevision: 'product-wallet-2',
         idempotencyKey: 'mp' + Date.now(),
         sourceVideoId: this.sourceVideoId || '',
         // 服务日期：预约型必填；非预约用户选了也带上（服务端校验后留存，订单卡可展示）

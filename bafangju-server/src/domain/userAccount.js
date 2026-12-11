@@ -172,6 +172,9 @@ function cancelAccount(db, { userId, reasonCode = 'other', now = new Date().toIS
     realnameName: null,
     realnameMasked: null,
     realnameAt: null,
+    teamProfileSharing: null,
+    teamContactSharing: null,
+    teamContactPhone: '',
     lastLoginAt: null,
   });
   const record = db.userCancellations.insert({

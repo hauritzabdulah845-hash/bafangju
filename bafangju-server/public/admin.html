@@ -184,7 +184,6 @@
       <li>以前的老免单订单不走微信支付（单独记账、单独对账；新规则下已不再产生）。</li>
       <li>提现为平台转账到微信：单笔最多 500 元、单人单日最多 2000 元，需用户确认收款，超时退回重发。</li>
       <li>贡献值只用来算活跃度和公示参考价值，<b>不能换现金、不能转让</b>；唯一兑现通道是季度分红。</li>
-      <li>审核期降级开关开启时，用户端自动隐藏分红/团队入口（后台记账照常）。</li>
     </ul>
   </div>
 </div>
@@ -291,7 +290,10 @@
     <div class="frow">
       <div class="field"><div class="f-label">商家 ID</div><input id="settleMerchantId" placeholder="从商家列表复制" style="width:160px"></div>
       <button class="sm" onclick="loadSettlement()">查询结算</button>
+      <div class="field"><div class="f-label">日流水日期（北京时间）</div><input id="settleDate" type="date"></div>
+      <button class="sm" onclick="loadDailySettlement()">查询日流水</button>
     </div>
+    <div id="settleDailyResult" class="hint-live">日流水仅供人工核对，不代表已付款；挂账、退款及历史数据须逐笔核查。</div>
     <div id="settleResult" class="hint-live">输入商家 ID 后点「查询结算」，这里显示该商家当月已赚 / 冻结 / 广告花费 / 提现明细</div>
   </div>
   <div class="card">

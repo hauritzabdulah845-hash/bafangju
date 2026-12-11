@@ -311,6 +311,12 @@ function retryFailedTransfers(db) {
     catch (_) { results.push({ transferId: t.id, retried: false, reason: '历史账目待核对' }); continue; }
     // 刷新收款绑定（补录后重试的关键步骤）
     const acc = db.earnings.get(t.userId);
+    if (require('./financialAccounts').merchantIdOf(t.userId) !== null) {
+      const req = db.withdrawRequests.get(t.requestId);
+      if (!req || req.status === 'rejected' || !req.merchantReviewedAt || !acc || acc.withdrawBlocked || (acc.debtFen || 0) > 0) {
+        results.push({ transferId: t.id, retried: false, reason: '商家申请待人工审核或存在挂账' }); continue;
+      }
+    }
     t.receiverOpenid = (acc && acc.receiverOpenid) || null;
     t.receiverName = (acc && acc.receiverName) || null;
     if (!t.receiverOpenid) { results.push({ transferId: t.id, retried: false, reason: '缺收款人 openid' }); continue; }
