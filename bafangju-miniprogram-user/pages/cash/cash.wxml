@@ -13,7 +13,7 @@
       <text class="ch-val">{{cash.balanceFen / 100}}</text>
     </view>
 
-    <view class="c-weak" style="margin-top:12rpx">当前可提现：¥{{cash.withdrawableFen / 100}}（受冻结和入账冷却影响）</view>
+    <view class="c-weak" style="margin-top:12rpx">当前可提现：¥{{cash.withdrawableFen / 100}}</view>
 
     <view class="ch-stats">
       <view class="ch-stat">
@@ -128,7 +128,7 @@
         <text class="rule-k">到账时间</text>
         <text class="rule-v">提交后系统即时发起微信转账；请在提现记录中按微信页面提示确认收款，确认后即到账零钱。</text>
       </view>
-      <view class="rule-item">
+      <view class="rule-item" wx:if="{{cash.cooldownHours > 0}}">
         <text class="rule-k">冻结与冷却</text>
         <text class="rule-v">提现中金额和未过入账冷却期的奖励暂不可提现；{{cash && cash.cooldownHours != null ? '当前入账冷却期为 ' + cash.cooldownHours + ' 小时。' : '具体以页面可提现余额为准。'}}</text>
       </view>

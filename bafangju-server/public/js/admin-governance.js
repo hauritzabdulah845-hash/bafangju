@@ -64,8 +64,8 @@ async function saveWithdrawParams() {
   const maxYuan = Number(document.getElementById('swMaxWithdrawYuan').value);
   const tPlus1 = Number(document.getElementById('swTPlus1Hours').value);
   const monthly = Number(document.getElementById('swMonthlyLimit').value);
-  if (!Number.isFinite(minYuan) || minYuan < 0.3) return toast('最低起提门槛不能低于 0.30 元', 'err');
-  if (!Number.isFinite(maxYuan) || maxYuan < minYuan) return toast('单次上限须大于等于最低起提门槛', 'err');
+  if (!Number.isFinite(minYuan) || minYuan < 0.1) return toast('最低起提不能低于 0.10 元（微信商家转账通道单笔最低）', 'err');
+  if (!Number.isFinite(maxYuan) || maxYuan < minYuan || maxYuan >= 2000) return toast('单次上限须大于等于起提且小于 2000 元（避开通道加密收款人姓名要求）', 'err');
   if (!Number.isInteger(tPlus1) || tPlus1 < 0 || tPlus1 > 168) return toast('冷却小时数须为 0~168 的整数', 'err');
   if (!Number.isInteger(monthly) || monthly < 0 || monthly > 31) return toast('每月提现次数须为 0~31 的整数（0 = 不限次数）', 'err');
   const pairs = [

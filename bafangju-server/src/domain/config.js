@@ -66,12 +66,13 @@ const DEFAULTS = {
   scaleCoefficients: {}, // 可选：按 userId 覆盖规模系数（人工调整，留审计）
   // 提现（商家转账）总开关：默认开启（申请后自动打款）；关闭时前端显示「提现通道维护中」
   withdrawEnabled: true,
-  // 提现门槛与额度（微信审核整改 2026-12-11）：起提降至 ¥0.01，平台不设额外门槛。
-  // 单笔 ¥20000 / 单日 ¥100000 —— 覆盖正常用户全额提现，避免"拆笔/次日发放"造成无法即时提现。
-  // 资金安全底线不因此放宽：financialSafetyHold、挂账拦截、实名/收款绑定、幂等与审计全部保留。
-  withdrawMinFen: 1,
-  withdrawPerTxnLimitFen: 2000000,
-  withdrawDailyLimitFen: 10000000,
+  // 提现额度与微信商家转账通道对齐（2026-12-11）：起提 ¥0.10（须在微信商户平台把单笔最低调到 0.10），
+  // 单笔 ¥1999 自动拆笔同日发放（避开单笔 ≥¥2000 须传加密收款人姓名的通道要求），单日单用户 ¥20000（通道上限）。
+  // ⚠️ 生产 DB 已有旧开关值时代码默认不生效（库内值优先）：部署后须在后台逐项核对改齐（见 PR 说明清单）。
+  // 资金安全底线不放宽：financialSafetyHold、挂账拦截、实名/收款绑定、幂等与审计全部保留。
+  withdrawMinFen: 10,
+  withdrawPerTxnLimitFen: 199900,
+  withdrawDailyLimitFen: 2000000,
   // 转账"待用户确认收款"超时时长（小时）：微信商家转账新规官方确认时效 24 小时，超时自动退回并重发
   transferConfirmTimeoutHours: 24,
   // 团队长辅导分红池：辅导贡献系数（V3.3 §4.8-11，默认 1.0，后台可配置）
@@ -85,8 +86,8 @@ const DEFAULTS = {
   // ===== 广告激励（V4.0 §方案稿 V1.2：视频广告 + 完播奖励 + 余额提现）=====
   adRewardEnabled: true,            // 总开关：默认开启，现金余额提现申请后自动打款（存量人工复核通道保留）
   adRewardShareRate: 0.4,           // 用户奖励 = 单 IP 费用 × 分成比例
-  adRewardWithdrawMinFen: 1,        // 提现门槛：¥0.01 起提（微信审核整改，平台不设额外门槛）
-  adRewardWithdrawMaxFen: 2000000,  // 单次提现上限 ¥20000（覆盖正常余额，避免拆笔延迟）
+  adRewardWithdrawMinFen: 10,       // 起提 ¥0.10，与微信商家转账通道单笔最低对齐（商户平台须调到 0.10）
+  adRewardWithdrawMaxFen: 199900,   // 单次上限 ¥1999（<¥2000，避开通道加密收款人姓名要求）
   adRewardWithdrawMonthlyLimit: 0,  // 每自然月提现次数上限（0 = 不限次数，防刷靠单次上限 + 风控）
   adRewardDailyLimit: 10,           // 每用户每日领取次数上限（全站合计）
   adRewardIpDailyTotal: 5,          // 同 IP 全站每日领取总数上限（防 IP 池轮换）

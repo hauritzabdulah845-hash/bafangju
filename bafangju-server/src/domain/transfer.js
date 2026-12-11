@@ -114,7 +114,7 @@ function wechatTransferProvider(cfg, fetchImpl) {
         // “暂不支持展示当前传入的用户收款感知”）；不传则走场景默认展示。
         transfer_scene_report_infos: cfg.sceneReportInfos,
       };
-      // 单笔 ≥2000 元微信要求传收款人姓名并与微信实名一致；本系统单笔上限 500 元，一般不触发
+      // 单笔 ≥2000 元微信要求传加密收款人姓名；本系统单笔上限 1999 元自动拆笔，不触发
       if (userName) bodyObj.user_name = userName;
       if (cfg.notifyUrl) bodyObj.notify_url = cfg.notifyUrl;
       const body = JSON.stringify(bodyObj);
@@ -273,10 +273,15 @@ function attachIfConfigured(db, env = process.env) {
       transferRow.remoteState = r.state;
       transferRow.packageInfo = r.packageInfo || null;
     }).catch((e) => {
-      transferRow.status = 'submit_failed';
-      transferRow.submitError = String(e.message || e);
-      if (db && db.auditLogs) {
-        db.auditLogs.push({ ts: new Date().toISOString(), actor: 'system', action: 'transfer.submit_failed', detail: JSON.stringify({ transferId: transferRow.id, error: String(e.message || e) }) });
+      // 微信异步拒单（金额低于通道最低/超单日上限等）：自动退回可提现余额并释放冻结，
+      // 不再只标 submit_failed 卡钱；refundSubmitFailedTransfer 以 refundedAt 防重复退回。
+      try { withdraw.refundSubmitFailedTransfer(db, { transferId: transferRow.id, error: e }); }
+      catch (_) {
+        transferRow.status = 'submit_failed';
+        transferRow.submitError = String(e.message || e);
+        if (db && db.auditLogs) {
+          db.auditLogs.push({ ts: new Date().toISOString(), actor: 'system', action: 'transfer.submit_failed', detail: JSON.stringify({ transferId: transferRow.id, error: String(e.message || e) }) });
+        }
       }
     });
   };

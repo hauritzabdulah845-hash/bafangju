@@ -41,6 +41,7 @@ test('奖励现金页：无门槛/上限字眼，正向披露全额提现，保�
   const page = read('pages/cash/cash.wxml');
   assert.match(page, /cash\.withdrawableFen/);
   assert.match(page, /cash\.cooldownHours/);
+  assert.match(page, /wx:if="\{\{cash\.cooldownHours > 0\}\}"/, '冷却为 0 时冻结与冷却行须隐藏');
   assert.match(page, /提现规则暂未加载/);
   assert.match(page, /实名认证/);
   assert.match(page, /即时发起/);
@@ -56,12 +57,12 @@ test('奖励现金页：无门槛/上限字眼，正向披露全额提现，保�
   assert.equal(adReward.cashInfo(db, 'rule-user').cooldownHours, 0);
 });
 
-test('提现门槛与额度默认值：起提 1 分、单笔/单日额度覆盖正常提现，不触发拆笔次日发放', () => {
-  assert.equal(DEFAULTS.withdrawMinFen, 1, '推广佣金起提门槛应为 1 分');
-  assert.equal(DEFAULTS.adRewardWithdrawMinFen, 1, '奖励现金起提门槛应为 1 分');
-  assert.ok(DEFAULTS.withdrawPerTxnLimitFen >= 2000000, '单笔额度须覆盖正常余额，避免拆笔');
-  assert.ok(DEFAULTS.withdrawDailyLimitFen >= 10000000, '单日额度须覆盖正常余额，避免次日发放');
-  assert.ok(DEFAULTS.adRewardWithdrawMaxFen >= 2000000, '奖励单次上限须覆盖正常余额');
+test('提现额度默认值与微信通道对齐：起提 0.10 元、单笔 1999 元拆笔、单日 20000 元', () => {
+  assert.equal(DEFAULTS.withdrawMinFen, 10, '推广佣金起提应为 0.10 元（通道单笔最低）');
+  assert.equal(DEFAULTS.adRewardWithdrawMinFen, 10, '奖励现金起提应为 0.10 元');
+  assert.equal(DEFAULTS.withdrawPerTxnLimitFen, 199900, '单笔须 <2000 元，避开加密收款人姓名要求');
+  assert.equal(DEFAULTS.withdrawDailyLimitFen, 2000000, '单日单用户上限为通道上限 20000 元');
+  assert.equal(DEFAULTS.adRewardWithdrawMaxFen, 199900, '奖励单次上限须 <2000 元');
 });
 
 test('商家分包提现页：无门槛/拆笔/顺延字眼，正向披露全额结算', () => {
