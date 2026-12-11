@@ -49,6 +49,9 @@ Page({
           ? (o.deliveryType === 'store' ? '待到店核销' : '待发货')
           : (STATUS_TEXT[o.status] || o.status),
         typeText: o.deliveryType === 'store' ? '到店核销' : '快递发货',
+        // 服务日期 / 核销有效期（预约字段，服务端已下发）
+        serviceDateText: o.serviceDate || '',
+        verifyExpireText: o.verifyExpireAt ? fmt(o.verifyExpireAt) : '',
       }));
       this.setData({ list: orders, loading: false });
       this.applyTab();

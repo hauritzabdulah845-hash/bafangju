@@ -47,7 +47,7 @@ test('生成独立订单号并稳定复用，微信回调和退款映射回内�
   assert.equal((await api('/api/payment/notify-wx')).status, 200);
   assert.equal(order.status, 'paid');
   assert.equal((await api('/api/payment/notify-wx')).status, 200);
-  assert.equal(db.progress.get('wx-trade-user:wx-trade-cat').done, 1);
+  assert.equal(db.progress.get(svc.productProgressKey('wx-trade-user', 'wx-trade-product')).done, 1);
   const refund = await api('/api/admin/orders/refund', { token: adminToken, body: { orderId: order.id } });
   assert.equal(refund.status, 200); assert.equal(refund.data.pending, true);
   assert.equal(fake.refundArgs.orderId, tradeNo);
@@ -145,14 +145,14 @@ test('真实支付适配器模拟微信响应：下单签名及加密回调与�
 test('历史已取消订单收到有效支付成功回调，恢复入账且不重复记账', async () => {
   const { order } = svc.createOrder(db, { userId: 'wx-trade-user', productId: 'wx-trade-product', idempotencyKey: 'wx-late-notify' });
   order.status = 'cancelled';
-  const progress = db.progress.get('wx-trade-user:wx-trade-cat');
+  const progress = db.progress.get(svc.productProgressKey('wx-trade-user', 'wx-trade-product'));
   const beforeDone = progress ? progress.done : 0;
   callback = { orderId: order.wxTradeNo, transactionId: 'late-tx', paidFen: order.paidFen };
   assert.equal((await api('/api/payment/notify-wx')).status, 200);
   assert.equal(order.status, 'paid');
-  assert.equal(db.progress.get('wx-trade-user:wx-trade-cat').done, beforeDone + 1);
+  assert.equal(db.progress.get(svc.productProgressKey('wx-trade-user', 'wx-trade-product')).done, beforeDone + 1);
   assert.equal((await api('/api/payment/notify-wx')).status, 200);
-  assert.equal(db.progress.get('wx-trade-user:wx-trade-cat').done, beforeDone + 1);
+  assert.equal(db.progress.get(svc.productProgressKey('wx-trade-user', 'wx-trade-product')).done, beforeDone + 1);
   assert.ok(db.auditLogs.items.some((entry) => entry.action === 'payment.cancelled_order_paid'));
 });
 

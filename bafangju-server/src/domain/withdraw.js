@@ -10,6 +10,7 @@
  */
 const { audit } = require('../store');
 const bizdate = require('./bizdate');
+const financialAccounts = require('./financialAccounts');
 
 /** 站内消息（§5.1 消息中心兜底通道） */
 function pushMsg(db, userId, type, title, body) {
@@ -25,7 +26,9 @@ function switchVal(db, key) { return db.switches.get(key); }
  * - 绑定信息存收益账户行（一人一收款账户，随账户持久化）。
  */
 function bindReceiver(db, { userId, openid, name, operator = 'self' }) {
-  if (!db.users.get(userId) && !db.merchants.get(userId)) throw new Error('收款账户不存在（用户或商家）');
+  financialAccounts.assertUnambiguous(db, userId);
+  const merchantId = financialAccounts.merchantIdOf(userId);
+  if (merchantId !== null ? !db.merchants.get(merchantId) : !db.users.get(userId)) throw new Error('收款账户不存在（用户或商家）');
   if (!openid || typeof openid !== 'string' || openid.length < 20 || openid.length > 128) {
     throw new Error('openid 格式非法（长度 20-128）');
   }
@@ -42,6 +45,7 @@ function bindReceiver(db, { userId, openid, name, operator = 'self' }) {
 
 /** 查询收款人绑定状态 */
 function receiverOf(db, userId) {
+  financialAccounts.assertUnambiguous(db, userId);
   const acc = db.earnings.get(userId);
   return {
     userId,
@@ -62,7 +66,8 @@ function dailyIssuedFen(db, userId, date) {
 /** 申请提现：余额扣减 → 生成提现单（待发放，路由层随即自动发放）。幂等键必填且按用户隔离（致命-2）。
  * 高-6：经 idempotency.run 先占位 + db.transaction 执行，扣余额/冻结/建单/流水原子提交。 */
 function applyWithdraw(db, { userId, fen, idempotencyKey }) {
-  if (switchVal(db, 'withdrawEnabled') !== true) {
+  financialAccounts.assertUnambiguous(db, userId);
+  if (switchVal(db, 'financialSafetyHold') === true || switchVal(db, 'withdrawEnabled') !== true) {
     throw new Error('提现通道维护中，请稍后再试');
   }
   // 拒审根因修复（通道未配置假成功）：生产未配齐商家转账材料时申请直接报错，
@@ -99,8 +104,10 @@ function applyWithdraw(db, { userId, fen, idempotencyKey }) {
  * 管理员对历史 pending_review 单亦可手动调用。已完成单重复调用幂等返回。
  */
 function approveWithdraw(db, { requestId, operator = 'admin', date }) {
+  if (switchVal(db, 'financialSafetyHold') === true) throw new Error('财务安全暂停中，暂不可发放');
   const req = db.withdrawRequests.get(requestId);
   if (!req) throw new Error('提现单不存在');
+  financialAccounts.assertUnambiguous(db, req.userId);
   if (req.status === 'done') return { issuedFen: 0, deferredFen: 0, done: true };
   if (req.status === 'rejected') throw new Error('提现单已驳回，不可发放');
   if (req.status === 'pending_review') {
@@ -122,6 +129,7 @@ function rejectWithdraw(db, { requestId, note, operator = 'admin' }) {
 function rejectWithdrawInner(db, { requestId, note, operator = 'admin' }) {
   const req = db.withdrawRequests.get(requestId);
   if (!req) throw new Error('提现单不存在');
+  financialAccounts.assertUnambiguous(db, req.userId);
   if (!['pending_review', 'approved', 'issuing'].includes(req.status)) {
     throw new Error('提现单状态不可驳回');
   }
@@ -151,6 +159,7 @@ function rejectWithdrawInner(db, { requestId, note, operator = 'admin' }) {
  * 返回 { issuedFen, deferredFen, done }。
  */
 function issueQueuedWithdrawals(db, { requestId, date }) {
+  if (switchVal(db, 'financialSafetyHold') === true) throw new Error('财务安全暂停中，暂不可发放');
   // 高-6：拆笔建转账单/扣 remainingFen/改单状态整段事务，中途中断全部回滚可重试。
   // 注意：_transferHook（真实微信提交）仍在事务内同步调用——hook 异常已被逐笔捕获为
   // submit_failed 不中断事务；进程在 hook 已提交微信、事务未提交时被杀，DB 回滚后重发
@@ -161,6 +170,7 @@ function issueQueuedWithdrawals(db, { requestId, date }) {
 function issueQueuedWithdrawalsInner(db, { requestId, date }) {
   const req = db.withdrawRequests.get(requestId);
   if (!req) throw new Error('提现单不存在');
+  financialAccounts.assertUnambiguous(db, req.userId);
   if (!['approved', 'issuing'].includes(req.status)) throw new Error('提现单状态不可发放');
   const issueDate = date || bizdate.today();
   const perTxn = switchVal(db, 'withdrawPerTxnLimitFen');
@@ -249,6 +259,7 @@ function confirmTransfer(db, { transferId, userId }) {
 function confirmTransferInner(db, { transferId, userId }) {
   const t = db.withdrawTransfers.get(transferId);
   if (!t) throw new Error('转账记录不存在');
+  financialAccounts.assertUnambiguous(db, t.userId);
   if (userId && t.userId !== userId) throw new Error('无权操作该转账');
   if (t.status !== 'transferred_pending_confirm') throw new Error('转账状态不可确认');
   t.status = 'confirmed';
@@ -275,6 +286,7 @@ function expireOneTransfer(db, t) {
 }
 
 function expireOneTransferInner(db, t) {
+  financialAccounts.assertUnambiguous(db, t.userId);
   t.status = 'expired_refunded';
   const req = db.withdrawRequests.get(t.requestId);
   if (req && req.status === 'rejected') {
@@ -303,11 +315,21 @@ function expireOneTransferInner(db, t) {
 
 /** 超时退回跑批：待确认超时的转账退回"提现冻结"并自动重发（重发受当日限额约束，不足部分继续顺延） */
 function expireStaleTransfers(db, { now = Date.now(), date } = {}) {
+  // 暂停期间不能因本地超时假定微信已退回，更不能自动重发；在途单保留供微信查单。
+  if (switchVal(db, 'financialSafetyHold') === true) return { expiredCount: 0, expiredFen: 0, reissued: [], paused: true };
+  // 真实微信转账不能仅凭本地倒计时认定失败，否则可能已到账又退回或重发。
+  // 在途单保留待微信查单确认终态；开发模拟通道沿用本地超时模拟。
+  if (db._transferProvider && db._transferProvider.name === 'wechat') {
+    return { expiredCount: 0, expiredFen: 0, reissued: [], needsRemoteVerification: true };
+  }
   const issueDate = date || bizdate.today();
   let expiredFen = 0;
   const stale = db.withdrawTransfers.where((t) => t.status === 'transferred_pending_confirm' && t.confirmDeadline < now);
   const affectedRequests = new Set();
+  const review = [];
   for (const t of stale) {
+    try { financialAccounts.assertUnambiguous(db, t.userId); }
+    catch (_) { review.push(t.id); continue; }
     const { refundedToBalance } = expireOneTransfer(db, t);
     expiredFen += t.fen;
     if (!refundedToBalance) affectedRequests.add(t.requestId);
@@ -316,7 +338,7 @@ function expireStaleTransfers(db, { now = Date.now(), date } = {}) {
   for (const requestId of affectedRequests) {
     reissued.push(issueQueuedWithdrawals(db, { requestId, date: issueDate }));
   }
-  return { expiredCount: stale.length, expiredFen, reissued };
+  return { expiredCount: stale.length - review.length, expiredFen, reissued, reviewCount: review.length };
 }
 
 /** 提现单进度查询 */
@@ -332,7 +354,7 @@ function withdrawStatus(db, userId) {
     transfers,
     balanceFen: acc.balanceFen || 0,
     withdrawFrozenFen: acc.withdrawFrozenFen || 0,
-    withdrawEnabled: switchVal(db, 'withdrawEnabled') === true,
+    withdrawEnabled: switchVal(db, 'withdrawEnabled') === true && switchVal(db, 'financialSafetyHold') !== true,
     // 收款绑定状态（拒审根因修复：前端据此提示未绑定用户先绑定，避免申请后才失败）
     receiver: { bound: rec.bound, name: rec.name },
     limits: {

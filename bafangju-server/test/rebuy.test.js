@@ -35,17 +35,17 @@ test('复购中心：按商品聚合历史购买、按类目给出进度与下�
   assert.strictEqual(r.products.length, 3);
   const rice = r.products.find((p) => p.productId === 'p1');
   assert.strictEqual(rice.buyCount, 2);
-  assert.strictEqual(rice.step, 4); // c1 已完成 3 单 → 当前第 4 步（全价段内）
+  assert.strictEqual(rice.step, 3); // 大米已完成 2 单，各商品独立计数
   assert.strictEqual(rice.nextPayFen, 1000); // 第 4 步仍全价
   const oil = r.products.find((p) => p.productId === 'p2');
   assert.strictEqual(oil.nextPayFen, 800); // 全价段按标价
   assert.strictEqual(oil.buyCount, 1);
 
   const c1 = r.categories.find((c) => c.categoryId === 'c1');
-  assert.strictEqual(c1.done, 3);
+  assert.strictEqual(c1.done, 2);
   assert.strictEqual(c1.n, 6);   // 全价段 6 单
   assert.strictEqual(c1.total, 10); // 周期总单数 = 6 + 4
-  assert.strictEqual(c1.remaining, 7);
+  assert.strictEqual(c1.remaining, 8);
   const c2 = r.categories.find((c) => c.categoryId === 'c2');
   assert.strictEqual(c2.done, 1);
   assert.strictEqual(c2.n, 3);

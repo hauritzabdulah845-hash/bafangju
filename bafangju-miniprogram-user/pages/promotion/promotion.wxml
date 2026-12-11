@@ -12,12 +12,12 @@
   <view class="card hero-card" bindtap="goWithdraw" hover-class="none">
     <view class="gh-label">累计推广收益（元）</view>
     <view style="margin-top:8rpx">
-      <text class="gh-num">{{profile.earnedYuan || '0.00'}}</text>
+      <text class="gh-num">{{profile.financialReview ? '待核对' : (profile.earnedYuan || '0.00')}}</text>
     </view>
     <view style="margin-top:16rpx;display:flex;flex-wrap:wrap;justify-content:center">
       <text class="gh-chip">已邀请 {{profile.directCount || 0}} 人</text>
       <text class="gh-chip">活跃 {{profile.activeDirectCount || 0}} 人</text>
-      <text class="gh-chip">待结算 ¥{{profile.frozenYuan || '0.00'}}</text>
+      <text class="gh-chip">{{profile.financialReview ? '收益待核对' : ('待结算 ¥' + (profile.frozenYuan || '0.00'))}}</text>
     </view>
   </view>
 
@@ -28,6 +28,11 @@
       <view class="row-between">
         <view class="t1">我的邀请码</view>
         <view class="t3 t-accent" bindtap="copyCode">复制 ›</view>
+      </view>
+
+      <!-- 降级模式下分享不带邀请参数，好友点开也不会绑定：提前说明，避免"分享了却没人进团队"的误解 -->
+      <view class="notice" style="margin:16rpx 0 0;background:#FFF7E6;color:#8A5A00" wx:if="{{downgrade}}">
+        当前为审核降级模式：转发不携带邀请参数，好友点开不会自动绑定。请改用下方邀请码让好友手动填写。
       </view>
 
       <!-- 小程序码：配置 AppID/Secret 后由服务端生成真实码（scene=邀请码，扫码进首页自动绑定）；
@@ -57,6 +62,8 @@
       <view class="notice" style="margin:16rpx 0 0">好友扫码进入首页即自动绑定邀请关系（一次性、不可更改）；也可分享页面给好友。</view>
     </view>
 
+    <view class="notice" wx:if="{{profile.financialReview}}">历史收益账目正在核对，暂不可提现，请联系客服。</view>
+
     <!-- 收益卡 -->
     <view class="card">
       <view class="row-between">
@@ -65,33 +72,35 @@
       </view>
       <view class="stat-row">
         <view class="stat">
-          <view class="price-row"><text class="price-symbol">¥</text><text class="price-num sm">{{profile.earnedYuan || '0.00'}}</text></view>
+          <view class="price-row"><text class="price-symbol">¥</text><text class="price-num sm">{{profile.financialReview ? '待核对' : (profile.earnedYuan || '0.00')}}</text></view>
           <view class="t-weak">累计到账</view>
         </view>
         <view class="stat">
-          <view class="price-row"><text class="price-symbol">¥</text><text class="price-num sm">{{profile.frozenYuan || '0.00'}}</text></view>
+          <view class="price-row"><text class="price-symbol">¥</text><text class="price-num sm">{{profile.financialReview ? '待核对' : (profile.frozenYuan || '0.00')}}</text></view>
           <view class="t-weak">待结算</view>
         </view>
         <view class="stat">
-          <view class="price-row"><text class="price-symbol">¥</text><text class="price-num sm">{{withdrawYuan}}</text></view>
+          <view class="price-row"><text class="price-symbol">¥</text><text class="price-num sm">{{profile.financialReview ? '待核对' : withdrawYuan}}</text></view>
           <view class="t-weak">可提现余额</view>
         </view>
       </view>
       <view class="notice" style="margin:20rpx 0 0">推广奖励按平台公示规则结算，仅计算你直接邀请的好友（仅一级），与货款完全分开；间接邀请不产生奖励（默认关闭）。奖励不承诺金额，以到账记录为准。</view>
     </view>
 
-    <!-- 提现规则（清晰展示额度、每日次数、提现时间、到账时间） -->
+    <!-- 推广佣金提现规则；额度来自服务端，实际到账以微信处理结果为准 -->
     <view class="card">
       <view class="row-between">
-        <view class="t1">提现规则</view>
+        <view class="t1">推广佣金提现规则</view>
         <view class="t3 t-accent" bindtap="goWithdraw">提现详情 ›</view>
       </view>
-      <view class="promo-rules">
-        <view class="pr-row"><text class="pr-k">可提现额度</text><text class="pr-v">无额外门槛，满 ¥{{limits ? limits.min : '—'}}（微信零钱最低限额）即可提现；单笔最高 ¥{{limits ? limits.perTxn : '—'}}（超限自动拆笔发放），每日累计最高 ¥{{limits ? limits.daily : '—'}}（超出部分次日自动发放）。</text></view>
-        <view class="pr-row"><text class="pr-k">提现次数</text><text class="pr-v">不限次数（受单笔与每日累计上限约束）。</text></view>
-        <view class="pr-row"><text class="pr-k">提现时间</text><text class="pr-v">全天 24 小时随时可提交，可提现余额随时可提。</text></view>
-        <view class="pr-row"><text class="pr-k">到账时间</text><text class="pr-v">提交后系统自动打款至本人微信零钱；请在微信官方页面 24 小时内确认收款，确认后实时到账。平台不收手续费，打款失败自动退回余额。完整规则见提现页。</text></view>
+      <view class="promo-rules" wx:if="{{limits}}">
+        <view class="pr-row"><text class="pr-k">提现范围</text><text class="pr-v">仅已结算至可提现余额的推广佣金可申请提现；待结算金额不可提现。我的奖励账户与本账户分别计算。</text></view>
+        <view class="pr-row"><text class="pr-k">起提与额度</text><text class="pr-v">每次申请金额不低于 ¥{{limits.min}}，且不超过可提现余额。每笔转账最高 ¥{{limits.perTxn}}，超出自动拆笔；每人每天累计发放最高 ¥{{limits.daily}}。</text></view>
+        <view class="pr-row"><text class="pr-k">次数与时间</text><text class="pr-v">申请次数不限，正常情况下全天可提交。超过当日发放额度的部分将在后续日期继续处理，可能无法立即到账。</text></view>
+        <view class="pr-row"><text class="pr-k">收款与到账</text><text class="pr-v">提现至本人绑定的微信零钱。提交后系统发起转账；如微信要求确认，请在转账明细中按微信页面提示及时确认。到账时间以微信处理结果为准。</text></view>
+        <view class="pr-row"><text class="pr-k">限制与费用</text><text class="pr-v">通道维护、收款微信未绑定或账户存在挂账等情况暂不可提现；平台不收提现手续费。进度及失败处理请查看提现详情或联系客服。</text></view>
       </view>
+      <view class="notice" wx:else>提现规则暂未加载，请稍后重试或进入提现详情查看。</view>
     </view>
 
     <!-- 填写好友邀请码（未绑定时可补填一次） -->
@@ -143,6 +152,23 @@
           <text class="t-weak" style="margin-left:12rpx">{{item.text}}</text>
         </view>
       </view>
+    </view>
+
+    <!-- 分享奖励记录：好友点开分享并绑定成功后，这里会出现一条 +N 贡献值记录 -->
+    <view class="card">
+      <view class="row-between">
+        <view class="t1">分享奖励记录</view>
+        <text class="t-weak">{{shareRewards.length}} 条</text>
+      </view>
+      <view class="row" wx:for="{{shareRewards}}" wx:key="index" style="padding:14rpx 0;font-size: 24rpx">
+        <text class="t2">{{item.timeText}}</text>
+        <view class="row">
+          <text class="t2" wx:if="{{item.inviteeName}}">邀请 {{item.inviteeName}}</text>
+          <text class="t2 t-bold t-accent">+{{item.reward}} 贡献值</text>
+        </view>
+      </view>
+      <view class="t-weak" wx:if="{{!shareRewards.length}}" style="margin-top:12rpx">暂无记录；好友点开你的分享并绑定后，这里会出现 +贡献值 记录。</view>
+      <view class="t-weak" wx:if="{{shareRewards.length}}" style="margin-top:12rpx">好友姓名按隐私规则只显示姓氏首字（如「张*」）。</view>
     </view>
 
     <view class="notice">{{ct['promotion.note'] || '推广收益为平台营销补贴，不构成投资回报承诺；邀请关系一经绑定不可变更。'}}</view>

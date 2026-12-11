@@ -9,6 +9,7 @@
 //    不 wx.login、不调隐私接口；同意由 privacy-popup 组件显式点击完成。
 const api = require('./utils/api');
 const privacy = require('./utils/privacy');
+const referral = require('./utils/referral');
 
 App({
   globalData: {
@@ -43,6 +44,24 @@ App({
       this.login();
     });
   },
+  // 分享链接可在小程序已运行时再次打开；此时首页 onLoad 不一定重新执行。
+  onShow(options) {
+    if (!options || String(options.path || '').replace(/^\//, '') !== 'pages/index/index') return;
+    if (!this.captureReferral(options.query)) return;
+    try {
+      const pages = getCurrentPages();
+      const page = pages && pages[pages.length - 1];
+      if (page && page.route === 'pages/index/index' && typeof page.tryBind === 'function') page.tryBind();
+    } catch (_) { /* 首页随后显示时也会处理 */ }
+  },
+  captureReferral(query) {
+    const id = referral.inviterIdFromQuery(query);
+    if (!id) return false;
+    // 同一次冷启动的 App.onShow 和首页 onLoad 会收到同一个参数，不要制造两次请求。
+    if (!this._pendingReferral || this._pendingReferral.id !== id) this._pendingReferral = { id };
+    return true;
+  },
+
   login() {
     // 双保险：隐私未同意时绝不走 wx.login（onNeed 回调 + 组件同意后会再调进来）。
     // need=false（如基础库判定无需授权）时直接放行，避免 hasAgreed 标记缺失时递归。

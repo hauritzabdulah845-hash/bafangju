@@ -65,6 +65,7 @@ test('下单：快递商品缺地址报错，带地址快照收货人；到店�
   assert.strictEqual(order.receiverAddress, '情侣南路 99 号');
   assert.strictEqual(order.deliveryType, 'express');
 
+  svc.onPaid(db, { orderId: order.id });
   const { order: so } = svc.createOrder(db, { userId: u.id, productId: storeP.id, idempotencyKey: 't4' });
   assert.strictEqual(so.deliveryType, 'store');
   assert.strictEqual(so.receiverName, undefined);

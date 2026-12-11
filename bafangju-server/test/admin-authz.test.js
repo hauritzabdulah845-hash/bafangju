@@ -46,6 +46,7 @@ async function api(path, { method = 'GET', token, body } = {}) {
 
 /** 全部管理后台接口清单（与 src/server.js 注册保持一致） */
 const ADMIN_ROUTES = [
+  ['GET', '/api/admin/promotion-members'],
   ['POST', '/api/admin/orders/organize'],
   ['GET', '/api/admin/rules'],
   ['GET', '/api/admin/level-config'],
@@ -182,7 +183,7 @@ test('带上有效 token 后管理后台功能正常（读写均不再被拦截�
   // 写接口：此前绕过鉴权，现在必须凭有效 token 才能执行
   const v = await api('/api/admin/rules/version', { method: 'POST', token: adminToken, body: { version: '2026-10-26' } });
   assert.strictEqual(v.status, 200);
-  assert.strictEqual(v.data.version, '2026-10-26');
+  assert.strictEqual(v.data.version, '2026-10-26-product-wallet-1');
   assert.strictEqual(db.switches.get('rulesVersion'), '2026-10-26');
 
   const lv = await api('/api/admin/level-config', {

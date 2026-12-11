@@ -69,6 +69,7 @@ function settleMerchantOnDone(db, order) {
 function shipOrder(db, { orderId, company, trackingNo, operator = 'system', merchantId }) {
   const order = getOrder(db, orderId);
   assertMerchant(order, merchantId);
+  if (order.progressReview) throw new Error('订单财务或进度待核对，暂不可履约');
   if ((order.deliveryType || 'express') !== 'express') throw new Error('到店核销订单无需发货');
   if (order.status !== 'paid') throw new Error('订单状态不可发货（仅待发货可发）');
   if (order.afterSaleStatus === 'applying') throw new Error('该订单有进行中的售后申请，暂不可发货');
@@ -104,9 +105,14 @@ function verifyStoreOrder(db, { orderId, verifyCode, operator = 'system', mercha
     order = matches[0];
   }
   assertMerchant(order, merchantId);
+  if (order.progressReview) throw new Error('订单财务或进度待核对，暂不可履约');
   if ((order.deliveryType || 'express') !== 'store') throw new Error('该订单为快递订单，请走发货流程');
   if (order.status !== 'paid') throw new Error('订单状态不可核销（仅待核销可核）');
   if (order.afterSaleStatus === 'applying') throw new Error('该订单有进行中的售后申请，暂不可核销');
+  // 核销有效期（支付成功起算 verifyValidDays 天）：过期订单不可核销，引导走售后退款
+  if (order.verifyExpireAt && Date.now() > Date.parse(order.verifyExpireAt)) {
+    throw new Error('核销码已过期，无法核销（请用户申请售后退款）');
+  }
   if (String(verifyCode).trim() !== String(order.verifyCode || '')) throw new Error('核销码不正确');
   const now = new Date().toISOString();
   db.orders.update(order.id, { status: 'done', storeVerifiedAt: now, storeVerifiedBy: operator, doneAt: now });
@@ -120,6 +126,7 @@ function verifyStoreOrder(db, { orderId, verifyCode, operator = 'system', mercha
 function confirmReceipt(db, { orderId, userId, auto = false }) {
   const order = getOrder(db, orderId);
   if (userId != null && String(order.userId) !== String(userId)) throw new Error('无权操作该订单');
+  if (order.progressReview) throw new Error('订单财务或进度待核对，暂不可确认收货');
   if (order.status !== 'shipped') throw new Error('订单状态不可确认收货（仅已发货可确认）');
   const now = new Date().toISOString();
   db.orders.update(order.id, {
@@ -137,7 +144,7 @@ function confirmReceipt(db, { orderId, userId, auto = false }) {
 function autoReceiveShipped(db, { now = Date.now(), days = 7 } = {}) {
   const windowMs = Math.max(1, Number(days) || 7) * 86400000;
   const received = [];
-  for (const order of db.orders.where((o) => o.status === 'shipped' && o.shippedAt)) {
+  for (const order of db.orders.where((o) => o.status === 'shipped' && o.shippedAt && !o.progressReview)) {
     if (new Date(order.shippedAt).getTime() + windowMs > now) continue;
     confirmReceipt(db, { orderId: order.id, auto: true });
     received.push(order.id);

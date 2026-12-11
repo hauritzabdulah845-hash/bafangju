@@ -284,3 +284,6 @@ page { padding-bottom: calc(124rpx + env(safe-area-inset-bottom)); box-sizing: b
   margin-top: 6rpx; font-size: 24rpx; color: #8F1F26; line-height: 1.4;
   white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
 }
+
+/* 邀请请求网络失败时可手动重试，不丢弃当前邀请 */
+.referral-retry { margin: 20rpx 24rpx; padding: 20rpx 24rpx; border-radius: 14rpx; background: #fff5e5; color: #8a5a00; font-size: 26rpx; }

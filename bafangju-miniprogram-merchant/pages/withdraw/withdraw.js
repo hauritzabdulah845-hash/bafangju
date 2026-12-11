@@ -49,7 +49,7 @@ Page({
           openidMasked: rec.openid ? rec.openid.slice(0, 6) + '…' + rec.openid.slice(-4) : '',
         } : null,
       });
-    } catch (e) { wx.showToast({ title: e.message, icon: 'none' }); }
+    } catch (e) { this.setData({ withdrawEnabled: false, balanceYuan: '暂不可用', requests: [], transfers: [], receiver: null }); wx.showToast({ title: e.message, icon: 'none' }); }
   },
   /** 绑定收款微信：生产用 wx.login code（openid 不经前端）；开发态后端自动降级 */
   async bindReceiver() {

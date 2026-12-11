@@ -22,6 +22,7 @@ Page({
   },
   refresh() {
     const userId = app.globalData.userId;
+    this.setData({ limits: null });
     api.get('/api/user/withdraw/status?userId=' + userId).then((s) => this.setData({
       withdrawEnabled: s.withdrawEnabled,
       transferJsapi: s.transferJsapi || null,
@@ -31,7 +32,7 @@ Page({
       transfers: s.transfers.map((t) => ({ ...t, yuan: api.fen2yuan(t.fen), timeText: formatTime(t.issuedAt) })),
       balanceYuan: api.fen2yuan(s.balanceFen),
       receiver: s.receiver || null,
-    })).catch((e) => wx.showToast({ title: e.message, icon: 'none' }));
+    })).catch((e) => { this.setData({ withdrawEnabled: false, balanceYuan: '暂不可用', requests: [], transfers: [], receiver: null }); wx.showToast({ title: e.message, icon: 'none' }); });
   },
   inputAmount(e) { this.setData({ amount: e.detail.value }); },
   apply() {

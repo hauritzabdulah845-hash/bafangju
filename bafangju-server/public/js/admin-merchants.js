@@ -73,7 +73,7 @@ async function loadMerchants() {
       <td>${escHtml(m.username || m.name)}${m.mustChangePassword ? ' <span class="tag orange">初始密码</span>' : ''}</td>
       <td>${escHtml(m.contact || '-')}</td>
       <td><span class="tag ${m.status === 'active' ? 'green' : 'danger'}">${m.status === 'active' ? '正常' : '已停用'}</span></td>
-      <td class="money">${yuan(m.balanceFen)}</td>
+      <td class="money">${m.financialReview ? '待核对' : yuan(m.balanceFen)}</td>
       <td>${m.debtFen ? `<span class="warn">${yuan(m.debtFen)}</span>` : '-'}</td>
       <td>${m.boundUserId ? `<span class="tag green">已绑定</span> ${escHtml(m.boundUserName || '')}` : '<span class="tag orange">未绑定</span>'}</td>
       <td><button class="sm plain" data-act="showMerchant" data-id="${escHtml(m.id)}">详情</button>
@@ -96,10 +96,10 @@ function showMerchant(id) {
     row('登录账号', escHtml(m.username || m.name) + (m.mustChangePassword ? ' <span class="tag orange">初始密码</span>' : '')) +
     row('联系人', escHtml(m.contact || '-')) +
     row('状态', `<span class="tag ${m.status === 'active' ? 'green' : 'danger'}">${m.status === 'active' ? '正常' : '已停用'}</span>`) +
-    row('余额', `<b class="money">${yuan(m.balanceFen)}</b>`) +
-    row('冻结中（提现）', yuan(m.withdrawFrozenFen)) +
+    row('余额', `<b class="money">${m.financialReview ? '待核对' : yuan(m.balanceFen)}</b>`) +
+    row('冻结中（提现）', m.financialReview ? '待核对' : yuan(m.withdrawFrozenFen)) +
     row('挂账（欠款）', m.debtFen ? `<span class="warn">${yuan(m.debtFen)}</span>` : '-') +
-    row('收款微信', m.receiverBound ? `<span class="tag green">已绑定</span> ${escHtml(m.receiverName || '')}` : '<span class="tag danger">未绑定</span>') +
+    row('收款微信', m.financialReview ? '待核对' : m.receiverBound ? `<span class="tag green">已绑定</span> ${escHtml(m.receiverName || '')}` : '<span class="tag danger">未绑定</span>') +
     row('绑定用户', m.boundUserId ? `<span class="tag green">已绑定</span> ${escHtml(m.boundUserName || '')}` : '<span class="tag orange">未绑定</span>') +
     row('券数', m.couponCount == null ? '-' : String(m.couponCount)) +
     row('广告投放', m.adBookings == null ? '-' : String(m.adBookings)) +

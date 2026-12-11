@@ -79,11 +79,13 @@ module.exports = function register(app, ctx) {
       // 成本项（costFen/税费率/单均运营成本）与审核内部字段属商家/平台机密，不得下发到用户端
       const { costFen, taxFeeRate, opCostFen, submittedAt, reviewedAt, reviewNote, ...pubP } = p;
       const cat = db.categories.get(p.categoryId);
-      const n = ladder.stepCount(cat.r);
-      const step = userId ? svc.currentStep(db, userId, cat.id).step : 1;
+      const cur = userId ? svc.currentStep(db, userId, cat.id, p.id) : { step: 1, done: 0 };
+      const n = cur.done > 0 && cur.n ? cur.n : ladder.stepCount(cat.r);
+      const pricingReview = userId && svc.productPricingReview(db, userId, p);
+      const step = cur.step;
       // 已拼件数：该商品有效支付订单数（真实数据，非虚构销量）—— 走聚合索引，避免逐商品全表扫描
       const sold = orderIndex.soldCount(db, p.id);
-      return { ...pubP, priceYuan: fenToYuan(p.priceFen), n, total: n + ladder.REBATE_RATES.length, nextPayFen: ladder.priceAtStep(p.priceFen, n, step), myStep: step, soldCount: sold };
+      return { ...pubP, priceYuan: fenToYuan(p.priceFen), n, total: n + ladder.REBATE_RATES.length, pricingReview: !!pricingReview, nextPayFen: pricingReview ? null : ladder.priceAtStep(p.priceFen, n, step), myStep: pricingReview ? null : step, soldCount: sold };
     }));
   });
 
@@ -93,14 +95,16 @@ module.exports = function register(app, ctx) {
     if (!p || ['pending_review', 'rejected'].includes(p.status)) return res.status(404).json({ error: 'not found' });
     const { costFen, taxFeeRate, opCostFen, submittedAt, reviewedAt, reviewNote, ...pubP } = p;
     const cat = db.categories.get(p.categoryId);
-    const n = ladder.stepCount(cat.r);
     const userId = req.user ? req.user.id : null;
-    const step = userId ? svc.currentStep(db, userId, cat.id).step : 1;
+    const cur = userId ? svc.currentStep(db, userId, cat.id, p.id) : { step: 1, done: 0 };
+    const n = cur.done > 0 && cur.n ? cur.n : ladder.stepCount(cat.r);
+    const pricingReview = userId && svc.productPricingReview(db, userId, p);
+    const step = cur.step;
     res.json({
-      ...pubP, priceYuan: fenToYuan(p.priceFen), n, total: n + ladder.REBATE_RATES.length, myStep: step,
+      ...pubP, priceYuan: fenToYuan(p.priceFen), n, total: n + ladder.REBATE_RATES.length, pricingReview: !!pricingReview, myStep: pricingReview ? null : step,
       soldCount: orderIndex.soldCount(db, p.id),
-      nextPayFen: ladder.priceAtStep(p.priceFen, n, step),
-      ladderExampleFen: ladder.ladderTable(p.priceFen, n), // 示例阶梯（前 n 单全价，后 4 单让利 10/20/30/40%）
+      nextPayFen: pricingReview ? null : ladder.priceAtStep(p.priceFen, n, step),
+      ladderExampleFen: pricingReview ? [] : ladder.ladderTable(p.priceFen, n), // 示例阶梯（前 n 单全价，后 4 单让利 10/20/30/40%）
     });
   });
 
@@ -129,10 +133,13 @@ module.exports = function register(app, ctx) {
     const { categoryId } = req.query;
     const cat = db.categories.get(categoryId);
     if (!cat) return res.status(404).json({ error: 'category not found' });
-    const n = ladder.stepCount(cat.r);
     const userId = req.user ? req.user.id : null;
-    const cur = userId ? svc.currentStep(db, userId, cat.id) : { step: 1, done: 0 };
-    res.json({ categoryId, r: cat.r, n, total: n + ladder.REBATE_RATES.length, myStep: cur.step, done: cur.done });
+    const productId = req.query.productId ? String(req.query.productId) : null;
+    const product = productId ? db.products.get(productId) : null;
+    if (productId && (!product || String(product.categoryId) !== String(categoryId))) return res.status(400).json({ error: '商品与类目不匹配' });
+    const cur = userId && productId ? svc.currentStep(db, userId, cat.id, productId) : { step: productId ? 1 : null, done: productId ? 0 : null };
+    const n = cur.done > 0 && cur.n ? cur.n : ladder.stepCount(cat.r);
+    res.json({ categoryId, productId, scope: 'product', r: cat.r, n, total: n + ladder.REBATE_RATES.length, myStep: cur.step, done: cur.done });
   });
 
   // ---------- 分红池余额公示（只读，不构成兑付承诺） ----------

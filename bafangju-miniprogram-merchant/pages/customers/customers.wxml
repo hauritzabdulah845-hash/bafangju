@@ -17,6 +17,7 @@
         <view class="tag green">已绑定：{{boundUser.displayName || '—'}}</view>
       </view>
       <view class="muted" style="margin-top:8rpx">邀请码 {{boundUser.inviteCode || '—'}} · 只展示你直接邀请的客户与订单汇总，客户订单明细不对外展示。</view>
+      <view class="muted" style="margin-top:4rpx">为保护客户隐私，已实名的客户只显示姓氏首字（如「张*」）；未实名的显示其昵称。</view>
     </view>
     <view class="card">
       <view class="cust" wx:for="{{members}}" wx:key="id">

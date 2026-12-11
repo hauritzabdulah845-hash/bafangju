@@ -30,7 +30,7 @@ test('返还页：类目名不再是原始 id，且带出整条阶梯表', () =>
   const { progress } = svc.returnPlans(db, 'u1');
   const c1 = progress.find((p) => p.categoryId === 'c1');
 
-  assert.strictEqual(c1.categoryName, '粮油食品'); // 之前前端只能拿到 cat_grain 这类 id
+  assert.strictEqual(c1.categoryName, '五常大米'); // 之前前端只能拿到 cat_grain 这类 id
   assert.strictEqual(c1.n, 6);
   assert.strictEqual(c1.total, 10);
   assert.strictEqual(c1.step, 2);       // 已完成 1 单 → 下一单是第 2 步
@@ -78,10 +78,11 @@ test('返还页：参考价取该类目在售最低价（无成交记录时）',
   const { progress } = svc.returnPlans(db, 'u1');
   const c2 = progress.find((p) => p.categoryId === 'c2');
   assert.strictEqual(c2.step, 1);
-  assert.strictEqual(c2.refPriceFen, 1800); // 取 1800，不是 3000
-  assert.strictEqual(c2.total, 7);          // r=0.5 → n=3 + 4
-  assert.deepStrictEqual(c2.ladder, [1800, 1800, 1800, 1620, 1440, 1260, 1080]);
-  assert.strictEqual(c2.nextPayFen, 1800);
+  assert.strictEqual(c2.financialReview, true); // 历史类目进度不能擅自归属商品
+  assert.strictEqual(c2.refPriceFen, null);
+  assert.strictEqual(c2.total, 7);
+  assert.deepStrictEqual(c2.ladder, []);
+  assert.strictEqual(c2.nextPayFen, null);
 });
 
 test('返还页：累计少付只算已支付订单，不含待支付', () => {

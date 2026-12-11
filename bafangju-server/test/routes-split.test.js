@@ -50,6 +50,7 @@ GET /api/admin/messages
 GET /api/admin/orders
 GET /api/admin/orders/fulfillment-summary
 GET /api/admin/platform-flows
+GET /api/admin/promotion-members
 GET /api/admin/refund-anomalies
 GET /api/admin/queue-slots
 GET /api/admin/risk/alerts
@@ -65,6 +66,7 @@ GET /api/admin/user-cancellations
 GET /api/admin/withdraw/channel-status
 GET /api/admin/withdraw/requests
 GET /api/admin/withdraw/transfers
+GET /api/admin/withdraw/transfer-review
 GET /api/ads
 GET /api/ads/videos
 GET /api/ads/videos/:id/product
@@ -112,6 +114,7 @@ GET /api/user/level
 GET /api/user/promotion/earnings
 GET /api/user/promotion/profile
 GET /api/user/promotion/qrcode
+GET /api/user/promotion/share-rewards
 GET /api/user/promotion/team
 GET /api/user/account/cancellation-check
 GET /api/user/profile
@@ -127,6 +130,7 @@ POST /api/admin/catalog/categories
 POST /api/admin/catalog/categories/update
 POST /api/admin/content/reset
 POST /api/admin/content/update
+POST /api/admin/content-security/purge-orphans
 POST /api/admin/content-security/resolve
 POST /api/admin/reward-withdrawals/approve
 POST /api/admin/reward-withdrawals/offline-confirm
@@ -303,7 +307,7 @@ function indexOfMiddleware(fnName) {
   return -1;
 }
 
-test('路由清单与拆分前基线完全一致（239 条）', () => {
+test('路由清单与拆分前基线完全一致（242 条）', () => {
   const actual = collectRoutes();
   assert.strictEqual(actual.length, EXPECTED_ROUTES.length, `路由总数应为 ${EXPECTED_ROUTES.length}，实际 ${actual.length}`);
   const missing = EXPECTED_ROUTES.filter((r) => !actual.includes(r));

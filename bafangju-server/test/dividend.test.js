@@ -43,6 +43,7 @@ test('每日分红：同一用户同日仅结算 1 个队位（§4.12-2）', () 
     db.queueSlots.insert({ userId: 'u1', periodId: `p${i}`, status: 'waiting', grantedAt: new Date(2026, 0, 1, i).toISOString() });
   }
   db.earnings.insert({ id: 'u1', balanceFen: 0, frozenFen: 0, dividendBalanceFen: 0 });
+  db.dividendPoolFlows.insert({ direction: 'in', fen: 1000000 });
   const r = dividend.dailyPayout(db, {
     date: '2026-10-24', poolBalanceFen: 1000000, dailyRatio: 0.05, maxSeats: 100,
     isUserActive: () => true,
@@ -56,6 +57,7 @@ test('每日分红：最大席数限制', () => {
   const db = createStore();
   const users = Array.from({ length: 10 }, (_, i) => `u${i}`);
   seedSlots(db, users);
+  db.dividendPoolFlows.insert({ direction: 'in', fen: 1000000 });
   const r = dividend.dailyPayout(db, {
     date: '2026-10-24', poolBalanceFen: 1000000, dailyRatio: 0.05, maxSeats: 4,
     isUserActive: () => true,
@@ -81,6 +83,7 @@ test('每日分红同日幂等（S3）：重跑不重复发钱，同一用户同
   db.queueSlots.insert({ userId: 'u1', periodId: 'p1', status: 'waiting', grantedAt: '2026-01-01T00:00:00.000Z' });
   db.queueSlots.insert({ userId: 'u1', periodId: 'p2', status: 'waiting', grantedAt: '2026-01-01T00:00:01.000Z' });
   db.queueSlots.insert({ userId: 'u2', periodId: 'p3', status: 'waiting', grantedAt: '2026-01-01T00:00:02.000Z' });
+  db.dividendPoolFlows.insert({ direction: 'in', fen: 1000000 });
   const args = { date: '2026-10-24', poolBalanceFen: 1000000, dailyRatio: 0.05, maxSeats: 100, isUserActive: () => true };
   const r1 = dividend.dailyPayout(db, args);
   assert.strictEqual(r1.paidCount, 2);
@@ -183,4 +186,29 @@ test('季度分红权重：业绩60%+活跃25%+广告贡献15%，×规模系数�
   assert.strictEqual(payouts[0].fen, 600000); // b 权重 0
   // 分红入消费余额（默认不可提现，待确认 5）
   assert.strictEqual(db.earnings.get('a').dividendBalanceFen, 600000);
+});
+
+test('一分预算仅首位获得一分，其余队位保留且不产生零元发放', () => {
+  const db = createStore();
+  seedSlots(db, ['a', 'b', 'c']);
+  db.dividendPoolFlows.insert({ direction: 'in', fen: 1 });
+  const r = dividend.dailyPayout(db, {
+    date: '2026-11-01', poolBalanceFen: 1, dailyRatio: 1, maxSeats: 100, isUserActive: () => true,
+  });
+  assert.strictEqual(r.paidFen, 1);
+  assert.strictEqual(r.paidCount, 1);
+  assert.strictEqual(db.queueSlots.get(1).status, 'paid');
+  assert.strictEqual(db.queueSlots.get(2).status, 'waiting');
+  assert.strictEqual(db.queueSlots.get(3).status, 'waiting');
+  assert.deepStrictEqual(db.dividendPayouts.all().map(p => p.fen), [1]);
+});
+
+test('发放以真实池流水为上限，拒绝错误比例，不能使用陈旧传入余额超发', () => {
+  const db = createStore(); seedSlots(db, ['a']);
+  const args = { date: '2026-11-02', poolBalanceFen: 100, dailyRatio: 1, maxSeats: 1, isUserActive: () => true };
+  assert.strictEqual(dividend.dailyPayout(db, args).paidFen, 0);
+  db.dividendPoolFlows.insert({ direction: 'in', fen: 3 });
+  assert.throws(() => dividend.dailyPayout(db, { ...args, dailyRatio: 2 }), /配置无效/);
+  assert.strictEqual(dividend.dailyPayout(db, args).paidFen, 3);
+  assert.strictEqual(db.dividendPoolFlows.all().reduce((s, f) => s + (f.direction === 'in' ? f.fen : -f.fen), 0), 0);
 });

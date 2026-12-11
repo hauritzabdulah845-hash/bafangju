@@ -1,6 +1,7 @@
 // admin-governance.js —— 合规开关 + 风控（黑名单 / 申诉 / 循环免单预警（历史 FREE 单））
 // ==================== 合规开关 ====================
 const SWITCH_DESCS = {
+  financialSafetyHold: '开启后暂停新提现、待发及失败笔重试、商家货款结算和各类分红发放；不撤回已提交微信的转账，请逐笔查单对账。解除后未结商家订单须核对补结。',
   indirectEnabled: '开启后允许间接邀请产生分佣（默认关闭，保持合规）',
   dividendEnabled: '控制排队分红功能是否对用户开放',
   quarterEnabled: '控制季度分红资格与发放流程',
@@ -48,7 +49,8 @@ async function loadSwitches() {
   if (map.adRewardWithdrawMonthlyLimit != null) setVal('swMonthlyLimit', Number(map.adRewardWithdrawMonthlyLimit));
 }
 async function setSwitch(key, value) {
-  await authed('/api/admin/switches', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ key, value }) });
+  const response = await authed('/api/admin/switches', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ key, value }) });
+  if (!response.ok) { const data = await response.json().catch(() => ({})); toast(data.error || '设置失败，请重试', 'err'); loadSwitches(); return; }
   toast(`「${S[key] || key}」已${value ? '开启' : '关闭'}`);
   loadSwitches(); loadOverview();
 }

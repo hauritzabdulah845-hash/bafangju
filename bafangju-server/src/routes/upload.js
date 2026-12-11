@@ -65,7 +65,11 @@ module.exports = function register(app, ctx) {
       res.json({
         ok: true, url, ext: type.ext, bytes: buf.length, scope: priv ? 'private' : 'public',
         securityStatus: security.status,
-        ...(security.status === 'review' ? { warning: '素材正在安全审核，审核通过后才能发布' } : {}),
+        // 待审时把服务端原因带给商家（如「超出微信检测上限且无法自动压缩，请改用 JPG/PNG」），
+        // 而不是笼统一句「审核中」，否则商家只会反复重传同一张图
+        ...(security.status === 'review'
+          ? { warning: security.error ? `素材需人工审核：${security.error}` : '素材正在安全审核，审核通过后才能发布' }
+          : {}),
       });
     } catch (e) {
       const status = e.status || 400;

@@ -1,4 +1,5 @@
 'use strict';
+const financialAccounts = require('./financialAccounts');
 /**
  * 商家（异业联盟）域逻辑（V3.3 §5 商家端 / §8 广告体系）—— 合规要点：
  * - 商家券核销幂等（一券一核销，重复核销报错并返回原记录）；
@@ -442,7 +443,8 @@ function adminResetMerchantToken(db, { merchantId, operator = 'admin' }) {
 /** 商家管理列表（含收益余额与收款绑定状态） */
 function adminListMerchants(db) {
   return db.merchants.all().map((m) => {
-    const acc = db.earnings.get(m.id) || {};
+    const review = financialAccounts.ensureMerchantIsolation(db, m.id) !== 'isolated';
+    const acc = review ? {} : (db.earnings.get(financialAccounts.merchantAccountId(m.id)) || {});
     return {
       id: m.id, name: m.name, contact: m.contact, status: m.status,
       username: m.username || m.name,
@@ -450,10 +452,11 @@ function adminListMerchants(db) {
       category: m.category || '', address: m.address || '',
       lat: m.lat == null ? null : m.lat, lng: m.lng == null ? null : m.lng,
       createdAt: m.createdAt, lastLoginAt: m.lastLoginAt || null,
-      balanceFen: acc.balanceFen || 0,
-      withdrawFrozenFen: acc.withdrawFrozenFen || 0,
-      debtFen: acc.debtFen || 0,
-      receiverBound: !!acc.receiverOpenid,
+      financialReview: review,
+      balanceFen: review ? null : (acc.balanceFen || 0),
+      withdrawFrozenFen: review ? null : (acc.withdrawFrozenFen || 0),
+      debtFen: review ? null : (acc.debtFen || 0),
+      receiverBound: review ? null : !!acc.receiverOpenid,
       receiverName: acc.receiverName || null,
       boundUserId: m.boundUserId || null,
       boundUserName: m.boundUserId ? merchantBoundUserInfo(db, m).displayName : null,

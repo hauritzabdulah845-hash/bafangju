@@ -39,7 +39,7 @@ test('阶梯价：1000×6 + 900/800/700/600，第 10 单支付后周期收口', 
   const { pays } = runCycle(db);
   assert.deepStrictEqual(pays, [1000, 1000, 1000, 1000, 1000, 1000, 900, 800, 700, 600]);
   // 周期完成后进度归零，第 11 单开新周期回到标价
-  const cur = svc.currentStep(db, 'u1', 'c1');
+  const cur = svc.currentStep(db, 'u1', 'c1', 'p1');
   assert.strictEqual(cur.step, 1);
   assert.strictEqual(cur.done, 0);
 });
@@ -114,7 +114,7 @@ test('退款：周期口径同步回退，平台留存不为负', () => {
     orders.push(order);
   }
   svc.refundOrder(db, { orderId: orders[1].id });
-  const p = db.progress.get('u1:c1');
+  const p = db.progress.get(svc.productProgressKey('u1', 'p1'));
   assert.ok(p.cycleAllocFen >= 0);
   assert.ok(svc.platformBalanceFen(db) >= 0);
 });

@@ -13,7 +13,7 @@ async function loadSettings() {
   document.getElementById('rulesVersionNow').textContent = rules.version || '-';
   document.getElementById('rulesUpdatedAt').textContent = (rules.updatedAt || '').replace('T', ' ').slice(0, 19) || '-';
   document.getElementById('rulesConfirmations').textContent = rules.confirmations == null ? 0 : rules.confirmations;
-  document.getElementById('rulesNewVersion').value = rules.version || '';
+  document.getElementById('rulesNewVersion').value = (rules.version || '').slice(0, 10);
   loadWxmpConfig();
 }
 async function saveLevelConfig() {

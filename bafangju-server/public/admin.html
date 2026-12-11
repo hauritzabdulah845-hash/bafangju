@@ -8,6 +8,7 @@
 <link rel="apple-touch-icon" href="/apple-touch-icon.png">
 <link rel="stylesheet" href="css/admin-base.css">
 <link rel="stylesheet" href="css/admin-components.css">
+<link rel="stylesheet" href="css/admin-promotion.css">
 <link rel="stylesheet" href="css/admin-responsive.css">
 </head>
 <body>
@@ -69,6 +70,10 @@
     <svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M2.2 5.4 4 2.4h8l1.8 3"/><path d="M2.6 5.4v8.2a1 1 0 0 0 1 1h8.8a1 1 0 0 0 1-1V5.4"/><path d="M6.2 5.4v-3h3.6v3"/><path d="M6.2 9.4h3.6"/></svg>
     商家管理<span class="nav-badge zero" id="badge-merchants">0</span>
   </div>
+  <div class="tab" data-pane="promotion" data-title="推广关系" data-sub="查看用户已绑定的直属分享人员（仅总账号）">
+    <svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><circle cx="8" cy="4" r="2.3"/><circle cx="3.5" cy="12" r="2"/><circle cx="12.5" cy="12" r="2"/><path d="M8 6.3v2.1M3.5 10V8.4h9V10"/></svg>
+    推广关系
+  </div>
   <div class="tab" data-pane="content" data-title="内容与运营" data-sub="首页运营位 / 文案配置（改内容不用发版）">
     <svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M2.4 2.6h11.2v8.4H8.6L5 14.2v-3.2H2.4z"/><path d="M5 6h6M5 8.4h4"/></svg>
     内容与运营
@@ -129,6 +134,31 @@
 <div class="page-h">
   <div><h2 id="pageTitle">经营看板</h2><div class="ph-sub" id="pageSub">平台实时经营数据与待办处理</div></div>
   <div class="muted" id="refreshHint"></div>
+</div>
+
+<!-- ============ 推广关系 ============ -->
+<div class="pane" id="pane-promotion">
+  <div class="card promotion-card">
+    <div class="promotion-heading">
+      <div><div class="promotion-eyebrow">PROMOTION RELATIONSHIPS</div><h3>推广关系</h3><p>从用户开始，逐层查看已绑定的直属分享人员。</p></div>
+      <span class="promotion-readonly">仅查看 · 总账号</span>
+    </div>
+    <div class="promotion-search">
+      <label for="promotionQuery">查找用户</label>
+      <div class="promotion-search-controls">
+        <input id="promotionQuery" placeholder="输入用户 ID、展示名或邀请码" onkeydown="if(event.key==='Enter') searchPromotion()">
+        <button onclick="searchPromotion()">搜索用户</button>
+        <button class="ghost" onclick="showAllPromotion()">全部用户</button>
+      </div>
+      <p>搜索范围为全部用户；实名姓名脱敏，仅显示已成功绑定的关系。</p>
+    </div>
+    <nav id="promotionBreadcrumb" class="promotion-breadcrumb" aria-label="推广关系路径"></nav>
+    <div id="promotionParent" class="promotion-parent" hidden></div>
+    <div class="promotion-list-heading"><div><h4 id="promotionListTitle">全部用户</h4><p id="promotionListHint">选择一位用户，查看其直属分享人员</p></div><span id="promotionTotal" class="promotion-total"></span></div>
+    <div id="promotionList" class="promotion-list" aria-live="polite"></div>
+    <div class="promotion-pagination"><span id="promotionPageInfo"></span><div><button class="sm ghost" id="promotionPrev" onclick="promotionPage(-1)">上一页</button><button class="sm ghost" id="promotionNext" onclick="promotionPage(1)">下一页</button></div></div>
+    <p class="promotion-footnote">仅展示已成功绑定的直属关系，转发但未绑定不会显示；历史记录缺少绑定时间时显示未知。关系不可在此修改。</p>
+  </div>
 </div>
 
 <!-- ============ 经营看板 ============ -->
@@ -676,7 +706,9 @@
   <div class="card">
     <h3>内容安全复核 <span class="h3-extra">微信检测异常 / 视频等需人工复核的素材；通过前不会公开展示</span></h3>
     <p class="muted" style="margin:0 0 8px">文本、图片优先走微信安全接口；接口异常或视频进入此队列。驳回会联动下架已关联的商品、广告计划或投放。</p>
+    <p class="muted" style="margin:0 0 8px">说明：图片超过微信检测上限（≤1MB、≤750×1334 像素）时系统会自动压缩出「检测副本」再送检，原图不降质；若仍失败会直接提示原因而不再进入本队列。「清理无效记录」只删除素材文件已不存在的历史记录（早期版本失败上传遗留），不影响正常待审素材。</p>
     <button class="sm plain" onclick="loadContentSecurity()">刷新</button>
+    <button class="sm plain" onclick="purgeContentSecurity()" style="margin-left:8px">清理无效记录</button>
     <span id="csHint" class="muted" style="margin-left:8px"></span>
     <table id="csTable" style="margin-top:10px"><thead><tr><th>时间</th><th>类型</th><th>状态</th><th>对象</th><th>内容/素材</th><th>说明</th><th style="width:150px">操作</th></tr></thead><tbody></tbody></table>
   </div>
@@ -887,6 +919,21 @@
                 <option value="store">到店自提 / 凭码核销</option>
               </select>
             </div>
+            <div class="prod-field">
+              <label><span>库存（件）</span><span class="muted">留空 = 不限</span></label>
+              <input id="prodStock" type="number" min="0" step="1" placeholder="如 10；0 = 售罄">
+            </div>
+            <div class="prod-field">
+              <label><span>核销有效期（天）</span><span class="muted">仅到店，1~365</span></label>
+              <input id="prodVerifyDays" type="number" min="1" max="365" step="1" placeholder="如 7；留空 = 长期">
+            </div>
+            <div class="prod-field full">
+              <label><span>下单须选服务日期</span><span class="muted">预约型商品（酒店/门票等）</span></label>
+              <select id="prodRequireDate">
+                <option value="">否（普通商品）</option>
+                <option value="true">是（用户下单必须选日期）</option>
+              </select>
+            </div>
           </div>
         </div>
 
@@ -1010,6 +1057,21 @@
                 <option value="store">到店自提 / 凭码核销</option>
               </select>
             </div>
+            <div class="prod-field">
+              <label><span>库存（件）</span><span class="muted">留空 = 不限</span></label>
+              <input id="epStock" type="number" min="0" step="1" placeholder="如 10；0 = 售罄">
+            </div>
+            <div class="prod-field">
+              <label><span>核销有效期（天）</span><span class="muted">仅到店，1~365</span></label>
+              <input id="epVerifyDays" type="number" min="1" max="365" step="1" placeholder="如 7；留空 = 长期">
+            </div>
+            <div class="prod-field full">
+              <label><span>下单须选服务日期</span><span class="muted">预约型商品（酒店/门票等）</span></label>
+              <select id="epRequireDate">
+                <option value="">否（普通商品）</option>
+                <option value="true">是（用户下单必须选日期）</option>
+              </select>
+            </div>
           </div>
         </div>
 
@@ -1127,6 +1189,7 @@
 <script src="js/admin-settings.js"></script>
 <script src="js/admin-audit.js"></script>
 <script src="js/admin-users.js"></script>
+<script src="js/admin-promotion.js"></script>
 <script src="js/admin-init.js"></script>
 </body>
 </html>
