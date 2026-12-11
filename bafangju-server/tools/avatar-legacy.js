@@ -74,7 +74,8 @@ function applyMigration(dbFile, publicDir, privateDir, backup) {
       let bytes;
       try { const st = fs.fstatSync(sourceFd); if (!st.isFile() || st.size > 4 * 1024 * 1024) throw new Error('源头像非法或超过 4MB'); bytes = fs.readFileSync(sourceFd); } finally { fs.closeSync(sourceFd); }
       fs.writeFileSync(dst, bytes, { flag:'wx', mode:0o600 });
-      const fd = fs.openSync(dst, 'r'); try { fs.fsyncSync(fd); } finally { fs.closeSync(fd); }
+      // Windows 下只读句柄无法 fsync，需以可写句柄打开。
+      const fd = fs.openSync(dst, 'r+'); try { fs.fsyncSync(fd); } finally { fs.closeSync(fd); }
       for (const id of c.userIds) {
         const row = get.get(id); if (!row) throw new Error('用户记录变化，停止迁移');
         const user = JSON.parse(row.data); if (user.avatarUrl !== c.url) throw new Error('头像记录变化，停止迁移');
