@@ -78,7 +78,9 @@ App({
     if (cached && cachedToken) {
       this.globalData.userId = cached;
       this.globalData.token = cachedToken;
-      this.globalData.avatarUrl = wx.getStorageSync('avatarUrl') || '';
+      const cachedAvatar = String(wx.getStorageSync('avatarUserId') || '') === String(cached)
+        ? wx.getStorageSync('avatarUrl') : '';
+      this.setUserProfile({ avatarUrl: cachedAvatar }, cached);
       this.loadConfig();
       this.loadProfile();
       return;
@@ -94,12 +96,10 @@ App({
   doLogin(cb) {
     const finish = (data) => {
       this.globalData.userId = data.userId;
-      this.globalData.nickname = data.nickname;
-      // 头像服务端存相对路径，展示需拼 BASE_URL；无头像时留空走默认圆形占位
-      this.globalData.avatarUrl = data.avatarUrl ? api.BASE_URL + data.avatarUrl : (wx.getStorageSync('avatarUrl') || '');
       this.globalData.token = data.token;
       wx.setStorageSync('userId', data.userId);
       wx.setStorageSync('userToken', data.token);
+      this.setUserProfile(data, data.userId);
       this.loadConfig();
       cb && cb(true);
     };
@@ -131,12 +131,39 @@ App({
       this.globalData.rulesVersion = data.rulesVersion || '';
     }).catch(() => {});
   },
-  /** 拉取个人资料（昵称/头像）：有缓存会话时补齐 globalData，保证"我的"页重启后资料不丢 */
+  /** 只拼站内相对地址；微信头像 CDN 的 HTTPS 地址保持原样。 */
+  avatarAddress(value) {
+    const url = typeof value === 'string' ? value.trim() : '';
+    if (/^https:\/\/(?:[a-z0-9-]+\.)*(?:qlogo\.cn|qpic\.cn)\//i.test(url)) return url;
+    if (/^\/uploads\/[\w.\/-]+$/i.test(url) && !url.includes('..')) return api.BASE_URL + url;
+    return '';
+  },
+  /** 仅更新当前账号的资料，缓存按用户隔离，并刷新已打开的个人页。 */
+  setUserProfile(profile, userId) {
+    if (!profile || !userId || String(this.globalData.userId) !== String(userId)) return;
+    this._profileRevision = (this._profileRevision || 0) + 1;
+    if (typeof profile.nickname === 'string') this.globalData.nickname = profile.nickname;
+    if (Object.prototype.hasOwnProperty.call(profile, 'avatarUrl')) {
+      this.globalData.avatarUrl = this.avatarAddress(profile.avatarUrl);
+      try {
+        wx.setStorageSync('avatarUrl', profile.avatarUrl || '');
+        wx.setStorageSync('avatarUserId', String(userId));
+      } catch (_) { /* 缓存不可用时仍可显示 */ }
+    }
+    try {
+      const pages = getCurrentPages();
+      const page = pages && pages[pages.length - 1];
+      if (page && page.route === 'pages/profile/profile' && typeof page.applyUserProfile === 'function') page.applyUserProfile();
+    } catch (_) { /* 页面未显示时，下次 onShow 读取 */ }
+  },
+  /** 过期请求不能覆盖切换账号或用户刚选择的新头像。 */
   loadProfile() {
+    const userId = this.globalData.userId;
+    const revision = this._profileRevision || 0;
+    if (!userId) return;
     api.get('/api/user/profile').then((p) => {
-      if (!p) return;
-      if (p.nickname) this.globalData.nickname = p.nickname;
-      this.globalData.avatarUrl = p.avatarUrl ? api.BASE_URL + p.avatarUrl : '';
+      if (!p || String(p.userId) !== String(userId) || (this._profileRevision || 0) !== revision) return;
+      this.setUserProfile(p, userId);
     }).catch(() => {});
   },
 });

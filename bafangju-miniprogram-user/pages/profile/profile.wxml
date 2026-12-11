@@ -4,13 +4,13 @@
 
   <!-- 渐变带：只承载头像图标，文字移到下方上浮白卡 -->
   <view class="grad-header" style="padding:40rpx 32rpx 96rpx;border-radius:0 0 32rpx 32rpx">
-    <view class="hero-icon"><view class="hi hi-user"></view></view>
+    <view class="hero-icon"><image wx:if="{{avatarUrl}}" class="hero-avatar" src="{{avatarUrl}}" mode="aspectFill"></image><view wx:else class="hi hi-user"></view></view>
   </view>
 
   <!-- 上浮状态卡：用户信息（头像可点击更换；昵称区点击→我的券；复制ID与消息铃铛用 catchtap 隔离） -->
   <view class="card hero-card">
     <view style="display:flex;align-items:center;justify-content:center">
-      <button class="avatar-btn" open-type="chooseAvatar" bindchooseavatar="onChooseAvatar">
+      <button class="avatar-btn" open-type="chooseAvatar" bindchooseavatar="onChooseAvatar" aria-label="选择头像">
         <image wx:if="{{avatarUrl}}" class="avatar-img" src="{{avatarUrl}}" mode="aspectFill"></image>
         <view wx:else class="avatar"></view>
       </button>

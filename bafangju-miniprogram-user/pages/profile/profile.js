@@ -70,7 +70,7 @@ Page({
       userId: app.globalData.userId,
       nickname: app.globalData.nickname || '未登录',
       showNickGuide: !!app.globalData.userId && PLACEHOLDER_NICK.test(app.globalData.nickname || ''),
-      avatarUrl: app.globalData.avatarUrl || wx.getStorageSync('avatarUrl') || '',
+      avatarUrl: app.globalData.userId ? (app.globalData.avatarUrl || '') : '',
       isMerchant: !!(wx.getStorageSync('merchantId') && wx.getStorageSync('merchant_token')),
     });
     this.loadCounts();
@@ -78,6 +78,12 @@ Page({
     this.loadLevel();
     this.loadFiling();
     content.ready().then(() => this.applyContent());
+  },
+  // 登录或资料请求晚于页面显示时，及时同步头像与昵称。
+  applyUserProfile() {
+    const userId = app.globalData.userId || '';
+    const nickname = app.globalData.nickname || '未登录';
+    this.setData({ userId, nickname, showNickGuide: !!userId && PLACEHOLDER_NICK.test(nickname), avatarUrl: userId ? (app.globalData.avatarUrl || '') : '' });
   },
   // 备案信息：这里展示的是网站 ICP / 公安联网备案号，不是微信自动展示的小程序备案号。
   // 后台留空时必须同步清空页面数据，避免后台撤号后本次页面会话仍残留旧号。
@@ -167,7 +173,8 @@ Page({
   // 微信头像选择（open-type=chooseAvatar）：本地临时文件 → 上传公开素材目录 → 写回个人资料
   onChooseAvatar(e) {
     const filePath = (e.detail && e.detail.avatarUrl) || '';
-    if (!filePath) return;
+    const userId = app.globalData.userId;
+    if (!filePath || !userId) { if (filePath) wx.showToast({ title: '请先登录', icon: 'none' }); return; }
     wx.getFileSystemManager().readFile({
       filePath,
       encoding: 'base64',
@@ -176,10 +183,10 @@ Page({
         api.post('/api/upload', { dataBase64: r.data, ext: 'png', purpose: 'material' })
           .then((u) => api.post('/api/user/profile', { avatarUrl: u.url }))
           .then((p) => {
-            const full = p.avatarUrl ? api.BASE_URL + p.avatarUrl : '';
-            app.globalData.avatarUrl = full;
-            try { wx.setStorageSync('avatarUrl', full); } catch (err) { /* ignore */ }
-            this.setData({ avatarUrl: full });
+            // 防止上传过程中账号切换；仅保存当前账号的响应。
+            if (String(app.globalData.userId) !== String(userId) || String(p.userId) !== String(userId)) return;
+            app.setUserProfile(p, userId);
+            this.applyUserProfile();
           })
           .catch((err) => wx.showToast({ title: (err && err.message) || '头像上传失败', icon: 'none' }))
           .then(() => wx.hideLoading());
@@ -216,6 +223,7 @@ Page({
       wx.removeStorageSync('userToken');
       wx.removeStorageSync('userId');
       wx.removeStorageSync('avatarUrl');
+      wx.removeStorageSync('avatarUserId');
     } catch (e) { /* ignore */ }
     app.globalData.userId = '';
     app.globalData.nickname = '';
