@@ -29,6 +29,7 @@ Page({
     stock: '',
     verifyValidDays: '',
     requireServiceDate: false,
+    ladderEnabled: true, // 参加复购阶梯优惠（默认参加；关闭后恒按售价全价）
     uploading: false,
     uploadingDetail: false,
     submitting: false,
@@ -57,6 +58,7 @@ Page({
           stockText: p.stock == null ? '' : '库存 ' + p.stock,
           verifyText: p.verifyValidDays ? '凭码 ' + p.verifyValidDays + ' 天有效' : '',
           requireDateText: p.requireServiceDate ? '需选服务日期' : '',
+          ladderText: p.ladderEnabled === false ? '不参加复购优惠' : '',
         })),
         loading: false,
       });
@@ -152,15 +154,17 @@ Page({
       stock: p.stock == null ? '' : String(p.stock),
       verifyValidDays: p.verifyValidDays == null ? '' : String(p.verifyValidDays),
       requireServiceDate: !!p.requireServiceDate,
+      ladderEnabled: p.ladderEnabled !== false,
     });
     wx.pageScrollTo({ scrollTop: 0 });
   },
   onRequireDate(e) { this.setData({ requireServiceDate: !!e.detail.value }); },
+  onLadder(e) { this.setData({ ladderEnabled: !!e.detail.value }); },
   cancelEdit() {
     this.setData({
       editingId: '', name: '', priceYuan: '', costYuan: '', imageUrl: '', imageFull: '',
       detailImages: [], sellingPoint: '', description: '', deliveryIndex: 0,
-      stock: '', verifyValidDays: '', requireServiceDate: false,
+      stock: '', verifyValidDays: '', requireServiceDate: false, ladderEnabled: true,
     });
   },
   submit() {
@@ -201,6 +205,7 @@ Page({
       stock,
       verifyValidDays,
       requireServiceDate: !!d.requireServiceDate,
+      ladderEnabled: d.ladderEnabled !== false,
     };
     this.setData({ submitting: true });
     const req = d.editingId

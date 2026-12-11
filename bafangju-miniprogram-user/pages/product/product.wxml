@@ -11,7 +11,7 @@
       <view class="price-row">
         <text class="price-symbol" wx:if="{{!p.pricingReview}}">¥</text><text class="price-num">{{p.nextPayYuanText || p.nextPayYuan}}</text>
       </view>
-      <view class="tag tag-promo">{{p.pricingReview ? '历史进度待核对' : ('第 ' + p.myStep + ' 单专享')}}</view>
+      <view class="tag tag-promo" wx:if="{{p.pricingReview || p.ladderEnabled !== false}}">{{p.pricingReview ? '历史进度待核对' : ('第 ' + p.myStep + ' 单专享')}}</view>
       <view class="price-origin">原价 ¥{{p.priceYuan}}</view>
     </view>
     <view class="p-name">{{p.name}}</view>
@@ -48,8 +48,8 @@
     <view wx:else class="ad-strip-text">{{ads[0].title}}</view>
   </view>
 
-  <!-- 阶梯表：核心组件 -->
-  <view class="card">
+  <!-- 阶梯表：核心组件（不参加复购的商品不展示，避免误导） -->
+  <view class="card" wx:if="{{p.ladderEnabled !== false}}">
     <view class="row-between">
       <view class="t1 ladder-title">这类商品越买越便宜</view>
       <view class="t-weak" bindtap="goRules">规则说明 ›</view>
