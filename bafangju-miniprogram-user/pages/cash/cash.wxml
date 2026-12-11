@@ -114,7 +114,7 @@
     <view class="rule-list" wx:if="{{cash}}">
       <view class="rule-item">
         <text class="rule-k">可提现额度</text>
-        <text class="rule-v">每次申请的可提现金额不低于 ¥{{cash ? cash.thresholdFen / 100 : '—'}}，单次最高 ¥{{cash ? cash.perWithdrawMaxFen / 100 : '—'}}。本页默认申请全部可提现余额，超过单次上限时请联系客服。</text>
+        <text class="rule-v">满 ¥{{cash ? cash.thresholdFen / 100 : '—'}} 即可提现（微信商家转账最低限额，平台无额外门槛），单次最高 ¥{{cash ? cash.perWithdrawMaxFen / 100 : '—'}}。本页默认申请全部可提现余额，超过单次上限时请联系客服。</text>
       </view>
       <view class="rule-item">
         <text class="rule-k">提现次数</text>
@@ -122,11 +122,11 @@
       </view>
       <view class="rule-item">
         <text class="rule-k">提现时间</text>
-        <text class="rule-v">正常情况下全天可提交申请。现金余额为历史存量奖励；广告完播奖励为贡献值，不可提现。</text>
+        <text class="rule-v">全天 24 小时随时可提交申请。现金余额为历史存量奖励；广告完播奖励为贡献值，不可提现。</text>
       </view>
       <view class="rule-item">
         <text class="rule-k">到账时间</text>
-        <text class="rule-v">提交后系统发起转账；如需确认，请在提现记录中按微信页面提示确认收款。到账时间以微信处理结果为准，不保证即时到账。</text>
+        <text class="rule-v">提交后系统自动发起转账；请在提现记录中确认收款，确认收款后到账零钱。</text>
       </view>
       <view class="rule-item">
         <text class="rule-k">冻结与冷却</text>

@@ -4,7 +4,7 @@
 <view class="muted" wx:if="{{downNote}}">{{ct['withdraw.closed'] || downNote}}</view>
 <block wx:if="{{withdrawEnabled}}">
 <input class="ipt" type="digit" placeholder="提现金额（元）" value="{{amount}}" bindinput="inputAmount" />
-<view class="muted" wx:if="{{limits}}">每次申请不低于 ¥{{limits.min}} · 每笔转账最高 ¥{{limits.perTxn}} · 每日发放上限 ¥{{limits.daily}}</view>
+<view class="muted" wx:if="{{limits}}">满 ¥{{limits.min}} 即可提现 · 单笔最高 ¥{{limits.perTxn}}（超限自动拆笔同日发放）· 每日累计最高 ¥{{limits.daily}}</view>
 <view class="btn-primary" bindtap="apply">立即提现</view>
 </block>
 </view>
@@ -38,10 +38,10 @@
 <view class="title">推广佣金提现规则</view>
 <view class="wd-rules" wx:if="{{limits}}">
 <view class="wr-row"><text class="wr-k">提现范围</text><text class="wr-v">仅已结算到推广佣金可提现余额的金额可申请；待结算金额不可提现。此账户与「我的奖励」余额分别计算。</text></view>
-<view class="wr-row"><text class="wr-k">起提及余额</text><text class="wr-v">每次申请金额不低于 ¥{{limits.min}}，且不能超过可提现余额。金额按元输入，精确到分。</text></view>
-<view class="wr-row"><text class="wr-k">发放额度</text><text class="wr-v">每笔转账最高 ¥{{limits.perTxn}}，超出会拆笔；每人每天累计发放最高 ¥{{limits.daily}}，超出部分将在后续日期继续处理。</text></view>
-<view class="wr-row"><text class="wr-k">次数与时间</text><text class="wr-v">申请次数不限，正常情况下全天可提交；发放受上述额度、账户状态及转账通道影响。</text></view>
-<view class="wr-row"><text class="wr-k">收款与到账</text><text class="wr-v">仅提现至本人绑定的微信零钱。提交后系统发起转账；如需确认，请在「转账明细」点击确认收款，并按微信页面提示操作。到账以微信处理结果为准，不能保证即时到账。</text></view>
+<view class="wr-row"><text class="wr-k">起提及余额</text><text class="wr-v">满 ¥{{limits.min}} 即可提现（微信商家转账最低限额，平台无额外门槛），且不能超过可提现余额。金额按元输入，精确到分。</text></view>
+<view class="wr-row"><text class="wr-k">发放额度</text><text class="wr-v">单笔最高 ¥{{limits.perTxn}}，超限自动拆笔同日发放；每人每天累计发放最高 ¥{{limits.daily}}，超过每日上限的部分次日自动发放。</text></view>
+<view class="wr-row"><text class="wr-k">次数与时间</text><text class="wr-v">申请次数不限，全天 24 小时随时可提交。</text></view>
+<view class="wr-row"><text class="wr-k">收款与到账</text><text class="wr-v">仅提现至本人绑定的微信零钱。提交后系统自动发起转账；请在「转账明细」点击确认收款，确认收款后到账零钱。</text></view>
 <view class="wr-row"><text class="wr-k">无法提现</text><text class="wr-v">通道维护、收款微信未绑定、余额不足或账户存在挂账等情况可能无法申请。未绑定时请重新登录；挂账请联系客服。</text></view>
 <view class="wr-row"><text class="wr-k">失败与超时</text><text class="wr-v">可在转账明细查看状态。未确认或转账失败时，资金按实际状态退回或重新发放；如持续异常请联系客服查询处理。</text></view>
 <view class="wr-row"><text class="wr-k">手续费</text><text class="wr-v">平台不收取提现手续费。</text></view>
