@@ -9,6 +9,7 @@
 const api = require('./utils/api');
 const privacy = require('./utils/privacy');
 const referral = require('./utils/referral');
+const avatar = require('./utils/avatar');
 
 App({
   globalData: {
@@ -83,6 +84,7 @@ App({
     const cached = wx.getStorageSync('userId');
     const cachedToken = wx.getStorageSync('userToken');
     if (cached && cachedToken) {
+      if (String(this.globalData.userId || '') !== String(cached)) this.clearAccountView();
       this.globalData.userId = cached;
       this.globalData.token = cachedToken;
       const cachedAvatar = String(wx.getStorageSync('avatarUserId') || '') === String(cached)
@@ -102,6 +104,7 @@ App({
    */
   doLogin(cb) {
     const finish = (data) => {
+      if (String(this.globalData.userId || '') !== String(data.userId || '')) this.clearAccountView();
       this.globalData.userId = data.userId;
       this.globalData.token = data.token;
       wx.setStorageSync('userId', data.userId);
@@ -137,30 +140,45 @@ App({
       this.globalData.rulesVersion = data.rulesVersion || '';
     }).catch(() => {});
   },
-  /** 只拼站内相对地址；微信头像 CDN 的 HTTPS 地址保持原样。 */
-  avatarAddress(value) {
-    const url = typeof value === 'string' ? value.trim() : '';
-    if (/^https:\/\/(?:[a-z0-9-]+\.)*(?:qlogo\.cn|qpic\.cn)\//i.test(url)) return url;
-    if (/^\/uploads\/[\w.\/-]+$/i.test(url) && !url.includes('..')) return api.BASE_URL + url;
-    return '';
-  },
-  /** 仅更新当前账号的资料，缓存按用户隔离，并刷新已打开的个人页。 */
-  setUserProfile(profile, userId) {
-    if (!profile || !userId || String(this.globalData.userId) !== String(userId)) return;
+  // 静默重登可能对应另一个微信账号，立即清空旧账号资料及团队列表。
+  clearAccountView() {
     this._profileRevision = (this._profileRevision || 0) + 1;
-    if (typeof profile.nickname === 'string') this.globalData.nickname = profile.nickname;
-    if (Object.prototype.hasOwnProperty.call(profile, 'avatarUrl')) {
-      this.globalData.avatarUrl = this.avatarAddress(profile.avatarUrl);
-      try {
-        wx.setStorageSync('avatarUrl', profile.avatarUrl || '');
-        wx.setStorageSync('avatarUserId', String(userId));
-      } catch (_) { /* 缓存不可用时仍可显示 */ }
-    }
+    this.globalData.avatarUrl = '';
+    this.globalData.nickname = '';
     try {
       const pages = getCurrentPages();
-      const page = pages && pages[pages.length - 1];
-      if (page && page.route === 'pages/profile/profile' && typeof page.applyUserProfile === 'function') page.applyUserProfile();
-    } catch (_) { /* 页面未显示时，下次 onShow 读取 */ }
+      for (const page of pages || []) {
+        if (page.route === 'pages/team/team') {
+          page._teamLoadVersion = (page._teamLoadVersion || 0) + 1;
+          if (page.setData) page.setData({ members: [], level: null });
+        }
+        if (page.route === 'pages/profile/profile' && page.applyUserProfile) page.applyUserProfile();
+      }
+    } catch (_) { /* 页面未就绪 */ }
+  },
+  /** 私有头像不能直接作为 image URL；下载时携带用户会话并防账号切换。 */
+  setUserProfile(profile, userId) {
+    if (!profile || !userId || String(this.globalData.userId) !== String(userId)) return;
+    const revision = this._profileRevision = (this._profileRevision || 0) + 1;
+    if (typeof profile.nickname === 'string') this.globalData.nickname = profile.nickname;
+    const refreshPage = () => {
+      try {
+        const pages = getCurrentPages();
+        const page = pages && pages[pages.length - 1];
+        if (page && page.route === 'pages/profile/profile' && typeof page.applyUserProfile === 'function') page.applyUserProfile();
+      } catch (_) { /* 页面未显示 */ }
+    };
+    if (Object.prototype.hasOwnProperty.call(profile, 'avatarUrl')) {
+      this.globalData.avatarUrl = '';
+      const ref = profile.avatarUrl === '/api/user/avatar' ? profile.avatarUrl : '';
+      try { wx.setStorageSync('avatarUrl', ref); wx.setStorageSync('avatarUserId', String(userId)); } catch (_) {}
+      if (ref) avatar.download(ref, String(userId)).then((file) => {
+        if (String(this.globalData.userId) !== String(userId) || this._profileRevision !== revision) return;
+        this.globalData.avatarUrl = file || '';
+        refreshPage();
+      }).catch(() => {});
+    }
+    refreshPage();
   },
   /** 过期请求不能覆盖切换账号或用户刚选择的新头像。 */
   loadProfile() {

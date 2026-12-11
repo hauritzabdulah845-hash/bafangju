@@ -109,7 +109,7 @@ Page({
     if (!info.inviterId) { wx.showModal({ title: '暂不能开启', content: '尚未绑定直接邀请人，绑定后可自主选择是否分享。', showCancel: false }); return; }
     wx.showModal({
       title: '确认向直接邀请人分享资料？',
-      content: `开启后，直接邀请人 ${info.inviterName || '用户'}（ID：${info.inviterId}）可在团队列表看到你现在及以后填写的姓名、头像和昵称，用于识别团队成员；此项授权不包括手机号，手机号需另行选择分享。不会展示证件号或地址。你可随时关闭，关闭后团队接口不再提供这些新增资料，但公开头像旧链接可能仍可访问，也无法收回已保存的信息。不开启不影响其他功能。`,
+      content: `开启后，直接邀请人 ${info.inviterName || '用户'}（ID：${info.inviterId}）可在团队列表看到你现在及以后填写的姓名、头像和昵称，用于识别团队成员；此项授权不包括手机号，手机号需另行选择分享。不会展示证件号或地址。你可随时关闭，关闭后不再向邀请人提供资料；已保存的内容无法收回，历史公开链接或外部缓存可能仍存在。不开启不影响其他功能。`,
       confirmText: '同意分享', cancelText: '暂不分享',
       success: (r) => { if (r.confirm && String(app.globalData.userId) === String(uid)) this.saveTeamSharing(true, info.inviterId, info.bindingAt, uid); },
     });
@@ -260,7 +260,7 @@ Page({
     const type = (e.currentTarget.dataset.type === 'terms') ? 'terms' : 'privacy';
     wx.navigateTo({ url: '/pages/agreement/agreement?type=' + type });
   },
-  // 微信头像选择（open-type=chooseAvatar）：本地临时文件 → 上传公开素材目录 → 写回个人资料
+  // 选择头像后上传私有目录；账号变化时不得提交或覆盖其他账号。
   onChooseAvatar(e) {
     const filePath = (e.detail && e.detail.avatarUrl) || '';
     const userId = app.globalData.userId;
@@ -270,8 +270,11 @@ Page({
       encoding: 'base64',
       success: (r) => {
         wx.showLoading({ title: '上传中', mask: true });
-        api.post('/api/upload', { dataBase64: r.data, ext: 'png', purpose: 'material' })
-          .then((u) => api.post('/api/user/profile', { avatarUrl: u.url }))
+        api.post('/api/upload', { dataBase64: r.data, ext: 'png', purpose: 'avatar', expectedUserId: String(userId) })
+          .then((u) => {
+            if (String(app.globalData.userId) !== String(userId)) throw new Error('账号已变化，请重新选择头像');
+            return api.post('/api/user/profile', { avatarUrl: u.url, expectedUserId: String(userId) });
+          })
           .then((p) => {
             // 防止上传过程中账号切换；仅保存当前账号的响应。
             if (String(app.globalData.userId) !== String(userId) || String(p.userId) !== String(userId)) return;
@@ -290,8 +293,10 @@ Page({
     const val = String((e.detail && e.detail.value) || '').trim();
     if (!val || val === this.data.nickname || val === '未登录') return;
     if (!this.data.userId) return;
-    api.post('/api/user/profile', { nickname: val })
+    const userId = String(this.data.userId);
+    api.post('/api/user/profile', { nickname: val, expectedUserId: userId })
       .then((p) => {
+        if (String(app.globalData.userId) !== userId || String(p.userId) !== userId) return;
         const next = (p && p.nickname) || val;
         app.globalData.nickname = next;
         try { wx.setStorageSync('nickname', next); } catch (err) { /* ignore */ }

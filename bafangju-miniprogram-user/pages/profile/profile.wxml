@@ -67,7 +67,7 @@
 
     <view class="card">
       <view class="t1">团队资料分享</view>
-      <view class="t3" style="margin-top:10rpx;line-height:1.6">自愿向已确认的直接邀请人分享姓名（如已填写）、头像和昵称，默认关闭，可随时关闭。未开启时，团队仍可看到脱敏姓名或昵称。当前头像可能通过公开链接访问，关闭分享后旧链接仍可能有效。</view>
+      <view class="t3" style="margin-top:10rpx;line-height:1.6">自愿向已确认的直接邀请人分享姓名（如已填写）、头像和昵称，默认关闭，可随时关闭。未开启时，团队仍可看到脱敏姓名或昵称。头像经授权访问；历史公开链接和已保存副本可能仍存在。</view>
       <view class="t3" style="margin-top:8rpx" wx:if="{{teamSharing}}">{{teamSharing.enabled ? '已开启' : '未开启'}}<text wx:if="{{teamSharing.inviterId}}"> · 直接邀请人：{{teamSharing.inviterName}}（ID：{{teamSharing.inviterId}}）</text></view>
       <view class="t3" wx:elif="{{teamSharingError}}">{{teamSharingError}}</view>
       <view class="t3" wx:else>设置加载中或请先登录</view>

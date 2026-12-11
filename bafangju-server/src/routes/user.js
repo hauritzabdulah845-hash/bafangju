@@ -10,7 +10,7 @@
  * - 提现收款人 openid 只在服务端持有，登录时自动绑定，用户零操作。
  */
 module.exports = function register(app, ctx) {
-  const { db, svc, audit, auth, wxmp, risk, promotion, withdraw, userAccount, fulfillment, coupon, fenToYuan, requireUser, requireRecentAuth, pub, bizdate, adReward, adCenter, contentSecurity, transfer, financialAccounts } = ctx;
+  const { db, svc, audit, auth, wxmp, risk, promotion, withdraw, userAccount, fulfillment, coupon, fenToYuan, requireUser, requireRecentAuth, pub, bizdate, avatarPrivacy, adReward, adCenter, contentSecurity, transfer, financialAccounts } = ctx;
 
   // ---------- 登录（V3.9：微信 code2session + 本地幂等；未配置商户参数时降级为开发态） ----------
   app.post('/api/user/login', async (req, res) => {
@@ -65,7 +65,7 @@ module.exports = function register(app, ctx) {
         audit(db, 'user', 'login', { userId: r.userId, devMode: r.devMode, created: r.created, claimed: !!r.claimed });
         const u = db.users.get(r.userId) || {};
         return res.json(issue(r.userId, {
-          nickname: u.nickname, avatarUrl: u.avatarUrl || '', devMode: r.devMode, created: r.created, claimed: !!r.claimed,
+          nickname: u.nickname, avatarUrl: avatarPrivacy.hasLocalAvatar(u) ? '/api/user/avatar' : '', devMode: r.devMode, created: r.created, claimed: !!r.claimed,
         }));
       }
 
@@ -94,19 +94,37 @@ module.exports = function register(app, ctx) {
       if (risk.isBlacklisted(db, userId)) return res.status(403).json({ error: '账号已被限制使用，如有疑问请通过客服申诉' });
       audit(db, 'user', 'login', { userId, devMode: true, created });
       const u = db.users.get(userId) || {};
-      res.json(issue(userId, { nickname: u.nickname, avatarUrl: u.avatarUrl || '', devMode: true, created }));
+      res.json(issue(userId, { nickname: u.nickname, avatarUrl: avatarPrivacy.hasLocalAvatar(u) ? '/api/user/avatar' : '', devMode: true, created }));
     } catch (e) { res.status(400).json({ error: e.message }); }
+  });
+
+  // 头像每次都重新校验用户会话、关系和同意；响应不缓存，绝不接受 token 作为 URL 参数。
+  function sendAvatar(res, owner) {
+    res.set('Cache-Control', 'private, no-store');
+    const file = avatarPrivacy.fileForUser(owner, ctx.UPLOAD_DIR, ctx.PRIVATE_UPLOAD_DIR);
+    if (!file) return res.sendStatus(404);
+    return res.sendFile(file);
+  }
+  app.get('/api/user/avatar', requireUser, (req, res) => sendAvatar(res, db.users.get(req.user.id)));
+  app.get('/api/user/team-avatar/:memberId', requireUser, (req, res) => {
+    res.set('Cache-Control', 'private, no-store');
+    const member = db.users.get(String(req.params.memberId));
+    if (!member || member.status === 'deleted' || String(member.directUserId || '') !== String(req.user.id)
+      || !promotion.teamProfileSharingStatus(db, member.id).enabled) return res.sendStatus(404);
+    return sendAvatar(res, member);
   });
 
   // ---------- 个人资料（昵称 / 头像，登录态自改，不接受 userId 入参以免越权） ----------
   app.get('/api/user/profile', requireUser, (req, res) => {
+    res.set('Cache-Control', 'private, no-store');
     const u = db.users.get(req.user.id) || {};
-    res.json({ userId: req.user.id, nickname: u.nickname || '', avatarUrl: u.avatarUrl || '' });
+    res.json({ userId: req.user.id, nickname: u.nickname || '', avatarUrl: avatarPrivacy.hasLocalAvatar(u) ? '/api/user/avatar' : '' });
   });
 
   app.post('/api/user/profile', requireUser, async (req, res) => {
     try {
       const body = req.body || {};
+      if (body.expectedUserId != null && String(body.expectedUserId) !== String(req.user.id)) return res.status(409).json({ error: '账号已变化，请重新操作' });
       const patch = {};
       if (body.nickname != null) {
         const nickname = String(body.nickname).trim();
@@ -118,20 +136,27 @@ module.exports = function register(app, ctx) {
         });
         patch.nickname = nickname;
       }
+      // 文本审核可能异步跨越注销/会话撤销，不允许旧会话继续写入。
+      const active = userAccount.userByToken(db, req.userToken);
+      if (!active || String(active.id) !== String(req.user.id)) return res.status(401).json({ error: '登录已失效，请重试' });
       if (body.avatarUrl != null) {
         const avatarUrl = String(body.avatarUrl).trim();
-        // 头像只接受本站上传目录或微信头像 CDN；其他外链无法做内容安全检测，直接拒绝。
-        const wxAvatar = /^https:\/\/(?:[a-z0-9-]+\.)*(?:qlogo\.cn|qpic\.cn)\//i.test(avatarUrl);
-        if (avatarUrl && !(avatarUrl.startsWith('/uploads/') || wxAvatar)) {
-          return res.status(400).json({ error: '头像地址不合法，请使用微信头像或重新上传' });
+        const current = db.users.get(String(req.user.id));
+        if (!body.expectedUserId || String(body.expectedUserId) !== String(req.user.id)) {
+          return res.status(409).json({ error: '账号已变化，请重新选择头像' });
+        }
+        if (avatarUrl && (!avatarPrivacy.privateName(avatarUrl) || !current || current.avatarPending !== avatarUrl)) {
+          return res.status(400).json({ error: '请使用本人新上传的私有头像' });
         }
         if (avatarUrl) contentSecurity.assertMediaUrl(db, { url: avatarUrl, kind: 'image', targetType: 'user', targetId: req.user.id });
+        avatarPrivacy.protectLegacy(db, current && current.avatarUrl);
         patch.avatarUrl = avatarUrl;
+        patch.avatarPending = '';
       }
       if (!Object.keys(patch).length) return res.status(400).json({ error: '没有需要更新的字段' });
       const u = db.users.update(req.user.id, patch);
       audit(db, 'user', 'user.profile_update', { userId: req.user.id, fields: Object.keys(patch) });
-      res.json({ ok: true, userId: u.id, nickname: u.nickname || '', avatarUrl: u.avatarUrl || '' });
+      res.json({ ok: true, userId: u.id, nickname: u.nickname || '', avatarUrl: avatarPrivacy.hasLocalAvatar(u) ? '/api/user/avatar' : '' });
     } catch (e) { res.status(e.status || 400).json({ error: e.message, code: e.code }); }
   });
 

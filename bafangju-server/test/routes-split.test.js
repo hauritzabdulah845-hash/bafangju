@@ -126,6 +126,8 @@ POST /api/user/team-contact-sharing
 GET /api/user/team-profile-sharing
 POST /api/user/team-profile-sharing
 GET /api/user/profile
+GET /api/user/avatar
+GET /api/user/team-avatar/:memberId
 GET /api/user/rebuy
 GET /api/user/withdraw/status
 POST /api/admin/adslots/create

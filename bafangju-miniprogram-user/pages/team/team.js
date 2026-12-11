@@ -4,13 +4,7 @@ const content = require('../../utils/content');
 const time = require('../../utils/time');
 const app = getApp();
 
-function avatarAddress(value) {
-  const url = typeof value === 'string' ? value.trim() : '';
-  if (/^https:\/\/(?:[a-z0-9-]+\.)*(?:qlogo\.cn|qpic\.cn)\//i.test(url)) return url;
-  if (/^\/uploads\/[\w.\/-]+$/i.test(url) && !url.includes('..')) return api.BASE_URL + url;
-  return '';
-}
-
+const avatar = require('../../utils/avatar');
 
 Page({
   data: { members: [], level: null, loading: true, error: '', ct: {} },
@@ -25,7 +19,7 @@ Page({
         this.setData({ loading: false, error: '登录状态确认超时，请重试' });
         return;
       }
-      setTimeout(() => this.onShow(attempt + 1), 600);
+      this._teamRetryTimer = setTimeout(() => this.onShow(attempt + 1), 600);
       return;
     }
     const userId = String(app.globalData.userId);
@@ -38,13 +32,27 @@ Page({
     ]).then(([list, level]) => {
       if (this._teamLoadVersion !== version || String(app.globalData.userId) !== userId) return;
       this.setData({
-        members: (list || []).map((m, i) => ({ ...m, idx: i + 1, avatarFull: m.profileShared === true ? avatarAddress(m.avatarUrl) : '', joinedText: time.formatTime(m.joinedAt) || '未知' })),
+        members: (list || []).map((m, i) => ({ ...m, idx: i + 1, avatarFull: '', joinedText: time.formatTime(m.joinedAt) || '未知' })),
         level: level || null,
         loading: false,
+      });
+      (list || []).forEach((m, i) => {
+        if (m.profileShared !== true || !m.avatarUrl) return;
+        avatar.download(m.avatarUrl, userId).then((file) => {
+          if (this._teamLoadVersion !== version || String(app.globalData.userId) !== userId || !file) return;
+          if (!this.data.members[i] || this.data.members[i].id !== m.id) return;
+          this.setData({ [`members[${i}].avatarFull`]: file });
+        }).catch(() => {});
       });
     }).catch(() => {
       if (this._teamLoadVersion === version && String(app.globalData.userId) === userId) this.setData({ loading: false, error: '团队列表加载失败，请重试' });
     });
+  },
+  onHide() {
+    if (this._teamRetryTimer) clearTimeout(this._teamRetryTimer);
+    this._teamRetryTimer = null;
+    this._teamLoadVersion = (this._teamLoadVersion || 0) + 1;
+    this.setData({ members: [], level: null });
   },
   onAvatarError(e) {
     const index = Number(e.currentTarget.dataset.index);

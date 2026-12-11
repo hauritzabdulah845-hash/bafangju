@@ -84,7 +84,7 @@ const LIMITS = {
 };
 
 /** 上传用途：entry=入驻证照（私有目录） / material=商品广告素材（公开目录，必须登录） */
-const PURPOSE = { ENTRY: 'entry', MATERIAL: 'material' };
+const PURPOSE = { ENTRY: 'entry', MATERIAL: 'material', AVATAR: 'avatar' };
 
 /** 带 HTTP 状态码的业务错误 */
 class UploadError extends Error {

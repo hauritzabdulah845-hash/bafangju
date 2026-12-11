@@ -157,6 +157,7 @@ function cancelAccount(db, { userId, reasonCode = 'other', now = new Date().toIS
     acc.receiverBoundAt = null;
   }
 
+  require('./avatarPrivacy').protectLegacy(db, u.avatarUrl);
   db.users.update(uid, {
     status: 'deleted',
     deletedAt: now,
@@ -165,6 +166,7 @@ function cancelAccount(db, { userId, reasonCode = 'other', now = new Date().toIS
     unionid: null,
     nickname: '已注销用户',
     avatarUrl: '',
+    avatarPending: '',
     phone: '',
     mobile: '',
     email: '',

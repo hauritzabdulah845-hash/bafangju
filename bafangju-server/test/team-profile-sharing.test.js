@@ -26,7 +26,7 @@ test('默认不分享，只有本人授权并绑定同一直接邀请人才可�
   assert.throws(() => promotion.setTeamProfileSharing(d, { ...consent, enabled: 'true' }), /布尔/);
   promotion.setTeamProfileSharing(d, consent);
   row = promotion.teamMembers(d, 'inviter', { includeSharedProfile: true })[0];
-  assert.equal(row.displayName, '张三丰'); assert.equal(row.nickname, '朋友'); assert.equal(row.avatarUrl, '/uploads/avatar.png');
+  assert.equal(row.displayName, '张三丰'); assert.equal(row.nickname, '朋友'); assert.equal(row.avatarUrl, '/api/user/team-avatar/member');
   assert.doesNotMatch(JSON.stringify(row), /1101\*|13800000000|realnameHash|realnameMasked/);
   assert.equal(promotion.teamMembers(d, 'other', { includeSharedProfile: true }).length, 0);
   d.users.update('member', { directUserId: 'other' });
@@ -68,7 +68,7 @@ test('HTTP 强制登录、仅本人授权和撤回、团队私有不缓存', asy
     r = await call('POST', '/api/user/team-profile-sharing', { enabled: true, inviterId: 'inviter', bindingAt: '', expectedUserId: 'member', consentVersion: 'team-profile-share-1', userId: 'other' }, mt);
     assert.equal(r.status, 200); assert.equal(r.data.enabled, true); assert.match(r.cache, /no-store/);
     r = await call('GET', '/api/user/promotion/team', null, it);
-    assert.equal(r.data[0].displayName, '张三丰'); assert.equal(r.data[0].avatarUrl, '/uploads/avatar.png');
+    assert.equal(r.data[0].displayName, '张三丰'); assert.equal(r.data[0].avatarUrl, '/api/user/team-avatar/member');
     assert.doesNotMatch(JSON.stringify(r.data), /1101\*|13800000000|realnameHash/);
     assert.deepEqual((await call('GET', '/api/user/promotion/team?userId=inviter', null, ot)).data, []);
     assert.equal((await call('POST', '/api/user/team-profile-sharing', { enabled: false, expectedUserId: 'member' }, mt)).status, 200);

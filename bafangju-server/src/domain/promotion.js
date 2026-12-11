@@ -215,13 +215,6 @@ function setTeamContactSharing(db, { userId, enabled, inviterId, bindingAt, cons
   });
 }
 
-function shareableAvatar(value) {
-  const url = typeof value === 'string' ? value.trim() : '';
-  if (/^https:\/\/(?:[a-z0-9-]+\.)*(?:qlogo\.cn|qpic\.cn)\//i.test(url)) return url;
-  if (/^\/uploads\/[\w.\/-]+$/i.test(url) && !url.includes('..')) return url;
-  return '';
-}
-
 /** 我的团队：直推成员列表（含其累计订单数，仅汇总不下单明细，保护隐私）。
  * isMerchant：该成员已绑定为商家（商家 boundUserId 指向此用户），前端据此显示「商家」徽标。 */
 function teamMembers(db, userId, { includeSharedProfile = false } = {}) {
@@ -236,7 +229,7 @@ function teamMembers(db, userId, { includeSharedProfile = false } = {}) {
         nickname: shared || !u.realnameName ? u.nickname : '',
         displayName: shared && u.realnameName ? String(u.realnameName) : displayNameOf(u),
         profileShared: shared,
-        avatarUrl: shared ? shareableAvatar(u.avatarUrl) : '',
+        avatarUrl: shared && require('./avatarPrivacy').hasLocalAvatar(u) ? `/api/user/team-avatar/${encodeURIComponent(u.id)}` : '',
         ...(contact.enabled ? { contactPhone: contact.phone } : {}),
         isMerchant: merchantUserIds.has(String(u.id)),
         joinedAt: u.boundAt || u.createdAt, // 绑定时间（老数据无 boundAt 时回退注册时间）

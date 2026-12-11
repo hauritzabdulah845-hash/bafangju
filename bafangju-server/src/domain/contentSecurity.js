@@ -385,6 +385,7 @@ function resolveReview(db, { id, approved, note = '', operator = 'admin', actorI
       if (slot && slot.status === 'occupied') db.adSlots.update(b.slotId, { status: 'available' });
     }
     for (const u of db.users.where((x) => x.avatarUrl === row.mediaUrl)) {
+      require('./avatarPrivacy').protectLegacy(db, u.avatarUrl);
       db.users.update(u.id, { avatarUrl: '' });
     }
     for (const m of db.merchants.where((x) => x.coverUrl === row.mediaUrl)) {

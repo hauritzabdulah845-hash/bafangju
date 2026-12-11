@@ -55,6 +55,7 @@ function relogin() {
           header: { 'content-type': 'application/json' },
           success: (r) => {
             if (r.statusCode === 200 && r.data && r.data.token) {
+              try { const app = getApp(); if (app && app.globalData && String(app.globalData.userId || '') !== String(r.data.userId || '') && app.clearAccountView) app.clearAccountView(); } catch (_) {}
               wx.setStorageSync('userToken', r.data.token);
               wx.setStorageSync('userId', r.data.userId);
               try {
@@ -62,6 +63,7 @@ function relogin() {
                 if (app && app.globalData) {
                   app.globalData.token = r.data.token;
                   app.globalData.userId = r.data.userId;
+                  if (app.setUserProfile) app.setUserProfile(r.data, r.data.userId);
                 }
               } catch (e) { /* ignore */ }
               resolve(r.data.token);

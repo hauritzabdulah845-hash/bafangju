@@ -12,18 +12,24 @@ const fs = require('node:fs');
 const path = require('node:path');
 
 module.exports = function register(app, ctx) {
-  const { db, audit, upload, contentSecurity, UPLOAD_DIR, PRIVATE_UPLOAD_DIR } = ctx;
+  const { db, audit, upload, contentSecurity, UPLOAD_DIR, PRIVATE_UPLOAD_DIR, userAccount } = ctx;
 
   // 用途 purpose：entry=入驻证照（落私有目录，仅管理后台可查看）；material=商品广告素材（落公开目录，必须登录）
   app.post('/api/upload', async (req, res) => {
     let identity = null;
     try {
       const body = req.body || {};
-      const purpose = body.purpose === upload.PURPOSE.MATERIAL ? upload.PURPOSE.MATERIAL : upload.PURPOSE.ENTRY;
+      const purpose = body.purpose === upload.PURPOSE.AVATAR ? upload.PURPOSE.AVATAR : (body.purpose === upload.PURPOSE.MATERIAL ? upload.PURPOSE.MATERIAL : upload.PURPOSE.ENTRY);
       identity = upload.resolveIdentity(req, db);
       // 素材上传必须登录：游客只允许传入驻证照（避免匿名往公开目录写文件）
       if (purpose === upload.PURPOSE.MATERIAL && identity.tier === 'guest') {
         throw new upload.UploadError('请先登录后再上传素材', 401);
+      }
+      // 旧用户客户端的公开素材上传即旧头像通道：拒绝而不是将头像写入公开目录。
+      if (purpose === upload.PURPOSE.MATERIAL && identity.tier === 'user') throw new upload.UploadError('请升级小程序后再上传头像', 403);
+      if (purpose === upload.PURPOSE.AVATAR) {
+        if (identity.tier !== 'user') throw new upload.UploadError('请先使用用户账号登录', 401);
+        if (!body.expectedUserId || String(body.expectedUserId) !== String(identity.id)) throw new upload.UploadError('账号已变化，请重新选择头像', 409);
       }
       const ip = upload.clientIp(req);
       const scopes = upload.quotaScopes(identity, ip);
@@ -36,26 +42,32 @@ module.exports = function register(app, ctx) {
       // ③ 每日配额（主体 + 同源 IP + 全站）
       for (const s of scopes) upload.assertDailyQuota(db, s.scope, s.limits, buf.length);
       // ④ 落盘：文件名用 UUID（不可预测、不含时间戳）
-      const priv = purpose === upload.PURPOSE.ENTRY;
-      const dir = priv ? PRIVATE_UPLOAD_DIR : UPLOAD_DIR;
+      const isAvatar = purpose === upload.PURPOSE.AVATAR;
+      const priv = purpose === upload.PURPOSE.ENTRY || isAvatar;
+      const dir = isAvatar ? path.join(PRIVATE_UPLOAD_DIR, 'avatars') : (priv ? PRIVATE_UPLOAD_DIR : UPLOAD_DIR);
       const name = upload.randomFileName(type.ext);
-      const url = priv ? `/uploads-private/${name}` : `/uploads/${name}`;
+      const url = isAvatar ? `/private-avatars/${name}` : (priv ? `/uploads-private/${name}` : `/uploads/${name}`);
       // ⑤ 公开素材先过内容安全：通过才直接可用；待审素材虽留档供复核，但业务引用会被拦截。
       let security = { status: 'pass', provider: 'none' };
-      if (!priv) {
+      if (!priv || isAvatar) {
         security = await contentSecurity.checkImage(db, {
           buffer: buf, mime: type.mime, mediaUrl: url,
           targetType: `${identity.tier}_upload`,
           targetId: identity.tier === 'user' ? identity.id : '',
-          fetchImpl: undefined,
+          fetchImpl: undefined, recordWhenTechnicalFail: !isAvatar,
         });
-        if (security.status === 'risky') {
+        if (security.status === 'risky' || (isAvatar && security.status !== 'pass')) {
           audit(db, identity.actor, 'upload.content_rejected', { purpose, url, reviewId: security.reviewId });
-          return res.status(422).json({ error: '图片未通过安全检测，请更换后重试', code: 'CONTENT_REJECTED', reviewId: security.reviewId });
+          return res.status(422).json({ error: security.status === 'risky' ? '图片未通过安全检测，请更换后重试' : '头像安全检测暂不可用，请稍后重试', code: 'CONTENT_REJECTED', reviewId: security.reviewId });
         }
       }
-      fs.mkdirSync(dir, { recursive: true });
-      fs.writeFileSync(path.join(dir, name), buf);
+      if (isAvatar) {
+        const active = userAccount.userByToken(db, identity.token);
+        if (!active || String(active.id) !== String(identity.id)) throw new upload.UploadError('登录已失效，请重新选择头像', 401);
+      }
+      fs.mkdirSync(dir, { recursive: true, mode: isAvatar ? 0o700 : 0o777 });
+      fs.writeFileSync(path.join(dir, name), buf, { flag: 'wx', mode: isAvatar ? 0o600 : 0o666 });
+      if (isAvatar) db.users.update(String(identity.id), { avatarPending: url });
       // ⑥ 记账 + 审计留痕
       for (const s of scopes) upload.consumeDailyQuota(db, s.scope, buf.length);
       audit(db, identity.actor, 'upload.image', {

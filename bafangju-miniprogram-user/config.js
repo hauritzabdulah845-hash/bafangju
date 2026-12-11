@@ -1,7 +1,7 @@
 // 八方聚用户端 · 环境配置
 //
 // 生产域名：https://bfjzs.com（腾讯云轻量 + nginx HTTPS 反向代理）
-// 并在微信公众平台「开发 → 开发管理 → 开发设置 → 服务器域名」配置 request / uploadFile 合法域名。
+// 并在微信公众平台「开发 → 开发管理 → 开发设置 → 服务器域名」配置 request / uploadFile / downloadFile 合法域名。
 //
 // 【本地联调】不要直接改本文件的 BASE_URL，改为编辑同目录的 config.dev.js：
 //   - config.dev.js 仅存在于开发机，已被 project.config.json → packOptions.ignore 排除，
@@ -18,7 +18,7 @@ const env = require('./utils/env');
 const config = {
   // 【生产】已备案 + HTTPS 打通，切到正式域名。
   // 微信公众平台 → 开发 → 开发管理 → 开发设置 → 服务器域名：
-  // request / uploadFile 合法域名均须填 https://bfjzs.com，否则真机/预览请求被拦截。
+  // request / uploadFile / downloadFile 合法域名均须填 https://bfjzs.com，否则真机/预览请求被拦截。
   BASE_URL: 'https://bfjzs.com',
   // 一次性订阅消息模板 ID（公众平台 → 订阅消息 → 选用模板后复制）。
   // 留空则跳过订阅授权，由站内消息兜底，不影响周期完成与队位获取。

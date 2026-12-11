@@ -395,7 +395,7 @@ class Idempotency {
 }
 
 const TABLE_DEFS = [
-  ['users'], ['categories'], ['products'], ['orders'], ['snapshots'], ['progress'],
+  ['users'], ['protectedAvatarFiles'], ['categories'], ['products'], ['orders'], ['snapshots'], ['progress'],
   ['commissionRecords'], ['earnings'], ['earningFlows'], ['dividendPoolFlows'], ['platformFlows'], ['queueSlots'],
   ['dividendPayouts'], ['activitySnapshots'], ['reserveFlows'], ['quarterEligibility'],
   ['quarterAssessments'], ['contributions'], ['contributionFlows'], ['messages'], ['taskRecords'],
@@ -429,6 +429,7 @@ function createStore(options = {}) {
   const db = {
     _driver: useSqlite ? 'sqlite' : 'memory',
     users: mk('users'),
+    protectedAvatarFiles: mk('protectedAvatarFiles'), // 已识别的公开头像旧链接永久拒绝匿名访问
     categories: mk('categories'), // 含 r/n/步长配置
     products: mk('products'),
     orders: mk('orders'),          // pay_type: WX_PAY | FREE

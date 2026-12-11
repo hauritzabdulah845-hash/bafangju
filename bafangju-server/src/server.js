@@ -21,6 +21,7 @@
  */
 const express = require('express');
 const path = require('node:path');
+const fs = require('node:fs');
 const { createStore } = require('./store');
 const { buildContext } = require('./app-context');
 const { seed, seedNearbyMerchants } = require('./seed');
@@ -44,6 +45,20 @@ app.use(express.json({
 // 上传目录：商品/广告素材（公开，用户端需匿名浏览）；入驻证照（私有，仅管理后台可查看，P0-3）
 const UPLOAD_DIR = process.env.BAFANGJU_UPLOAD_DIR || path.join(__dirname, '../data/uploads');
 const PRIVATE_UPLOAD_DIR = process.env.BAFANGJU_UPLOAD_PRIVATE_DIR || path.join(__dirname, '../data/uploads-private');
+// 私有目录绝不能位于任一应用公开静态根目录内（反向代理还需单独核查）。
+fs.mkdirSync(UPLOAD_DIR, { recursive: true });
+fs.mkdirSync(PRIVATE_UPLOAD_DIR, { recursive: true, mode: 0o700 });
+const avatarDir = path.join(PRIVATE_UPLOAD_DIR, 'avatars');
+fs.mkdirSync(avatarDir, { recursive: true, mode: 0o700 });
+const privateReal = fs.realpathSync(PRIVATE_UPLOAD_DIR);
+const avatarReal = fs.realpathSync(avatarDir);
+if (fs.lstatSync(avatarDir).isSymbolicLink() || path.dirname(avatarReal) !== privateReal) throw new Error('头像私有目录不安全');
+for (const root of [fs.realpathSync(UPLOAD_DIR), fs.realpathSync(path.join(__dirname, '../public'))]) {
+  for (const secret of [privateReal, avatarReal]) {
+    const relative = path.relative(root, secret);
+    if (relative === '' || (!relative.startsWith('..' + path.sep) && relative !== '..' && !path.isAbsolute(relative))) throw new Error('私有上传目录不能位于公开静态目录内');
+  }
+}
 // 静态资源缓存策略（无构建步骤，文件名不带 hash）：
 // - HTML 每次都回源校验（ETag），保证发版后立刻生效；
 // - CSS/JS 缓存 1 小时 + 回源校验，兼顾首屏与更新时效；
@@ -54,8 +69,6 @@ const STATIC_CACHE = {
     else if (/\.(css|js)$/i.test(filePath)) res.setHeader('Cache-Control', 'public, max-age=3600');
   },
 };
-app.use(express.static(path.join(__dirname, '../public'), STATIC_CACHE)); // 管理后台静态页 /admin.html
-app.use('/uploads', express.static(UPLOAD_DIR, { maxAge: '7d', immutable: true })); // 公开素材目录（静态只读）
 // 私有证照目录**不挂静态路由**：只能经 /api/admin/uploads/private/:name 鉴权后获取
 
 // 根路径：服务状态页（浏览器访问 / 时给出指引，避免 "Cannot GET /" 困惑）
@@ -168,6 +181,21 @@ runMigrations(db, {
   audit: ctx.audit,
   disableDemoData: IS_PROD, // 生产一次性下线历史演示数据；开发/测试保留闭环演示
 }); // 存量数据幂等迁移（补齐缺失字段）
+// 先持久标记当前已知旧头像，防止更换或注销后旧公开链接重新可访问。
+const avatarPrivacy = require('./domain/avatarPrivacy');
+db.transaction(() => avatarPrivacy.protectCurrentLegacy(db));
+app.use('/uploads', (req, res, next) => {
+  let decoded;
+  try { decoded = decodeURIComponent(req.path); } catch (_) { return res.sendStatus(400); }
+  const name = avatarPrivacy.publicName('/uploads' + path.posix.normalize(decoded));
+  if (name && avatarPrivacy.blocksPublic(db, name)) {
+    res.set('Cache-Control', 'private, no-store');
+    return res.sendStatus(404);
+  }
+  return next();
+}, express.static(UPLOAD_DIR, { maxAge: '7d', immutable: true }));
+app.use(express.static(path.join(__dirname, '../public'), STATIC_CACHE)); // 管理后台静态页
+
 
 // ---------- 可选登录：解析 Bearer token 挂到 req.user（未登录为 null） ----------
 // 必须注册在 /api/upload 之前：上传需要解析上传者身份（商家 > 用户 > 游客）

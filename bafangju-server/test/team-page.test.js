@@ -11,10 +11,10 @@ const source = fs.readFileSync(pagePath, 'utf8');
 
 function setup(get, opts = {}) {
   let page;
-  const deps = { '../../utils/api': { get }, '../../utils/content': { ready: () => Promise.resolve(), pick: () => ({}) }, '../../utils/time': time };
+  const deps = { '../../utils/api': { get }, '../../utils/content': { ready: () => Promise.resolve(), pick: () => ({}) }, '../../utils/time': time, '../../utils/avatar': { download: path => Promise.resolve(path.startsWith('/api/user/team-avatar/') ? 'wxfile://private' : '') } };
   vm.runInNewContext(source, { require: (id) => deps[id], getApp: () => ({ globalData: { userId: 'userId' in opts ? opts.userId : '1' } }), Page: (x) => { page = x; }, setTimeout: opts.setTimeout || setTimeout });
   page.data = { ...page.data };
-  page.setData = (data) => Object.assign(page.data, data);
+  page.setData = (data) => { for (const [k,v] of Object.entries(data)) { const m = /^members\[(\d+)\]\.avatarFull$/.exec(k); if (m) page.data.members[Number(m[1])].avatarFull = v; else page.data[k] = v; } };
   return page;
 }
 
@@ -65,11 +65,13 @@ test('团队头像仅展示成员同意分享后的可信地址，未同意与�
   const page = setup((url) => Promise.resolve(url.startsWith('/api/user/promotion/team') ? [
     { id: 'a', avatarUrl: 'https://evil.example/a.png', profileShared: true },
     { id: 'b', avatarUrl: 'https://thirdwx.qlogo.cn/avatar', profileShared: false },
-    { id: 'c', avatarUrl: 'https://thirdwx.qlogo.cn/avatar', profileShared: true },
+    { id: 'c', avatarUrl: '/api/user/team-avatar/c', profileShared: true },
   ] : null));
   await page.onShow();
   assert.equal(page.data.members[0].avatarFull, ''); assert.equal(page.data.members[1].avatarFull, '');
-  assert.equal(page.data.members[2].avatarFull, 'https://thirdwx.qlogo.cn/avatar');
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(page.data.members[2].avatarFull, 'wxfile://private');
+  page.onHide(); assert.equal(page.data.members.length, 0);
   const wxml = fs.readFileSync(templatePath, 'utf8');
   assert.match(wxml, /member-avatar-placeholder/); assert.match(wxml, /binderror="onAvatarError"/);
 });
