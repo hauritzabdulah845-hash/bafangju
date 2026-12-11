@@ -46,6 +46,10 @@
         <text class="menu-name">门店主页</text>
         <text class="menu-arrow">›</text>
       </view>
+      <view class="menu" bindtap="go" data-url="/subpkg-merchant/pages/qualification/qualification">
+        <text class="menu-name">入驻资料</text>
+        <text class="menu-arrow">›</text>
+      </view>
       <view class="menu" bindtap="go" data-url="/subpkg-merchant/pages/fee-bills/fee-bills">
         <text class="menu-name">核销对账</text>
         <text class="menu-arrow">›</text>

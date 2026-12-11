@@ -59,6 +59,13 @@ test('门店主页：商家自己填门头照/营业时间/简介 → 用户端�
   }, mToken);
   assert.strictEqual(shop.status, 200, JSON.stringify(shop.data));
   assert.strictEqual(shop.data.shop.businessHours, '09:00-21:00');
+  // 地址/坐标属资质字段：保存只生成待审变更，审核前旧资料继续展示（PR2）
+  assert.ok(shop.data.profileChange, '地址变更应转资质审核');
+  assert.strictEqual(shop.data.profileChange.status, 'pending_review');
+  const merchantDomain = require('../src/domain/merchant');
+  const pending = merchantDomain.pendingProfileChange(db, shop.data.shop.id);
+  assert.ok(pending, '应有待审资质变更');
+  merchantDomain.reviewEntryApplication(db, { applicationId: pending.id, approved: true, operator: 'admin' });
 
   // 商家端回读
   const profile = await call('GET', '/api/merchant/profile', null, mToken);

@@ -272,6 +272,7 @@ POST /api/merchant/ad-videos/append-budget
 GET /api/merchant/quota-flows
 GET /api/merchant/profile
 POST /api/merchant/shop
+POST /api/merchant/profile/change
 GET /api/merchant/coupons/lookup
 GET /api/merchant/fee-bills
 GET /api/admin/merchant-fee-bills

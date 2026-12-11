@@ -390,6 +390,9 @@ function resolveReview(db, { id, approved, note = '', operator = 'admin', actorI
     for (const m of db.merchants.where((x) => x.coverUrl === row.mediaUrl)) {
       db.merchants.update(m.id, { coverUrl: '' });
     }
+    for (const m of db.merchants.where((x) => Array.isArray(x.galleryUrls) && x.galleryUrls.includes(row.mediaUrl))) {
+      db.merchants.update(m.id, { galleryUrls: m.galleryUrls.filter((u) => u !== row.mediaUrl) });
+    }
   }
   // 用户文本资料被人工驳回时，若页面仍展示原值则同步重置。
   if (!approved && row.kind === 'text' && row.targetType === 'user' && row.targetId) {

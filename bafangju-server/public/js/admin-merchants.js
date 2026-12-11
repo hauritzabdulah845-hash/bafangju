@@ -11,19 +11,25 @@ async function loadEntryApps() {
     const license = a.licenseImgUrl ? `<button class="sm" data-act="viewUpload" data-id="${escHtml(a.licenseImgUrl)}" title="营业执照">照</button>` : '<span class="muted">—</span>';
     const shop = a.shopImgUrl ? `<button class="sm ghost" data-act="viewUpload" data-id="${escHtml(a.shopImgUrl)}" title="门头照">头</button>` : '<span class="muted">—</span>';
     // 地址超长截断 + hover 提示；去掉经纬度（抽屉或详情里看），只保留选点状态
-    const addrFull = escHtml(a.address || '');
+    const addrFull = escHtml((a.type === 'profile_change' && a.changes && a.changes.address) || a.address || '');
     const addrTag = Number.isFinite(a.lat) && Number.isFinite(a.lng)
       ? '<span class="tag green">已选点</span>' : '<span class="tag orange">未选点</span>';
     const addrCell = `<span title="${addrFull}">${addrFull.length > 26 ? addrFull.slice(0, 26) + '…' : addrFull}</span> ${addrTag}`;
-    const personCell = `<b>${escHtml(a.name)}</b><div class="muted" style="font-size:11px">${escHtml(a.contact || '-')} · ${escHtml(a.phone || '-')}</div>`;
+    const isChange = a.type === 'profile_change';
+    const CHG = { name: '名称', contact: '联系人', category: '类目', address: '地址', lat: '坐标', lng: '坐标', licenseImgUrl: '营业执照', shopImgUrl: '门店照片' };
+    const chgTxt = isChange ? [...new Set(Object.keys(a.changes || {}).map((k) => CHG[k] || k))].join('、') : '';
+    const chgDetail = isChange ? Object.entries(a.changes || {})
+      .filter(([k]) => !['licenseImgUrl', 'shopImgUrl'].includes(k))
+      .map(([k, v]) => `${CHG[k] || k}→${v}`).join('；') : '';
+    const personCell = `<b>${escHtml(a.name)}</b>${isChange ? ' <span class="tag orange">资料变更</span>' : ''}<div class="muted" style="font-size:11px">${isChange ? escHtml('变更：' + chgTxt + (chgDetail ? '（' + chgDetail + '）' : '')) : escHtml((a.contact || '-') + ' · ' + (a.phone || '-'))}</div>`;
     return `<tr>
       <td class="muted">${escHtml(a.appliedAt || '')}</td>
       <td>${personCell}</td>
-      <td>${escHtml(a.category)}</td>
+      <td>${escHtml(isChange && a.changes && a.changes.category ? a.changes.category : a.category)}</td>
       <td style="max-width:200px">${addrCell}</td>
       <td>${license} ${shop}</td>
       <td><span class="tag ${cls}">${txt}</span></td>
-      <td>${a.status === 'pending_review' ? `<button class="sm" data-act="reviewEntry" data-id="${escHtml(a.id)}" data-p1="true">通过</button> <button class="sm ghost" data-act="reviewEntry" data-id="${escHtml(a.id)}" data-p1="false">驳回</button>`
+      <td>${a.status === 'pending_review' ? `<button class="sm" data-act="reviewEntry" data-id="${escHtml(a.id)}" data-p1="true" data-p2="${isChange ? 'change' : ''}">通过</button> <button class="sm ghost" data-act="reviewEntry" data-id="${escHtml(a.id)}" data-p1="false">驳回</button>`
         : `${escHtml(a.reviewReason || '')}${a.merchantId ? ' 商家ID: ' + escHtml(a.merchantId) : ''}`}</td>
     </tr>`;
   }).join('') || '<tr><td colspan="7"><div class="empty"><div class="e-icon">🏪</div>暂无申请</div></td></tr>';
@@ -44,10 +50,10 @@ async function viewUpload(url) {
     setTimeout(() => URL.revokeObjectURL(objUrl), 60000);
   } catch (e) { toast('查看失败：' + e.message, 'err'); }
 }
-async function reviewEntry(id, approved) {
+async function reviewEntry(id, approved, isChange) {
   let reason = '';
   if (approved) {
-    if (!confirm('确认通过？通过后自动创建商家账号与初始密码。')) return;
+    if (!confirm(isChange ? '确认通过资料变更？通过后新资料立即生效。' : '确认通过？通过后自动创建商家账号与初始密码。')) return;
   } else {
     reason = prompt('请填写驳回原因（必填）');
     if (!reason) return;
@@ -60,6 +66,7 @@ async function reviewEntry(id, approved) {
       { label: '初始密码', value: r.initialPassword },
     ], '请把「登录账号 + 初始密码」通过安全渠道转交商家，并提醒首次登录后立即改密。\n商家登录入口：微信打开「八方聚」小程序 → 底部「我的」→「商家服务」→「商家登录」；商家也可在申请进度查询页看到已通过状态。');
   } else if (r.error) { toast('失败：' + r.error, 'err'); }
+  else toast(isChange ? (approved ? '资料变更已通过并生效' : '资料变更已驳回') : '已处理');
   loadEntryApps(); loadMerchants(); loadOverview();
 }
 // 列表瘦身（14 列 → 8 列）：完整资料进居中宽弹窗编辑（对齐商品管理），不再用右侧抽屉

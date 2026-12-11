@@ -94,7 +94,8 @@ module.exports = function register(app, ctx) {
   app.get('/api/merchant/profile', (req, res) => {
     const m = req.merchant;
     const apps = db.merchantApplications.all()
-      .filter((a) => a.merchantId === m.id || (a.status === 'approved' && a.name === m.name))
+      .filter((a) => a.type !== 'profile_change'
+        && (a.merchantId === m.id || (a.status === 'approved' && a.name === m.name)))
       .sort((x, y) => String(x.appliedAt || '').localeCompare(String(y.appliedAt || '')));
     const a = apps[apps.length - 1] || null;
     res.json({
@@ -102,8 +103,14 @@ module.exports = function register(app, ctx) {
       contact: m.contact || '', category: m.category || '', address: m.address || '',
       lat: m.lat == null ? null : m.lat, lng: m.lng == null ? null : m.lng,
       // 门店主页展示信息（V4.5 商家自助维护）
-      coverUrl: m.coverUrl || '', intro: m.intro || '', businessHours: m.businessHours || '',
+      coverUrl: m.coverUrl || '', galleryUrls: merchant.galleryOf(m),
+      intro: m.intro || '', businessHours: m.businessHours || '',
       phone: m.phone || '', profileUpdatedAt: m.profileUpdatedAt || null,
+      // 证照是否已提交（商家档案优先，历史商家回退入驻申请）；原图不下发
+      licenseSubmitted: !!(m.licenseImgUrl || (a && a.licenseImgUrl)),
+      shopSubmitted: !!(m.shopImgUrl || (a && a.shopImgUrl)),
+      // 资质变更审核进度（待审/已通过/驳回原因），商家端入驻资料页展示
+      profileChange: merchant.profileChangeView(merchant.latestProfileChange(db, m.id)),
       status: m.status, createdAt: m.createdAt || null,
       mustChangePassword: !!m.mustChangePassword,
       // 已绑定用户账号（商家必须先是用户）：绑定后商家介绍的用户进其推广团队，工作台「我的客户」可见
@@ -149,9 +156,18 @@ module.exports = function register(app, ctx) {
       if (b.coverUrl !== undefined && String(b.coverUrl || '').trim() && b.coverUrl !== (req.merchant.coverUrl || '')) {
         assertPublicMedia(String(b.coverUrl).trim(), { kind: 'image', targetType: 'merchant', targetId: req.merchant.id });
       }
-      const m = merchant.updateShopProfile(db, {
+      if (Array.isArray(b.galleryUrls)) {
+        const oldSet = new Set(merchant.galleryOf(req.merchant));
+        for (const url of b.galleryUrls) {
+          if (url && !oldSet.has(url)) {
+            assertPublicMedia(String(url).trim(), { kind: 'image', targetType: 'merchant', targetId: req.merchant.id });
+          }
+        }
+      }
+      const { merchant: m, profileChange } = merchant.updateShopProfile(db, {
         merchantId: req.merchant.id,
         coverUrl: b.coverUrl,
+        galleryUrls: b.galleryUrls,
         intro: b.intro,
         businessHours: b.businessHours,
         phone: b.phone,
@@ -162,13 +178,36 @@ module.exports = function register(app, ctx) {
       });
       res.json({
         ok: true,
+        // 地址/坐标变更已转资质审核时回传进度，旧地址继续展示
+        profileChange,
         shop: {
-          id: m.id, name: m.name, coverUrl: m.coverUrl || '', intro: m.intro || '',
+          id: m.id, name: m.name, coverUrl: m.coverUrl || '', galleryUrls: merchant.galleryOf(m),
+          intro: m.intro || '',
           businessHours: m.businessHours || '', phone: m.phone || '',
           address: m.address || '', lat: m.lat == null ? null : m.lat, lng: m.lng == null ? null : m.lng,
           profileUpdatedAt: m.profileUpdatedAt || null,
         },
       });
+    } catch (e) { res.status(e.status || 400).json({ error: e.message, code: e.code }); }
+  });
+
+  // ---------- 资质变更申请（PR2）：名称/证照/类目/地址坐标/联系人，平台审核后生效 ----------
+  // 证照走私有上传（purpose=entry 落私有目录），这里只收站内路径；审核期间旧资料继续展示。
+  app.post('/api/merchant/profile/change', async (req, res) => {
+    try {
+      const b = req.body || {};
+      const changes = (b.changes && typeof b.changes === 'object') ? b.changes : b;
+      await assertPublicTexts([
+        { content: changes.name, scene: 2, targetType: 'merchant', targetId: req.merchant.id },
+        { content: changes.contact, scene: 2, targetType: 'merchant', targetId: req.merchant.id },
+        { content: changes.category, scene: 2, targetType: 'merchant', targetId: req.merchant.id },
+        { content: changes.address, scene: 2, targetType: 'merchant', targetId: req.merchant.id },
+      ]);
+      const appRow = merchant.submitProfileChange(db, {
+        merchantId: req.merchant.id, changes, remark: b.remark,
+        operator: `merchant:${req.merchant.id}`,
+      });
+      res.json({ ok: true, profileChange: merchant.profileChangeView(appRow) });
     } catch (e) { res.status(e.status || 400).json({ error: e.message, code: e.code }); }
   });
 

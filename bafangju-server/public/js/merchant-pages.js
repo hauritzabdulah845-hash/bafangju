@@ -389,6 +389,7 @@ async function loadMe() {
       <div class="menu-item" onclick="openSub('coupons')"><span>优惠券</span><span class="menu-arrow">›</span></div>
       <div class="menu-item" onclick="openSub('ads')"><span>轮播广告</span><span class="menu-arrow">›</span></div>
       <div class="menu-item" onclick="openSub('adVideos')"><span>视频广告</span><span class="menu-arrow">›</span></div>
+      <div class="menu-item" onclick="openSub('shop')"><span>门店资料</span><span class="menu-arrow">›</span></div>
       <div class="menu-item" onclick="openSub('password')"><span>修改密码</span><span class="menu-arrow">›</span></div>
       <div class="menu-item" onclick="logout()" style="color:#C5221F"><span>退出登录</span><span class="menu-arrow">›</span></div>
     </div>
@@ -866,6 +867,134 @@ async function appendAdBudget(videoId) {
     toast('已追加，额度已冻结');
     loadAdVideos(document.getElementById('pane-sub'));
   } catch (e) { toast(e.message, 'err'); }
+}
+
+
+// ==================== 子页：门店资料（PR2 相册 + 普通资料即时生效 + 资质变更审核） ====================
+let SHOP_P = null;
+async function loadShopProfile(pane) {
+  pane.innerHTML = subHeadHtml(SUB_TITLES.shop) + '<div class="muted-empty">加载中…</div>';
+  try {
+    SHOP_P = await apiGet('/api/merchant/profile');
+    renderShopProfile(pane);
+  } catch (err) {
+    pane.innerHTML = subHeadHtml(SUB_TITLES.shop) + `<div class="muted-empty">加载失败：${escHtml(err.message)}</div>`;
+  }
+}
+function renderShopProfile(pane) {
+  const p = SHOP_P || {};
+  const gallery = Array.isArray(p.galleryUrls) ? p.galleryUrls : [];
+  const pc = p.profileChange;
+  const pcHtml = pc ? `<div class="card"><b>资料变更审核</b><div class="t-weak" style="margin-top:6px">${
+    pc.status === 'pending_review' ? '已提交，等待平台审核；通过后新资料生效，期间仍展示当前资料。'
+    : pc.status === 'approved' ? '最近一次变更已审核通过并生效。'
+    : '最近一次变更已被驳回' + (pc.reviewReason ? '：' + escHtml(pc.reviewReason) : '') + '，修改后可重新提交。'
+  }</div></div>` : '';
+  pane.innerHTML = subHeadHtml(SUB_TITLES.shop) + pcHtml + `
+    <div class="card">
+      <b>门店主页（保存即时生效）</b>
+      <div class="form-label">门头照</div>
+      ${p.coverUrl ? `<img src="${escHtml(p.coverUrl)}" style="width:100%;border-radius:10px" alt="" onerror="imgFallback(this,'🏪','thumb-ph')">` : '<div class="t-weak">暂无门头照</div>'}
+      <button class="btn-primary btn-sm" style="margin-top:8px" onclick="shopPickCover()">上传/更换门头照</button>
+      <div class="form-label">门店相册（${gallery.length}/9）</div>
+      <div style="display:flex;flex-wrap:wrap;gap:8px">${gallery.map((u, i) => `
+        <span style="display:inline-block;text-align:center">
+          <img src="${escHtml(u)}" style="width:96px;height:72px;object-fit:cover;border-radius:8px;display:block" alt="" onerror="imgFallback(this,'🖼️','thumb-ph')">
+          ${i > 0 ? `<a href="javascript:void(0)" onclick="shopMoveGallery(${i})">前移</a> ` : ''}<a href="javascript:void(0)" onclick="shopRemoveGallery(${i})" style="color:#C5221F">移除</a>
+        </span>`).join('') || '<span class="t-weak">暂无相册照片</span>'}</div>
+      ${gallery.length < 9 ? '<button class="btn-primary btn-sm" style="margin-top:8px" onclick="shopAddGallery()">添加相册照片</button>' : ''}
+      <div class="form-label">营业时间（如 09:00-21:00）</div>
+      <input id="shopHours" class="inp" value="${escHtml(p.businessHours || '')}">
+      <div class="form-label">联系电话</div>
+      <input id="shopPhone" class="inp" value="${escHtml(p.phone || '')}">
+      <div class="form-label">一句话简介</div>
+      <input id="shopIntro" class="inp" maxlength="120" value="${escHtml(p.intro || '')}">
+      <button class="btn-primary btn-block" onclick="shopSave()">保存门店主页</button>
+    </div>
+    <div class="card">
+      <b>入驻资质（提交变更，平台审核后生效）</b>
+      <div class="t-weak" style="margin-top:6px">当前：${escHtml(p.name || '')} · ${escHtml(p.contact || '-')} · ${escHtml(p.category || '-')} · ${escHtml(p.address || '-')}；营业执照${p.licenseSubmitted ? '已提交' : '未提交'}，门店照片${p.shopSubmitted ? '已提交' : '未提交'}（证照仅平台审核可见）。</div>
+      <div class="form-label">商家名称</div>
+      <input id="chgName" class="inp" value="${escHtml(p.name || '')}">
+      <div class="form-label">联系人</div>
+      <input id="chgContact" class="inp" value="${escHtml(p.contact || '')}">
+      <div class="form-label">经营类目</div>
+      <input id="chgCategory" class="inp" value="${escHtml(p.category || '')}">
+      <div class="form-label">门店地址</div>
+      <input id="chgAddress" class="inp" value="${escHtml(p.address || '')}">
+      <div style="display:flex;gap:10px">
+        <div style="flex:1"><div class="form-label">纬度 lat</div><input id="chgLat" class="inp" value="${p.lat == null ? '' : p.lat}"></div>
+        <div style="flex:1"><div class="form-label">经度 lng</div><input id="chgLng" class="inp" value="${p.lng == null ? '' : p.lng}"></div>
+      </div>
+      <div style="display:flex;gap:10px;margin-top:6px">
+        <button class="btn-primary btn-sm" onclick="shopPickCert('license')">重新上传营业执照</button>
+        <button class="btn-primary btn-sm" onclick="shopPickCert('shop')">重新上传门店照片</button>
+      </div>
+      <div class="t-weak" id="chgCertHint" style="margin-top:6px"></div>
+      <button class="btn-primary btn-block" style="margin-top:12px" onclick="shopSubmitChange()">提交变更申请</button>
+    </div>`;
+}
+let SHOP_CERT = {};
+function shopPickCover() {
+  pickImage(async (err, url) => {
+    if (err) return toast('上传失败：' + err.message, 'err');
+    SHOP_P.coverUrl = url; renderShopProfile(document.getElementById('pane-sub'));
+    toast('已上传，请点保存门店主页');
+  });
+}
+function shopAddGallery() {
+  pickImage(async (err, url) => {
+    if (err) return toast('上传失败：' + err.message, 'err');
+    SHOP_P.galleryUrls = (SHOP_P.galleryUrls || []).concat(url).slice(0, 9);
+    renderShopProfile(document.getElementById('pane-sub'));
+    toast('已上传，请点保存门店主页');
+  });
+}
+function shopRemoveGallery(i) { SHOP_P.galleryUrls.splice(i, 1); renderShopProfile(document.getElementById('pane-sub')); }
+function shopMoveGallery(i) {
+  const g = SHOP_P.galleryUrls; const t = g[i - 1]; g[i - 1] = g[i]; g[i] = t;
+  renderShopProfile(document.getElementById('pane-sub'));
+}
+async function shopSave() {
+  try {
+    const r = await apiPost('/api/merchant/shop', {
+      coverUrl: SHOP_P.coverUrl || '', galleryUrls: SHOP_P.galleryUrls || [],
+      businessHours: document.getElementById('shopHours').value.trim(),
+      phone: document.getElementById('shopPhone').value.trim(),
+      intro: document.getElementById('shopIntro').value.trim(),
+    });
+    toast(r.profileChange ? '已保存，地址变更待审核' : '门店主页已保存');
+    loadShopProfile(document.getElementById('pane-sub'));
+  } catch (err) { toast('保存失败：' + err.message, 'err'); }
+}
+function shopPickCert(kind) {
+  pickImagePurpose('entry', async (err, url) => {
+    if (err) return toast('上传失败：' + err.message, 'err');
+    SHOP_CERT[kind] = url;
+    document.getElementById('chgCertHint').textContent = '证照已上传（私有保存），提交变更后由平台审核。';
+    toast('已上传，请提交变更申请');
+  });
+}
+async function shopSubmitChange() {
+  const p = SHOP_P || {};
+  const v = (id) => document.getElementById(id).value.trim();
+  const changes = {};
+  if (v('chgName') !== (p.name || '')) changes.name = v('chgName');
+  if (v('chgContact') !== (p.contact || '')) changes.contact = v('chgContact');
+  if (v('chgCategory') !== (p.category || '')) changes.category = v('chgCategory');
+  if (v('chgAddress') !== (p.address || '')) changes.address = v('chgAddress');
+  const lat = v('chgLat') === '' ? null : Number(v('chgLat'));
+  const lng = v('chgLng') === '' ? null : Number(v('chgLng'));
+  if (lat !== (p.lat == null ? null : p.lat) || lng !== (p.lng == null ? null : p.lng)) { changes.lat = lat; changes.lng = lng; }
+  if (SHOP_CERT.license) changes.licenseImgUrl = SHOP_CERT.license;
+  if (SHOP_CERT.shop) changes.shopImgUrl = SHOP_CERT.shop;
+  if (!Object.keys(changes).length) return toast('资料没有变更', 'err');
+  try {
+    await apiPost('/api/merchant/profile/change', { changes });
+    SHOP_CERT = {};
+    toast('变更已提交，等待平台审核');
+    loadShopProfile(document.getElementById('pane-sub'));
+  } catch (err) { toast('提交失败：' + err.message, 'err'); }
 }
 
 // ==================== 子页：修改密码 ====================
