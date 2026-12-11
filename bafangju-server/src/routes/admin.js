@@ -1108,17 +1108,25 @@ module.exports = function register(app, ctx) {
     const n = ladder.stepCount(cat.r);
     const taxFeeRate = Number.isFinite(p.taxFeeRate) ? p.taxFeeRate : Number(db.switches.get('defaultTaxFeeRate') || 0);
     const opCostFen = Number.isInteger(p.opCostFen) ? p.opCostFen : Number(db.switches.get('defaultOpCostFen') || 0);
+    const ladderEnabled = p.ladderEnabled !== false;
     const econ = ladder.cycleEconomics({ priceFen: p.priceFen, n, costFen: p.costFen || 0, taxFeeRate, opCostFen });
     const retainRate = Math.min(0.9, Math.max(0, Number(db.switches.get('commissionPlatformRetainRate') ?? 0) || 0));
-    const factor = econ.factor * (1 - retainRate);
-    const rows = econ.rows.map((r) => ({ ...r, commissionBaseFen: Math.floor(Math.max(0, r.allocFen) * factor) }));
+    const factor = (ladderEnabled ? econ.factor : 1) * (1 - retainRate);
+    // 不参加复购：每单恒全价，预览按全价逐单算，避免后台误判让利后亏损
+    const baseRows = ladderEnabled ? econ.rows : econ.rows.map((r) => {
+      const taxAndFeeFen = Math.round(p.priceFen * taxFeeRate);
+      return { step: r.step, paidFen: p.priceFen, taxAndFeeFen, allocFen: p.priceFen - (p.costFen || 0) - taxAndFeeFen - opCostFen };
+    });
+    const rows = baseRows.map((r) => ({ ...r, commissionBaseFen: Math.floor(Math.max(0, r.allocFen) * factor) }));
     const commissionBaseTotalFen = rows.reduce((s, r) => s + r.commissionBaseFen, 0);
-    const platformRetainFen = Math.max(0, econ.allocTotalFen - commissionBaseTotalFen);
+    const allocTotalFen = rows.reduce((s, r) => s + r.allocFen, 0);
+    const positiveSumFen = rows.reduce((s, r) => s + Math.max(0, r.allocFen), 0);
+    const platformRetainFen = Math.max(0, allocTotalFen - commissionBaseTotalFen);
     res.json({
-      productId: p.id, productName: p.name, n, taxFeeRate, opCostFen, retainRate, factor,
-      rows, allocTotalFen: econ.allocTotalFen, positiveSumFen: econ.positiveSumFen,
+      productId: p.id, productName: p.name, n, taxFeeRate, opCostFen, retainRate, factor, ladderEnabled,
+      rows, allocTotalFen, positiveSumFen,
       commissionBaseTotalFen, platformRetainFen,
-      allocTotalYuan: fenToYuan(econ.allocTotalFen),
+      allocTotalYuan: fenToYuan(allocTotalFen),
       commissionBaseTotalYuan: fenToYuan(commissionBaseTotalFen),
       platformRetainYuan: fenToYuan(platformRetainFen),
       notice: '平台留存 = 周期可分配收益 − 分佣基数合计，必须 ≥ 0；为负说明成本或 r 配置不可行，应调价或调 r。',
