@@ -94,6 +94,33 @@ function disableDemoData(db, { adminAuth, audit, now = new Date().toISOString() 
   };
 }
 
+/**
+ * 历史商家证照回填（PR3）：PR1 之前入驻审核通过建档时没把营业执照/门店照片/电话带入商家档案，
+ * 证照只留在入驻申请表。部署后每次启动自动跑：按 merchantId（优先）或同名匹配已通过的入驻申请，
+ * 只回填空缺字段、绝不覆盖商家档案已有值；重复跑结果不变（幂等），无需人工触发。
+ * @returns {{merchants:number, fields:number}} 本次回填的商家数与字段数
+ */
+function backfillMerchantLicenses(db, { audit } = {}) {
+  const approved = db.merchantApplications.all()
+    .filter((a) => a.status === 'approved' && a.type !== 'profile_change');
+  let merchants = 0; let fields = 0;
+  for (const m of db.merchants.all()) {
+    if (m.licenseImgUrl && m.shopImgUrl && m.phone) continue;
+    const app = approved.find((a) => a.merchantId && String(a.merchantId) === String(m.id))
+      || approved.find((a) => a.name === m.name);
+    if (!app) continue;
+    const filled = [];
+    for (const k of ['licenseImgUrl', 'shopImgUrl', 'phone']) {
+      if (!m[k] && app[k]) { m[k] = app[k]; filled.push(k); }
+    }
+    if (filled.length) {
+      merchants += 1; fields += filled.length;
+      if (audit) audit(db, 'system', 'merchant.license_backfill', { merchantId: m.id, name: m.name, fields: filled, applicationId: app.id });
+    }
+  }
+  return { merchants, fields };
+}
+
 /** 幂等数据迁移；db 为已建好的存储句柄 */
 function runMigrations(db, { adminAuth, audit, disableDemoData: shouldDisableDemo = false } = {}) {
   const demoData = shouldDisableDemo ? disableDemoData(db, { adminAuth, audit }) : null;
@@ -147,7 +174,8 @@ function runMigrations(db, { adminAuth, audit, disableDemoData: shouldDisableDem
       }
     }
   }
-  return { demoData };
+  const licenseBackfill = backfillMerchantLicenses(db, { audit });
+  return { demoData, licenseBackfill };
 }
 
-module.exports = { runMigrations, disableDemoData, DEMO_MERCHANT_IDS };
+module.exports = { runMigrations, disableDemoData, backfillMerchantLicenses, DEMO_MERCHANT_IDS };

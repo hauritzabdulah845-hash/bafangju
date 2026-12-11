@@ -684,9 +684,20 @@ function adminResetMerchantToken(db, { merchantId, operator = 'admin' }) {
   return m;
 }
 
-/** 商家管理列表（含收益余额与收款绑定状态） */
-function adminListMerchants(db) {
-  return db.merchants.all().map((m) => {
+/** 商家管理列表（含收益余额与收款绑定状态）。filters（PR3）：q 名称/账号/联系人/电话/ID 模糊搜；
+ * status 状态；category 类目；unlocated=1 只看未选点；unbound=1 只看未绑定用户。无 filters 返回全部。 */
+function adminListMerchants(db, filters = {}) {
+  const q = String(filters.q || '').trim().toLowerCase();
+  const truthy = (v) => v === true || v === 1 || v === '1' || v === 'true';
+  return db.merchants.all().filter((m) => {
+    if (q && ![m.name, m.username, m.contact, m.phone, m.id]
+      .some((v) => String(v || '').toLowerCase().includes(q))) return false;
+    if (filters.status && m.status !== filters.status) return false;
+    if (filters.category && (m.category || '') !== filters.category) return false;
+    if (truthy(filters.unlocated) && m.lat != null && m.lng != null) return false;
+    if (truthy(filters.unbound) && m.boundUserId) return false;
+    return true;
+  }).map((m) => {
     const review = financialAccounts.ensureMerchantIsolation(db, m.id) !== 'isolated';
     const acc = review ? {} : (db.earnings.get(financialAccounts.merchantAccountId(m.id)) || {});
     return {
@@ -713,6 +724,26 @@ function adminListMerchants(db) {
   });
 }
 
+
+/** 商家相关审计查询（PR3）：该商家的 merchant.* 动作（建档/编辑/启停/重置/绑定/回填等），新→旧。
+ * detail 落库为 JSON 字符串，解析失败按空处理；limit 默认 50、上限 200。 */
+function merchantAuditLogs(db, { merchantId, limit = 50 } = {}) {
+  const id = String(merchantId || '');
+  if (!id) throw new Error('请指定商家');
+  const n = Math.min(200, Math.max(1, Number(limit) || 50));
+  const out = [];
+  const items = db.auditLogs.items || db.auditLogs.slice();
+  for (let i = items.length - 1; i >= 0 && out.length < n; i -= 1) {
+    const e = items[i];
+    if (!String(e.action || '').startsWith('merchant.')) continue;
+    let d = {};
+    try { d = JSON.parse(e.detail || '{}'); } catch { d = {}; }
+    if (String(d.merchantId || '') === id || e.actor === id || e.actor === `merchant:${id}`) {
+      out.push({ ts: e.ts, actor: e.actor, action: e.action, detail: d });
+    }
+  }
+  return out;
+}
 
 /** 商家详情（后台弹窗编辑回填）：与列表同口径的完整资料行；不存在返回 null */
 function adminMerchantDetail(db, merchantId) {
@@ -806,4 +837,4 @@ function updateShopProfile(db, {
   };
 }
 
-module.exports = { merchantLogin, merchantLogout, merchantByToken, merchantChangePassword, updateShopProfile, issueCoupon, verifyCoupon, bookAdSlot, releaseExpiredAdSlots, adminCreateMerchant, adminUpdateMerchant, adminMerchantDetail, sanitizeAdminMerchantFields, ADMIN_MERCHANT_EDITABLE, adminResetMerchantPassword, adminSetMerchantStatus, adminResetMerchantToken, adminListMerchants, submitEntryApplication, reviewEntryApplication, listEntryApplications, submitProfileChange, pendingProfileChange, latestProfileChange, profileChangeView, PROFILE_CHANGE_FIELDS, sanitizeGalleryUrls, galleryOf, GALLERY_MAX, resolveUserRef, bindMerchantUser, merchantBoundUserInfo };
+module.exports = { merchantLogin, merchantLogout, merchantByToken, merchantChangePassword, updateShopProfile, issueCoupon, verifyCoupon, bookAdSlot, releaseExpiredAdSlots, adminCreateMerchant, adminUpdateMerchant, adminMerchantDetail, sanitizeAdminMerchantFields, ADMIN_MERCHANT_EDITABLE, adminResetMerchantPassword, adminSetMerchantStatus, adminResetMerchantToken, adminListMerchants, merchantAuditLogs, submitEntryApplication, reviewEntryApplication, listEntryApplications, submitProfileChange, pendingProfileChange, latestProfileChange, profileChangeView, PROFILE_CHANGE_FIELDS, sanitizeGalleryUrls, galleryOf, GALLERY_MAX, resolveUserRef, bindMerchantUser, merchantBoundUserInfo };
