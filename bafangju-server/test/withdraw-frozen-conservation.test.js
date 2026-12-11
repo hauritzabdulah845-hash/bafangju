@@ -26,6 +26,8 @@ function assertConserved(db, userId, step) {
 
 test('高-4：提600000首日发200000→超时退回重发至发完→全部确认，冻结全程守恒且归零', () => {
   const db = createStore();
+  db.switches.set('withdrawPerTxnLimitFen', 50000);
+  db.switches.set('withdrawDailyLimitFen', 200000);
   db.users.insert({ id: 'u1', nickname: 'u1' });
   db.earnings.insert({ id: 'u1', balanceFen: 600000, frozenFen: 0 });
   const { request } = withdraw.applyWithdraw(db, { userId: 'u1', fen: 600000, idempotencyKey: 'k1' });
@@ -62,6 +64,8 @@ test('高-4：提600000首日发200000→超时退回重发至发完→全部确
 
 test('高-4：驳回未发完提现单，冻结按 remainingFen 释放、在途笔仍冻结', () => {
   const db = createStore();
+  db.switches.set('withdrawPerTxnLimitFen', 50000);
+  db.switches.set('withdrawDailyLimitFen', 200000);
   db.users.insert({ id: 'u1', nickname: 'u1' });
   db.earnings.insert({ id: 'u1', balanceFen: 300000, frozenFen: 0 });
   const { request } = withdraw.applyWithdraw(db, { userId: 'u1', fen: 300000, idempotencyKey: 'k2' });

@@ -72,6 +72,8 @@ test('中-14：FREE 免单退款扣回已发分红时补写 earningFlows', () =>
 test('中-14：提现发放/确认/完成补写 earningFlows，余额仅凭流水可对账', () => {
   const db = createStore();
   db.switches.set('withdrawEnabled', true);
+  db.switches.set('withdrawPerTxnLimitFen', 50000);
+  db.switches.set('withdrawDailyLimitFen', 200000);
   // 先经分佣结算入账 7000，再提现 100000 需足够余额：直接种子余额并记一笔结算流水对齐
   commission.bookCommission(db, { orderId: 'o1', baseFen: 200000, plan: PLAN, indirectEnabled: false, directUserId: 'u1', leaderUserId: null });
   commission.settleOrder(db, 'o1'); // 直推 140000 入余额

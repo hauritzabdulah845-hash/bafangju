@@ -106,7 +106,7 @@ Page({
     if (this.data.withdrawing || !this.data.cash) return;
     const c = this.data.cash;
     if (!c.canWithdraw) {
-      return wx.showToast({ title: `满 ¥${((c.thresholdFen || 30) / 100).toFixed(2)} 即可提现`, icon: 'none' });
+      return wx.showToast({ title: '暂无可提现余额', icon: 'none' });
     }
     if (c.monthlyLeft != null && c.monthlyLeft <= 0) return wx.showToast({ title: '本月提现次数已用完', icon: 'none' });
     wx.showModal({

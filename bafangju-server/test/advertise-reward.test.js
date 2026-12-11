@@ -14,6 +14,7 @@ function setup() {
   db.merchants.insert({ id: 'm1', name: '测试商家' });
   // B1：现金提现默认关闭（首期），本组用例显式开启以覆盖历史余额兑付路径
   db.switches.set('adRewardEnabled', true);
+  db.switches.set('adRewardWithdrawMaxFen', 200000);
   return db;
 }
 function mkUser(db, id, hoursAgo = 48) {
@@ -147,8 +148,10 @@ describe('提现状态机', () => {
     assert.throws(() => adReward.applyRewardWithdraw(db, { userId: 'w3', fen: 100 }), /实名/);
     adReward.submitRealname(db, { userId: 'w3', name: '李四', idCard: '110101199001011237' });
     assert.doesNotThrow(() => adReward.applyRewardWithdraw(db, { userId: 'w3', fen: 100 }));
-    richUser(db, 20, 'w2'); // ¥0.20 < ¥0.30（默认提现门槛已降至 ¥0.30）
-    assert.throws(() => adReward.applyRewardWithdraw(db, { userId: 'w2' }), /满/);
+  // 起提门槛已降至 ¥0.01：无门槛拒绝改用「零余额」验证，仍保留实名前置断言
+  mkUser(db, 'w2');
+  adReward.submitRealname(db, { userId: 'w2', name: '王五', idCard: '110101199003072316' });
+  assert.throws(() => adReward.applyRewardWithdraw(db, { userId: 'w2' }), /余额|满/);
   });
   test('取消 T+1：奖励入账即可提现', () => {
     const db = setup();

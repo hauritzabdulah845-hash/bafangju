@@ -32,6 +32,8 @@ test('挂账/风控账户禁止提现', () => {
 test('单笔拆笔 + 单日限额：6000 元 → 当日 4 笔（2000 元封顶），其余顺延 2 天发完', () => {
   const db = createStore();
   db.switches.set('withdrawEnabled', true);
+  db.switches.set('withdrawPerTxnLimitFen', 50000);
+  db.switches.set('withdrawDailyLimitFen', 200000);
   fundUser(db, 'u1', 600000);
   const { request } = withdraw.applyWithdraw(db, { userId: 'u1', fen: 600000, idempotencyKey: 'a3' });
   const r1 = withdraw.approveWithdraw(db, { requestId: request.id, date: '2026-10-24' });
@@ -57,6 +59,8 @@ test('单笔拆笔 + 单日限额：6000 元 → 当日 4 笔（2000 元封顶�
 test('单日 2000 元上限：3000 元申请 → 当日 2000 元发放，1000 元顺延', () => {
   const db = createStore();
   db.switches.set('withdrawEnabled', true);
+  db.switches.set('withdrawPerTxnLimitFen', 50000);
+  db.switches.set('withdrawDailyLimitFen', 200000);
   fundUser(db, 'u1', 300000);
   const { request } = withdraw.applyWithdraw(db, { userId: 'u1', fen: 300000, idempotencyKey: 'a4' });
   const r1 = withdraw.approveWithdraw(db, { requestId: request.id, date: '2026-10-24' });
@@ -74,6 +78,8 @@ test('单日 2000 元上限：3000 元申请 → 当日 2000 元发放，1000 �
 test('待确认收款超时：退回余额并自动重发（受日限额约束）', () => {
   const db = createStore();
   db.switches.set('withdrawEnabled', true);
+  db.switches.set('withdrawPerTxnLimitFen', 50000);
+  db.switches.set('withdrawDailyLimitFen', 200000);
   fundUser(db, 'u1', 150000);
   const { request } = withdraw.applyWithdraw(db, { userId: 'u1', fen: 150000, idempotencyKey: 'a5' });
   withdraw.approveWithdraw(db, { requestId: request.id, date: '2026-10-24' });
@@ -99,6 +105,8 @@ test('待确认收款超时：退回余额并自动重发（受日限额约束�
 test('资金守恒：申请-退回-重发全程 余额+冻结+已确认 = 初始', () => {
   const db = createStore();
   db.switches.set('withdrawEnabled', true);
+  db.switches.set('withdrawPerTxnLimitFen', 50000);
+  db.switches.set('withdrawDailyLimitFen', 200000);
   fundUser(db, 'u1', 80000);
   const init = 80000;
   const { request } = withdraw.applyWithdraw(db, { userId: 'u1', fen: 80000, idempotencyKey: 'a6' });
@@ -113,6 +121,8 @@ test('资金守恒：申请-退回-重发全程 余额+冻结+已确认 = 初始
 test('管理员驳回：未发放部分退回余额，已发笔不受影响，资金守恒', () => {
   const db = createStore();
   db.switches.set('withdrawEnabled', true);
+  db.switches.set('withdrawPerTxnLimitFen', 50000);
+  db.switches.set('withdrawDailyLimitFen', 200000);
   fundUser(db, 'u1', 300000);
   const { request } = withdraw.applyWithdraw(db, { userId: 'u1', fen: 300000, idempotencyKey: 'a7' });
   withdraw.approveWithdraw(db, { requestId: request.id, date: '2026-10-24' }); // 当日发 200000，剩 100000

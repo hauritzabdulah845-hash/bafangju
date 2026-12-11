@@ -17,8 +17,8 @@
 
     <view class="ch-stats">
       <view class="ch-stat">
-        <view class="ch-stat-v">¥{{cash.thresholdFen / 100}}</view>
-        <view class="ch-stat-k">起提额度</view>
+        <view class="ch-stat-v">¥{{cash.withdrawableFen / 100}}</view>
+        <view class="ch-stat-k">当前可提现</view>
       </view>
       <view class="ch-stat-line"></view>
       <view class="ch-stat">
@@ -27,13 +27,13 @@
       </view>
       <view class="ch-stat-line"></view>
       <view class="ch-stat">
-        <view class="ch-stat-v">¥{{cash.perWithdrawMaxFen / 100}}</view>
-        <view class="ch-stat-k">单次上限</view>
+        <view class="ch-stat-v">¥0</view>
+        <view class="ch-stat-k">手续费</view>
       </view>
     </view>
 
     <view class="ch-btn {{cash.canWithdraw && (cash.monthlyLeft == null || cash.monthlyLeft > 0) ? '' : 'ch-btn-dis'}}" bindtap="applyWithdraw">
-      {{cash.canWithdraw ? (cash.monthlyLeft == null || cash.monthlyLeft > 0 ? '申请提现' : '本月提现次数已用完') : '可提现余额需满 ¥' + (cash.thresholdFen / 100)}}
+      {{cash.canWithdraw ? (cash.monthlyLeft == null || cash.monthlyLeft > 0 ? '申请提现' : '本月提现次数已用完') : '暂无可提现余额'}}
     </view>
   </view>
 
@@ -114,11 +114,11 @@
     <view class="rule-list" wx:if="{{cash}}">
       <view class="rule-item">
         <text class="rule-k">可提现额度</text>
-        <text class="rule-v">满 ¥{{cash ? cash.thresholdFen / 100 : '—'}} 即可提现（微信商家转账最低限额，平台无额外门槛），单次最高 ¥{{cash ? cash.perWithdrawMaxFen / 100 : '—'}}。本页默认申请全部可提现余额，超过单次上限时请联系客服。</text>
+        <text class="rule-v">可提现余额可随时一次全额提现，无门槛、无需等待。本页默认申请全部可提现余额。</text>
       </view>
       <view class="rule-item">
         <text class="rule-k">提现次数</text>
-        <text class="rule-v">{{cash && cash.monthlyLimit > 0 ? '每月最多 ' + cash.monthlyLimit + ' 次（本月剩余 ' + cash.monthlyLeft + ' 次，受单次提现上限约束）。' : '不限次数（受单次提现上限约束）。'}}</text>
+        <text class="rule-v">{{cash && cash.monthlyLimit > 0 ? '每月最多 ' + cash.monthlyLimit + ' 次（本月剩余 ' + cash.monthlyLeft + ' 次）。' : '申请次数不限。'}}</text>
       </view>
       <view class="rule-item">
         <text class="rule-k">提现时间</text>
@@ -126,7 +126,7 @@
       </view>
       <view class="rule-item">
         <text class="rule-k">到账时间</text>
-        <text class="rule-v">提交后系统自动发起转账；请在提现记录中确认收款，确认收款后到账零钱。</text>
+        <text class="rule-v">提交后系统即时发起微信转账；请在提现记录中按微信页面提示确认收款，确认后即到账零钱。</text>
       </view>
       <view class="rule-item">
         <text class="rule-k">冻结与冷却</text>

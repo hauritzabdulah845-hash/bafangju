@@ -306,6 +306,8 @@ test('高-6：applyWithdraw 中途中断不扣余额不建单，重试只扣一�
 test('高-6：issueQueuedWithdrawals 中途中断不建转账单不扣 remainingFen，重试只发一次', () => {
   const db = createStore();
   db.switches.set('withdrawEnabled', true);
+  db.switches.set('withdrawPerTxnLimitFen', 50000);
+  db.switches.set('withdrawDailyLimitFen', 200000);
   db.earnings.insert({ id: 'u1', balanceFen: 300000, frozenFen: 0 });
   const { request } = withdraw.applyWithdraw(db, { userId: 'u1', fen: 300000, idempotencyKey: 'txw2' });
   db.withdrawRequests.update(request.id, { status: 'approved' });

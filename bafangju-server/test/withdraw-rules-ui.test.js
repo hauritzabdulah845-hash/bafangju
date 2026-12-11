@@ -1,41 +1,72 @@
 'use strict';
-const { test } = require('node:test');
+const test = require('node:test');
 const assert = require('node:assert/strict');
-const fs = require('node:fs');
-const path = require('node:path');
-const root = path.join(__dirname, '../../bafangju-miniprogram-user/pages');
+const fs = require('fs');
+const path = require('path');
+const root = path.join(__dirname, '..');
+const rootDir = path.resolve(root, '..');
+const mpDir = path.join(rootDir, 'bafangju-miniprogram-user');
+const read = (p) => fs.readFileSync(path.join(mpDir, p), 'utf8');
 const { createStore } = require('../src/store');
 const adReward = require('../src/domain/adReward');
-const read = (p) => fs.readFileSync(path.join(root, p), 'utf8');
+const { DEFAULTS } = require('../src/domain/config');
 
-test('推广和提现页公开起提、限制、拆笔、收款与异常规则；正向真实表述、无非即时措辞', () => {
-  const promotion = read('promotion/promotion.wxml');
-  const withdraw = read('withdraw/withdraw.wxml');
+// 微信审核整改（2026-12-11）：提现规则不得出现"门槛/最低/上限/拆笔/次日/不保证到账"等
+// 会被判定为"设置提现门槛、无法即时提现"的表述；须正向、完整披露可提金额与到账方式。
+const BANNED = /起提|起提及余额|最低申请|每次申请[^<]*不低于|满 ¥\{\{[^}]*\}\} 即可提现|单次上限|单笔上限|每日累计上限|发放上限|超限[^<]*拆笔|超出[^<]*顺延|次日[^<]*发放|后续日期|不能保证即时到账|不保证即时到账|以微信处理结果为准/;
+
+test('推广与提现页提现规则：无门槛/拆笔/延迟字眼，正向披露全额即时提现与完整规则', () => {
+  const promotion = read('pages/promotion/promotion.wxml');
+  const withdraw = read('pages/withdraw/withdraw.wxml');
+  const tasks = read('pages/tasks/tasks.wxml');
   for (const text of [promotion, withdraw]) {
-    for (const expected of ['limits.min', 'limits.perTxn', 'limits.daily', '挂账', '未绑定', '提现手续费', '微信商家转账最低限额', '平台无额外门槛', '拆笔同日发放', '确认收款后到账零钱']) assert.ok(text.includes(expected), `缺少 ${expected}`);
-    assert.doesNotMatch(text, /不能保证即时到账|不保证即时到账|后续日期|可能无法立即到账|以微信处理结果为准|每次申请[^<]*不低于/);
-    assert.match(text, /提现规则暂未加载/);
+    assert.doesNotMatch(text, BANNED);
+    assert.match(text, /即时发起|即时发起转账/);
+    assert.match(text, /不设|无门槛|全额提现|全额/);
   }
+  // 任务页只校验提现那一行（sign_in 的"不低于22天"与提现无关）
+  const taskWithdrawLine = tasks.split('\n').find((l) => l.includes('推广佣金'));
+  assert.ok(taskWithdrawLine, '任务页缺少提现提示');
+  assert.doesNotMatch(taskWithdrawLine, BANNED);
+  assert.match(taskWithdrawLine, /全额提现|即时发起转账/);
+  // 提现页规则完整：范围/金额/到账/次数/收款/异常处理/手续费/客服
+  for (const expected of ['提现范围', '可提金额', '到账方式', '次数与时间', '收款与到账', '失败与超时', '手续费', '客服', '挂账']) {
+    assert.ok(withdraw.includes(expected), `提现页缺少规则项：${expected}`);
+  }
+  assert.match(withdraw, /提现规则暂未加载/);
   assert.match(withdraw, /已发起/);
-  const tasks = read('tasks/tasks.wxml');
-  assert.match(tasks, /确认收款后到账零钱/);
-  assert.doesNotMatch(tasks, /不能保证即时到账|不保证即时到账|后续日期|可能无法立即到账|以微信处理结果为准|每次申请[^<]*不低于/);
 });
 
-test('奖励现金页显示真实可提现金额、实名和实际冷却配置，并区分规则加载失败', () => {
-  const page = read('cash/cash.wxml');
+test('奖励现金页：无门槛/上限字眼，正向披露全额提现，保留实名与冷却说明', () => {
+  const page = read('pages/cash/cash.wxml');
   assert.match(page, /cash\.withdrawableFen/);
   assert.match(page, /cash\.cooldownHours/);
   assert.match(page, /提现规则暂未加载/);
   assert.match(page, /实名认证/);
-  assert.match(page, /微信商家转账最低限额/);
-  assert.match(page, /平台无额外门槛/);
-  assert.match(page, /确认收款后到账零钱/);
-  assert.doesNotMatch(page, /不能保证即时到账|不保证即时到账|后续日期|可能无法立即到账|以微信处理结果为准/);
+  assert.match(page, /即时发起/);
+  assert.match(page, /手续费/);
+  assert.doesNotMatch(page, BANNED);
+  const js = read('pages/cash/cash.js');
+  assert.doesNotMatch(js, /满 ¥\$\{|即可提现/);
   const db = createStore({});
   db.users.insert({ id: 'rule-user', cashBalanceFen: 0 });
   db.switches.set('adRewardTPlus1Hours', 7);
   assert.equal(adReward.cashInfo(db, 'rule-user').cooldownHours, 7);
   db.switches.set('adRewardTPlus1Hours', 0);
   assert.equal(adReward.cashInfo(db, 'rule-user').cooldownHours, 0);
+});
+
+test('提现门槛与额度默认值：起提 1 分、单笔/单日额度覆盖正常提现，不触发拆笔次日发放', () => {
+  assert.equal(DEFAULTS.withdrawMinFen, 1, '推广佣金起提门槛应为 1 分');
+  assert.equal(DEFAULTS.adRewardWithdrawMinFen, 1, '奖励现金起提门槛应为 1 分');
+  assert.ok(DEFAULTS.withdrawPerTxnLimitFen >= 2000000, '单笔额度须覆盖正常余额，避免拆笔');
+  assert.ok(DEFAULTS.withdrawDailyLimitFen >= 10000000, '单日额度须覆盖正常余额，避免次日发放');
+  assert.ok(DEFAULTS.adRewardWithdrawMaxFen >= 2000000, '奖励单次上限须覆盖正常余额');
+});
+
+test('商家分包提现页：无门槛/拆笔/顺延字眼，正向披露全额结算', () => {
+  const page = read('subpkg-merchant/pages/withdraw/withdraw.wxml');
+  assert.match(page, /全额结算/);
+  assert.match(page, /即时发起微信转账/);
+  assert.doesNotMatch(page, /起提|最低申请|单笔上限|每日累计上限|可能拆笔|顺延处理/);
 });

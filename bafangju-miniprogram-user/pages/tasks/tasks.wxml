@@ -107,7 +107,7 @@
       <view class="row" style="align-items:baseline;margin-top:12rpx">
         <text class="price-symbol">¥</text><text class="price-num">{{rewardYuan}}</text>
       </view>
-      <view class="t-weak" style="margin-top:12rpx" wx:if="{{limits}}">推广佣金满 ¥{{limits.min}} 即可提现，单笔最高 ¥{{limits.perTxn}}（超限自动拆笔同日发放）、每日累计最高 ¥{{limits.daily}}；确认收款后到账零钱。完整规则见提现页。</view>
+      <view class="t-weak" style="margin-top:12rpx" wx:if="{{limits}}">推广佣金可提现余额可随时全额提现，无门槛、不收手续费；提交后即时发起转账，确认收款后到账零钱。完整规则见提现页。</view>
       <view class="t-weak" style="margin-top:12rpx" wx:else>提现规则以提现页实时显示为准（限额由后台配置下发）。</view>
     </view>
 

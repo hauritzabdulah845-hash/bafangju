@@ -12,7 +12,7 @@
 <block wx:if="{{withdrawEnabled}}">
 <input class="wd-input" type="digit" placeholder="提现金额（元）" value="{{amount}}" bindinput="onAmount" />
 <view class="btn" bindtap="apply">申请结算</view>
-<view class="muted" style="margin-top:16rpx;" wx:if="{{limits}}">满 ¥{{limits.minYuan}} 即可提现 · 单笔最高 ¥{{limits.perTxnYuan}}（超限可能拆笔）· 每日累计最高 ¥{{limits.dailyYuan}}（超出部分顺延处理）</view>
+<view class="muted" style="margin-top:16rpx;" wx:if="{{limits}}">可申请余额可全额结算，平台不设提现门槛、不收手续费。</view>
 </block>
 <view wx:else>
 <view class="tag gray">提现通道维护中</view>
@@ -36,9 +36,8 @@
 <view class="sec-title">提现规则</view>
 <view class="muted" style="line-height:1.8;margin-top:8rpx;">
 <view>已完成收货或服务并入账的商家收益可申请结算；申请后由平台人工审核。可申请余额不代表已经付款。</view>
-<view wx:if="{{limits}}">最低申请 ¥{{limits.minYuan}}；单笔上限 ¥{{limits.perTxnYuan}}，每日累计上限 ¥{{limits.dailyYuan}}，按平台配置执行。</view>
-<view wx:else>结算限额暂未加载，请稍后查看。</view>
-<view>审核通过后发起付款，实际到账以微信处理结果为准；退款、挂账或风险异常可能影响申请和发放，请联系平台核对。</view>
+<view>可申请余额可一次性全额结算，无最低金额门槛、不设每日发放上限。</view>
+<view>审核通过后即时发起微信转账至绑定收款账号；退款、挂账或风险异常可能影响申请和发放，请联系平台核对。</view>
 <view>收款账号以平台绑定和审核信息为准；在途转账及失败情况请查看转账明细或联系平台。</view>
 <view>客服：提现问题请联系客服（电话/微信：17769217615，工作时间：9:00–18:00）。</view>
 </view>
