@@ -63,5 +63,5 @@ test('旧商品兼容与商家编辑审核不受影响；商品上传权限可�
   catalog.merchantUpdateProduct(db, { merchantId: 'detail-merchant', productId: merchantProduct.id, name: '商家改名' });
   assert.equal(db.products.get(merchantProduct.id).status, 'pending_review');
   assert.deepEqual(db.products.get(merchantProduct.id).detailImages, ['/uploads/a.png']);
-  assert.deepEqual(adminUsers.permsRequired('POST', '/upload'), ['content', 'catalog']);
+  assert.deepEqual(adminUsers.permsRequired('POST', '/upload'), ['content', 'catalog', 'merchants']);
 });

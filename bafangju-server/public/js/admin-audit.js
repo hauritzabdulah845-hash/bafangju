@@ -135,6 +135,7 @@ const AUDIT_META = {
   'security.default_merchant_password_rotated': ['alert', '商家公开默认口令已轮换', 'config'],
   'merchant.password_backfill': ['alert', '商家密码回填', 'config'],
   'merchant.reset_token': ['warn', '商家令牌重置', 'config'],
+  'merchant.update': ['info', '商家资料编辑', 'config'],
   'admin.account_init': ['alert', '管理员账号初始化', 'config'],
   'catalog.product_create': ['info', '创建商品', 'config'],
   'catalog.product_update': ['info', '更新商品', 'config'],

@@ -62,7 +62,7 @@ async function reviewEntry(id, approved) {
   } else if (r.error) { toast('失败：' + r.error, 'err'); }
   loadEntryApps(); loadMerchants(); loadOverview();
 }
-// 列表瘦身（14 列 → 7 列）：完整资料进右侧详情抽屉，避免横向滚动看不到操作
+// 列表瘦身（14 列 → 8 列）：完整资料进居中宽弹窗编辑（对齐商品管理），不再用右侧抽屉
 let MERCHANT_CACHE = [];
 let MD_CURRENT_ID = '';
 async function loadMerchants() {
@@ -76,46 +76,164 @@ async function loadMerchants() {
       <td class="money">${m.financialReview ? '待核对' : yuan(m.balanceFen)}</td>
       <td>${m.debtFen ? `<span class="warn">${yuan(m.debtFen)}</span>` : '-'}</td>
       <td>${m.boundUserId ? `<span class="tag green">已绑定</span> ${escHtml(m.boundUserName || '')}` : '<span class="tag orange">未绑定</span>'}</td>
-      <td><button class="sm plain" data-act="showMerchant" data-id="${escHtml(m.id)}">详情</button>
+      <td><button class="sm plain" data-act="openMerchantModal" data-id="${escHtml(m.id)}">编辑</button>
           <button class="sm ghost" data-act="toggleMerchant" data-id="${escHtml(m.id)}" data-p1="${escHtml(m.status)}">${m.status === 'active' ? '停用' : '启用'}</button>
           <button class="sm ghost" data-act="resetPassword" data-id="${escHtml(m.id)}">重置密码</button></td></tr>`).join('')
     || '<tr><td colspan="8"><div class="empty"><div class="e-icon">🏪</div>暂无商家</div></td></tr>';
-  // 抽屉开着时同步刷新（停用 / 重置密码后状态要立刻反映）
-  if (MD_CURRENT_ID && document.getElementById('merchantDrawer').classList.contains('on')) showMerchant(MD_CURRENT_ID);
+  // 弹窗开着时同步刷新账号区（停用 / 重置密码后状态要立刻反映，不覆盖正在填的表单）
+  if (MD_CURRENT_ID && document.getElementById('merchantModal').classList.contains('on')) renderMerchantAccount();
 }
-/** 商家详情抽屉：承接从列表里移出的收款微信 / 券数 / 广告投放 / 坐标 / 最近登录 */
-function showMerchant(id) {
-  const m = MERCHANT_CACHE.find((x) => String(x.id) === String(id));
-  if (!m) return toast('商家信息已过期，请刷新列表', 'err');
-  MD_CURRENT_ID = String(id);
+// ---------- 商家新增/编辑居中宽弹窗（对齐商品管理 prod-modal，新增与编辑共用一套表单） ----------
+const MM_FIELDS = ['mmName', 'mmContact', 'mmCategory', 'mmPhone', 'mmAddress', 'mmLat', 'mmLng',
+  'mmBusinessHours', 'mmIntro', 'mmCoverUrl', 'mmLicenseUrl', 'mmShopImgUrl'];
+let MM_UPLOADING = 0;
+function mmVal(id) { return document.getElementById(id).value.trim(); }
+function mmSet(id, v) { document.getElementById(id).value = v == null ? '' : String(v); }
+
+/** 打开弹窗：无 id = 新增商家；有 id = 编辑已有商家（完整资料回填） */
+function openMerchantModal(id) {
+  const m = id ? MERCHANT_CACHE.find((x) => String(x.id) === String(id)) : null;
+  if (id && !m) return toast('商家信息已过期，请刷新列表', 'err');
+  MD_CURRENT_ID = m ? String(m.id) : '';
+  document.getElementById('mmTitle').textContent = m ? `编辑商家 · ${m.name}` : '新增商家';
+  document.getElementById('mmSaveBtn').textContent = m ? '保存修改' : '创建商家';
+  document.getElementById('mmSaveHint').textContent = '';
+  mmSet('mmName', m && m.name); mmSet('mmContact', m && m.contact);
+  mmSet('mmCategory', m && m.category); mmSet('mmPhone', m && m.phone);
+  mmSet('mmAddress', m && m.address);
+  mmSet('mmLat', m && m.lat != null ? m.lat : ''); mmSet('mmLng', m && m.lng != null ? m.lng : '');
+  mmSet('mmBusinessHours', m && m.businessHours); mmSet('mmIntro', m && m.intro);
+  mmSet('mmCoverUrl', m && m.coverUrl); mmSet('mmLicenseUrl', m && m.licenseImgUrl);
+  mmSet('mmShopImgUrl', m && m.shopImgUrl);
+  mmSet('mmUsername', ''); mmSet('mmPassword', ''); mmSet('mmBoundUserRef', '');
+  document.getElementById('mmAccountCreate').style.display = m ? 'none' : '';
+  document.getElementById('mmAccountEdit').style.display = m ? '' : 'none';
+  if (m) renderMerchantAccount();
+  syncMerchantThumb();
+  renderMerchantPreview();
+  document.getElementById('merchantModal').classList.add('on');
+}
+function closeMerchantModal(e) {
+  if (e && e.target !== e.currentTarget) return; // 点弹窗内部不关闭
+  document.getElementById('merchantModal').classList.remove('on');
+  MD_CURRENT_ID = '';
+}
+/** 编辑态账号区：只读信息（余额/收款/券数/坐标/最近登录）+ 专用操作按钮 */
+function renderMerchantAccount() {
+  const m = MERCHANT_CACHE.find((x) => String(x.id) === MD_CURRENT_ID);
+  if (!m) return;
   const row = (k, v) => `<div class="kv"><div class="k">${k}</div><div class="v">${v}</div></div>`;
   const lat = Number(m.lat); const lng = Number(m.lng);
-  document.getElementById('mdTitle').textContent = m.name || '商家详情';
-  document.getElementById('mdBody').innerHTML =
+  document.getElementById('mmAccountInfo').innerHTML =
     row('商家 ID', escHtml(m.id)) +
     row('登录账号', escHtml(m.username || m.name) + (m.mustChangePassword ? ' <span class="tag orange">初始密码</span>' : '')) +
-    row('联系人', escHtml(m.contact || '-')) +
     row('状态', `<span class="tag ${m.status === 'active' ? 'green' : 'danger'}">${m.status === 'active' ? '正常' : '已停用'}</span>`) +
     row('余额', `<b class="money">${m.financialReview ? '待核对' : yuan(m.balanceFen)}</b>`) +
     row('冻结中（提现）', m.financialReview ? '待核对' : yuan(m.withdrawFrozenFen)) +
     row('挂账（欠款）', m.debtFen ? `<span class="warn">${yuan(m.debtFen)}</span>` : '-') +
     row('收款微信', m.financialReview ? '待核对' : m.receiverBound ? `<span class="tag green">已绑定</span> ${escHtml(m.receiverName || '')}` : '<span class="tag danger">未绑定</span>') +
     row('绑定用户', m.boundUserId ? `<span class="tag green">已绑定</span> ${escHtml(m.boundUserName || '')}` : '<span class="tag orange">未绑定</span>') +
-    row('券数', m.couponCount == null ? '-' : String(m.couponCount)) +
-    row('广告投放', m.adBookings == null ? '-' : String(m.adBookings)) +
-    row('门店坐标', Number.isFinite(lat) && Number.isFinite(lng)
+    row('券数 / 广告投放', `${m.couponCount == null ? '-' : m.couponCount} / ${m.adBookings == null ? '-' : m.adBookings}`) +
+    row('门店坐标', Number.isFinite(lat) && Number.isFinite(lng) && m.lat != null
       ? `<span class="tag green">已选点</span> ${lat.toFixed(4)},${lng.toFixed(4)}`
       : '<span class="tag orange">未选点（不进附近）</span>') +
-    row('最近登录', escHtml(m.lastLoginAt || '-')) +
-    `<div class="drawer-acts">
-      ${m.boundUserId ? '' : `<button class="sm ghost" data-act="bindMerchantUser" data-id="${escHtml(m.id)}">绑定用户账号</button>`}
-      <button class="sm ghost" data-act="toggleMerchant" data-id="${escHtml(m.id)}" data-p1="${escHtml(m.status)}">${m.status === 'active' ? '停用商家' : '启用商家'}</button>
-      <button class="sm ghost" data-act="resetPassword" data-id="${escHtml(m.id)}">重置密码</button>
-      <button class="sm plain" data-act="resetToken" data-id="${escHtml(m.id)}">重置 token</button>
-    </div>`;
-  document.getElementById('merchantDrawer').classList.add('on');
+    row('最近登录', escHtml(m.lastLoginAt || '-'));
+  document.getElementById('mmAccountActs').innerHTML =
+    (m.boundUserId ? '' : `<button class="sm ghost" data-act="bindMerchantUser" data-id="${escHtml(m.id)}">绑定用户账号</button>`) +
+    `<button class="sm ghost" data-act="toggleMerchant" data-id="${escHtml(m.id)}" data-p1="${escHtml(m.status)}">${m.status === 'active' ? '停用商家' : '启用商家'}</button>
+     <button class="sm ghost" data-act="resetPassword" data-id="${escHtml(m.id)}">重置密码</button>
+     <button class="sm plain" data-act="resetToken" data-id="${escHtml(m.id)}">重置 token</button>`;
 }
-function closeMerchantDrawer() { closeDrawer('merchantDrawer'); MD_CURRENT_ID = ''; }
+function syncMerchantThumb() {
+  const url = mmVal('mmCoverUrl');
+  const img = document.getElementById('mmCoverThumb');
+  img.style.display = url ? '' : 'none';
+  if (url) img.src = url;
+  renderMerchantPreview();
+}
+function pickMerchantFile(id) { document.getElementById(id).click(); }
+function viewMerchantImage(inputId) { viewUpload(mmVal(inputId)); }
+function clearMerchantImage(inputId, thumbId) {
+  mmSet(inputId, '');
+  if (thumbId) syncMerchantThumb();
+}
+function renderMerchantPreview() {
+  const el = document.getElementById('mmPreview');
+  if (!el) return;
+  const cover = mmVal('mmCoverUrl');
+  const tags = [mmVal('mmCategory'), mmVal('mmBusinessHours') && `营业 ${mmVal('mmBusinessHours')}`]
+    .filter(Boolean).map((t) => `<span class="phone-tag">${escHtml(t)}</span>`).join('');
+  el.innerHTML =
+    (cover ? `<img class="phone-hero" src="${escHtml(cover)}" alt="">` : '<div class="phone-hero-empty">暂无门头照</div>') +
+    `<div class="phone-card"><div class="phone-name">${escHtml(mmVal('mmName') || '商家名称')}</div>` +
+    (tags ? `<div class="phone-tags">${tags}</div>` : '') +
+    (mmVal('mmIntro') ? `<div class="phone-desc" style="margin-top:8px">${escHtml(mmVal('mmIntro'))}</div>` : '') +
+    (mmVal('mmAddress') ? `<div class="phone-desc" style="margin-top:8px">📍 ${escHtml(mmVal('mmAddress'))}</div>` : '') +
+    (mmVal('mmPhone') ? `<div class="phone-desc">📞 ${escHtml(mmVal('mmPhone'))}</div>` : '') +
+    '</div>';
+}
+/** 图片上传：门头照走公开安全上传，证照走私有上传（仅后台可看） */
+async function uploadMerchantImage(input, kind) {
+  const f = input.files && input.files[0];
+  input.value = '';
+  if (!f) return;
+  MM_UPLOADING += 1;
+  document.getElementById('mmSaveHint').textContent = '图片上传中…';
+  try {
+    const dataBase64 = await new Promise((res, rej) => {
+      const r = new FileReader();
+      r.onload = () => res(r.result); r.onerror = rej; r.readAsDataURL(f);
+    });
+    const r = await post(kind === 'cover' ? '/api/admin/upload' : '/api/admin/upload/private', { dataBase64 });
+    if (r.error || !r.url) return toast('上传失败：' + (r.error || '未知错误'), 'err');
+    if (kind === 'cover') { mmSet('mmCoverUrl', r.url); syncMerchantThumb(); }
+    else if (kind === 'license') mmSet('mmLicenseUrl', r.url);
+    else mmSet('mmShopImgUrl', r.url);
+    toast('图片已上传，保存后生效');
+  } catch (e) { toast('上传失败：' + e.message, 'err'); }
+  finally {
+    MM_UPLOADING -= 1;
+    if (!MM_UPLOADING) document.getElementById('mmSaveHint').textContent = '';
+  }
+}
+/** 保存：新增走 create（带完整资料+账号），编辑走 update（白名单资料字段） */
+async function saveMerchantModal() {
+  if (MM_UPLOADING) return toast('图片还在上传，请稍候', 'err');
+  const payload = {
+    name: mmVal('mmName'), contact: mmVal('mmContact'), category: mmVal('mmCategory'),
+    phone: mmVal('mmPhone'), address: mmVal('mmAddress'),
+    lat: mmVal('mmLat') === '' ? null : Number(mmVal('mmLat')),
+    lng: mmVal('mmLng') === '' ? null : Number(mmVal('mmLng')),
+    businessHours: mmVal('mmBusinessHours'), intro: mmVal('mmIntro'),
+    coverUrl: mmVal('mmCoverUrl'), licenseImgUrl: mmVal('mmLicenseUrl'), shopImgUrl: mmVal('mmShopImgUrl'),
+  };
+  if (!payload.name) return toast('商家名称必填', 'err');
+  const btn = document.getElementById('mmSaveBtn');
+  btn.disabled = true;
+  try {
+    if (MD_CURRENT_ID) {
+      const r = await post('/api/admin/merchants/update', { merchantId: MD_CURRENT_ID, ...payload });
+      if (r.error) return toast('保存失败：' + r.error, 'err');
+      toast(r.changed && r.changed.length ? '商家资料已保存' : '没有变更');
+      closeMerchantModal();
+    } else {
+      const r = await post('/api/admin/merchants/create', {
+        ...payload,
+        username: mmVal('mmUsername'), password: document.getElementById('mmPassword').value,
+        boundUserRef: mmVal('mmBoundUserRef'),
+      });
+      if (r.error) return toast('创建失败：' + r.error, 'err');
+      document.getElementById('mchCreateResult').textContent = '创建成功，凭据见弹窗。';
+      closeMerchantModal();
+      showSecret('商家账号创建成功', [
+        { label: '商家 ID', value: r.merchant.id },
+        { label: '登录账号', value: r.merchant.username },
+        { label: '初始密码', value: r.initialPassword },
+      ], '请把「登录账号 + 初始密码」通过安全渠道转交商家，并提醒首次登录后立即改密。\n商家登录入口：微信打开「八方聚」小程序 → 底部「我的」→「商家服务」→「商家登录」；电脑端也可用浏览器打开 /merchant.html 登录。');
+    }
+    loadMerchants();
+  } finally { btn.disabled = false; }
+}
 async function loadSettlement() {
   const id = document.getElementById('settleMerchantId').value.trim();
   const el = document.getElementById('settleResult');
@@ -207,23 +325,6 @@ async function payFeeMonth() {
   loadAlliance();
 }
 
-async function createMerchant() {
-  const name = document.getElementById('mchName').value.trim();
-  const contact = document.getElementById('mchContact').value.trim();
-  const username = document.getElementById('mchUsername').value.trim();
-  const password = document.getElementById('mchPassword').value;
-  const boundUserRef = document.getElementById('mchBoundUserRef').value.trim();
-  const r = await post('/api/admin/merchants/create', { name, contact, username, password, boundUserRef });
-  if (r.error) { document.getElementById('mchCreateResult').textContent = '失败：' + r.error; return; }
-  document.getElementById('mchCreateResult').textContent = '创建成功，凭据见弹窗。';
-  showSecret('商家账号创建成功', [
-    { label: '商家 ID', value: r.merchant.id },
-    { label: '登录账号', value: r.merchant.username },
-    { label: '初始密码', value: r.initialPassword },
-  ], '请把「登录账号 + 初始密码」通过安全渠道转交商家，并提醒首次登录后立即改密。\n商家登录入口：微信打开「八方聚」小程序 → 底部「我的」→「商家服务」→「商家登录」；电脑端也可用浏览器打开 /merchant.html 登录。');
-  document.getElementById('mchName').value = ''; document.getElementById('mchContact').value = ''; document.getElementById('mchUsername').value = ''; document.getElementById('mchPassword').value = ''; document.getElementById('mchBoundUserRef').value = '';
-  loadMerchants();
-}
 async function bindMerchantUser(id) {
   const ref = prompt('绑定用户账号：输入该用户的邀请码 / 用户ID / 手机号。绑定后不可更换，一个用户只能绑一个商家。', '');
   if (ref === null || !ref.trim()) return;

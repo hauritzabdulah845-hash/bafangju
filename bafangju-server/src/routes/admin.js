@@ -659,14 +659,51 @@ module.exports = function register(app, ctx) {
 
   app.post('/api/admin/merchants/create', (req, res) => {
     try {
-      const { merchant: m, initialPassword } = merchant.adminCreateMerchant(db, req.body || {});
+      const { merchant: m, initialPassword } = merchant.adminCreateMerchant(db, { ...(req.body || {}), operator: req.admin.username });
       res.json({
         ok: true,
-        merchant: { id: m.id, name: m.name, contact: m.contact, status: m.status, username: m.username },
+        merchant: merchant.adminMerchantDetail(db, m.id),
         token: m.token, // token 仅建档时返回一次
         initialPassword, // 初始密码仅本次返回，请转交商家
       });
     } catch (e) { res.status(400).json({ error: e.message }); }
+  });
+
+  // 商家完整编辑（PR1）：白名单资料字段，账户/资金字段走各自专用接口；审计在域层留痕
+  app.post('/api/admin/merchants/update', (req, res) => {
+    try {
+      const r = merchant.adminUpdateMerchant(db, { ...(req.body || {}), operator: req.admin.username });
+      res.json({ ok: true, changed: r.changed, merchant: merchant.adminMerchantDetail(db, r.merchant.id) });
+    } catch (e) { res.status(400).json({ error: e.message }); }
+  });
+
+  // 商家详情（弹窗编辑回填完整资料）
+  app.get('/api/admin/merchants/detail', (req, res) => {
+    const row = merchant.adminMerchantDetail(db, req.query.merchantId || req.query.id);
+    if (!row) return res.status(404).json({ error: '商家不存在' });
+    res.json(row);
+  });
+
+  // 后台证照上传（营业执照/门店照）：落私有目录，仅后台鉴权后可查看，不经静态路由公开。
+  // 与入驻证照同口径：私有文件不做公开内容安全检测，靠后台权限 + 审计兜底。
+  app.post('/api/admin/upload/private', (req, res) => {
+    try {
+      const buf = upload.decodeImagePayload(req.body?.dataBase64);
+      const type = upload.detectImageType(buf);
+      if (!type) throw new upload.UploadError('仅支持 PNG/JPEG/WEBP 图片（按文件真实内容判定）');
+      upload.assertMinuteRate(`min:admin:${req.admin.username}`, 30);
+      upload.assertMinuteRate(`min:ip:${upload.clientIp(req)}`, 60);
+      fs.mkdirSync(PRIVATE_UPLOAD_DIR, { recursive: true });
+      const name = upload.randomFileName(type.ext);
+      fs.writeFileSync(path.join(PRIVATE_UPLOAD_DIR, name), buf);
+      const url = `/uploads-private/${name}`;
+      audit(db, req.admin.username, 'upload.image', {
+        tier: 'admin', purpose: 'merchant_license', url, bytes: buf.length, ext: type.ext,
+      });
+      res.json({ ok: true, url, ext: type.ext, bytes: buf.length, scope: 'private' });
+    } catch (e) {
+      res.status((e && e.status) || 400).json({ error: (e && e.message) || '上传失败' });
+    }
   });
 
   // 入驻证照私有文件：仅管理后台可查看（不挂静态路由，避免任何人凭 URL 直接访问，P0-3）
