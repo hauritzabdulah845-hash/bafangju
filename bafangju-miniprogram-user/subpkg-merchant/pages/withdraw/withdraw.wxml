@@ -9,15 +9,15 @@
 
 <view class="card">
 <view class="sum-row"><text>可申请余额</text><text class="amount">¥{{balanceYuan}}</text></view>
-<block wx:if="{{withdrawEnabled}}">
 <input class="wd-input" type="digit" placeholder="提现金额（元）" value="{{amount}}" bindinput="onAmount" />
 <view class="btn" bindtap="apply">申请结算</view>
 <view class="muted" style="margin-top:16rpx;" wx:if="{{limits}}">可申请余额可全额结算，平台不设提现门槛、不收手续费。</view>
-</block>
-<view wx:else>
+<view wx:if="{{!withdrawEnabled}}">
 <view class="tag gray">提现通道维护中</view>
 <view class="muted" style="margin-top:12rpx;">{{downNote}}</view>
 </view>
+<view class="muted" wx:if="{{withdrawEnabled && receiver && !receiver.bound}}">提现前请先绑定收款微信，点击上方「绑定收款微信」即可。</view>
+<view class="muted" wx:if="{{withdrawEnabled && balanceYuan === '0.00'}}">当前没有可申请余额，订单完成并入账后即可申请结算。</view>
 </view>
 
 <view class="card">

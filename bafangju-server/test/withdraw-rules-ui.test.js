@@ -71,3 +71,17 @@ test('商家分包提现页：无门槛/拆笔/顺延字眼，正向披露全额
   assert.match(page, /即时发起微信转账/);
   assert.doesNotMatch(page, /起提|最低申请|单笔上限|每日累计上限|可能拆笔|顺延处理/);
 });
+
+test('提现页不可提现时按钮仍可点击并明确说明原因，不再出现「点击无响应」', () => {
+  for (const dir of ['pages/withdraw/withdraw', 'subpkg-merchant/pages/withdraw/withdraw']) {
+    const page = read(dir + '.wxml');
+    const js = read(dir + '.js');
+    // 金额框与提现按钮始终存在；关闭通道只显示状态说明，不再整块隐藏交互入口。
+    assert.match(page, /type="digit"/, `${dir} 缺少金额输入框`);
+    assert.match(page, /bindtap="apply"/, `${dir} 缺少提现按钮`);
+    assert.doesNotMatch(page, /<block wx:if="\{\{withdrawEnabled\}\}">/, `${dir} 不应在通道关闭时隐藏整个交互区`);
+    assert.match(js, /提现通道维护中/, `${dir} 缺少通道维护提示`);
+    assert.match(js, /暂无可提现余额|当前没有可提现余额|暂无可申请余额|当前没有可申请余额/, `${dir} 缺少余额不足提示`);
+    assert.match(js, /请先绑定收款微信/, `${dir} 缺少未绑定提示`);
+  }
+});

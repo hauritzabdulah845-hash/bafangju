@@ -66,10 +66,20 @@ Page({
   async apply() {
     const merchantId = getApp().globalData.merchantId;
     const fen = Math.round(parseFloat(this.data.amount || '0') * 100);
+    // 不可提现时按钮仍可点击，但必须给出明确原因，避免审核误判「点击无响应」。
+    if (!this.data.withdrawEnabled) {
+      wx.showModal({ title: '提现通道维护中', content: this.data.downNote || '提现通道维护中，请稍后再试或联系平台运营', showCancel: false });
+      return;
+    }
     if (!fen) { wx.showToast({ title: '请输入金额', icon: 'none' }); return; }
     // 未绑收款微信先拦截引导（服务端同口径校验兜底）
     if (!this.data.receiver || !this.data.receiver.bound) {
       wx.showModal({ title: '请先绑定收款微信', content: '提现前需先绑定收款微信，钱会转到这个微信的零钱。', showCancel: false });
+      return;
+    }
+    const balanceFen = Math.round(parseFloat(this.data.balanceYuan || '0') * 100);
+    if (!balanceFen || fen > balanceFen) {
+      wx.showModal({ title: '暂无可申请余额', content: '当前可申请余额不足，请按页面显示的余额输入；订单完成并入账后即可申请。', showCancel: false });
       return;
     }
     try {

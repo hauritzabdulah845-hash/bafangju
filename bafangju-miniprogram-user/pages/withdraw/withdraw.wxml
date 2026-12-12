@@ -1,12 +1,11 @@
 <view class="card">
 <view class="sum-row"><text>可提现余额（推广佣金）</text><text class="amount">¥{{balanceYuan}}</text></view>
 <view class="muted" wx:if="{{receiver && !receiver.bound}}">收款微信未绑定，提现前请退出重新登录以自动绑定。</view>
-<view class="muted" wx:if="{{downNote}}">{{ct['withdraw.closed'] || downNote}}</view>
-<block wx:if="{{withdrawEnabled}}">
 <input class="ipt" type="digit" placeholder="提现金额（元）" value="{{amount}}" bindinput="inputAmount" />
-<view class="muted" wx:if="{{limits}}">可提现余额可随时全额提现，平台不设提现门槛、不收手续费。</view>
 <view class="btn-primary" bindtap="apply">立即提现</view>
-</block>
+<view class="muted" wx:if="{{limits}}">可提现余额可随时全额提现，平台不设提现门槛、不收手续费。</view>
+<view class="muted" wx:if="{{downNote}}">{{ct['withdraw.closed'] || downNote}}</view>
+<view class="muted" wx:if="{{withdrawEnabled && balanceYuan === '0.00'}}">当前没有可提现余额，收益结算后即可申请提现。</view>
 </view>
 
 <view class="card" wx:if="{{requests.length}}">
