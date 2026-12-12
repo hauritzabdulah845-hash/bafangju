@@ -34,6 +34,28 @@ const app = express();
 app.set('trust proxy', process.env.TRUST_PROXY === '1' ? 1 : false);
 // 不暴露框架指纹（降低被针对性扫描的价值）
 app.disable('x-powered-by');
+// ---------- 安全响应头（H1）----------
+// 全局基线：nosniff + frame-deny + strict-origin referer。HTML 按路径叠加 CSP：
+// - admin.html / merchant.html：严格 CSP，仅加载本站脚本/样式（脚本不允许内联）；
+// - site/index.html / 根路径：中位 CSP，保留内联导航脚本（营销页），但仍封禁外部脚本；
+// - API：不下发 CSP（返回 JSON），但 nosniff 必须保留。
+const CSP_STRICT = "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self'; font-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'";
+const CSP_SITE = "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self'; font-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'";
+const CSP_LIST = [
+  { match: (p) => p === '/admin.html' || p.startsWith('/admin.html?'), csp: CSP_STRICT },
+  { match: (p) => p === '/merchant.html' || p.startsWith('/merchant.html?'), csp: CSP_STRICT },
+  { match: (p) => p === '/site/index.html' || p.startsWith('/site/index.html?') || p === '/', csp: CSP_SITE },
+];
+app.use((req, res, next) => {
+  res.setHeader('X-Content-Type-Options', 'nosniff');
+  res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
+  res.setHeader('X-Frame-Options', 'DENY');
+  if (!req.path.startsWith('/api/')) {
+    const found = CSP_LIST.find((e) => e.match(req.path));
+    if (found) res.setHeader('Content-Security-Policy', found.csp);
+  }
+  next();
+});
 // 保留原始报文（微信支付回调验签必须对"原始字节"验签，JSON 解析后重序列化会导致验签失败）
 // limit 提到 8MB：/api/upload 接收 base64 图片（4MB 原图 ≈ 5.4MB base64）
 // 广告视频上传单独放宽到 40MB（24MB mp4 的 base64 约 32MB，留足 JSON 包头余量）；只对该路径生效，不扩大其余接口的攻击面
@@ -127,6 +149,19 @@ const transferProvider = ctx.transfer.attachIfConfigured(db, process.env);
     console.log(`[bafangju-server] 商家转账通道：${st.mode}${st.mode === 'mock' ? '（记账模拟，不动真钱）' : ''}`);
   }
 }
+// 转账结果回调：POST /api/payment/notify-transfer 已实现（确认收款/失败退回由回调驱动，
+// 查单 syncTransferState 作兜底）。配置 WX_TRANSFER_NOTIFY_URL 时回调将按该地址生效。
+if (process.env.WX_TRANSFER_NOTIFY_URL) {
+  console.log('[bafangju-server] 转账结果回调已接入：POST /api/payment/notify-transfer（' + process.env.WX_TRANSFER_NOTIFY_URL + '）');
+}
+// live 模式就绪自检：回调已配置但平台证书/APIv3 材料齐备时回调可验签；否则确认收款只能靠查单兜底（告警，不阻断启动）。
+try {
+  const ready = ctx.transfer.checkLiveReadiness(process.env);
+  if (!ready.ok) {
+    console.error('\n[bafangju-server] 商家转账通道回调未就绪：');
+    ready.problems.forEach((p) => console.error('  - ' + p));
+  }
+} catch (_) { /* 自检异常不阻断启动 */ }
 
 // ---------- 管理后台账号初始化（生产环境缺强口令 → 拒绝启动，不允许带默认口令 admin/admin123 上线） ----------
 try {

@@ -68,11 +68,12 @@ curl -I http://127.0.0.1:3000/admin.html   # 应返回 200，并弹出登录框
 | 变量 | 说明 |
 | ---- | ---- |
 | `WX_TRANSFER_SCENE_ID` | 转账场景 ID（默认 `1005` 佣金报酬，以商户平台开通的场景为准） |
-| `WX_TRANSFER_NOTIFY_URL` | 转账结果回调地址（可选） |
+| `WX_TRANSFER_NOTIFY_URL` | 转账结果回调地址（可选）。未配置时确认收款以定时查单 `syncTransferState` 收口；配置后端点 `POST /api/payment/notify-transfer`（与支付通道共用平台证书验签）按该地址生效 |
 | `WX_TRANSFER_SCENE_REPORT_INFOS` | 场景报备信息 JSON 数组（可选，以场景报备要求为准） |
 | `WX_TRANSFER_MOCK` | 仅本地联调：`=1` 时记账模拟不真打款；**生产严禁开启** |
 
-生产未配齐商户材料时通道为 `unconfigured`：提现转账标记 `submit_failed`（不会假装发放），启动日志会告警；可用 `GET /api/admin/withdraw/channel-status` 核对通道与开关状态。提现开关 `withdrawEnabled`/`adRewardEnabled` 代码默认开启，存量生产库需在后台「系统设置」确认已开启。
+生产未配齐商户材料时通道为 `unconfigured`：提现转账标记 `submit_failed`（不会假装发放），启动日志会告警；可用 `GET /api/admin/withdraw/channel-status` 核对通道与开关状态（当前响应含 `notifyUrlConfigured` / `platformCertReady` / `notifyVerificationReady` 三个通知就绪字段）。
+开通真实通道并配置 `WX_TRANSFER_NOTIFY_URL` 后，回调可验签需同步补齐 `WX_PLATFORM_CERT`（与支付通道共用平台证书）与 `WX_APIV3_KEY`；启动时 `checkLiveReadiness` 会明确告警未就绪项（不阻断启动）。提现开关 `withdrawEnabled`/`adRewardEnabled` 代码默认开启，存量生产库需在后台「系统设置」确认已开启。
 
 ### 3.5 存储（可选）
 

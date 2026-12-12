@@ -140,7 +140,8 @@ function clientIp(req) {
 function bearerToken(req) {
   const h = String((req && req.headers && req.headers.authorization) || '');
   if (h.toLowerCase().startsWith('bearer ')) return h.slice(7).trim();
-  return String(((req && req.body) || {}).token || '').trim();
+  // token 不再允许经 query/body 传递（URL 会进日志/历史/Referer）；仅接受 Authorization 头。
+  return '';
 }
 
 // ---------- 身份分级 ----------

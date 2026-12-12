@@ -5,6 +5,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const vm = require('node:vm');
 const root = path.join(__dirname, '..', 'public');
+const escapeScript = fs.readFileSync(path.join(root, 'js/html-escape.js'), 'utf8');
 
 test('新增商品入口和独立抽屉保留填写指引、上传及提交控件', () => {
   const html = fs.readFileSync(path.join(root, 'admin.html'), 'utf8');
@@ -26,6 +27,7 @@ test('新增抽屉保留草稿、阻止重复提交，失败可重试，成功�
   let resolvePost, calls = 0, refreshes = 0, previews = 0;
   const ctx = { document: { querySelectorAll: () => [], getElementById: el }, paneData: {}, toast() {}, closeDrawer(id, event) { if (!event || event.target === el(id)) el(id).classList.remove('on'); }, post() { calls++; return new Promise((resolve) => { resolvePost = resolve; }); } };
   vm.createContext(ctx);
+  vm.runInContext(escapeScript, ctx);
   vm.runInContext(fs.readFileSync(path.join(root, 'js/admin-catalog.js'), 'utf8'), ctx);
   ctx.loadCatalog = () => { refreshes++; };
   ctx.previewEcon = () => { previews++; };
@@ -57,6 +59,7 @@ test('详情图上传、排序、移除及预览使用当前表单内容', async
   class FileReader { readAsDataURL() { this.result = 'data:image/png;base64,YWJj'; this.onload(); } }
   const context = { document: { querySelectorAll: () => [], getElementById: el }, paneData: {}, FileReader, toast() {}, escHtml: (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c])), yuan: (n) => '¥' + (n / 100).toFixed(2), post: async () => ({ url: `/uploads/${++counter}.png` }) };
   vm.createContext(context);
+  vm.runInContext(escapeScript, context);
   vm.runInContext(fs.readFileSync(path.join(root, 'js/admin-catalog.js'), 'utf8'), context);
   await context.uploadDetailImages({ files: [{ size: 1000 }, { size: 2000 }], value: 'x' }, 'create');
   assert.match(el('createDetailList').innerHTML, /1\.png/);
@@ -76,6 +79,7 @@ test('详情图上传、排序、移除及预览使用当前表单内容', async
 test('元输入精确转换成分：空值、负数、多位小数、溢出均被拒绝', () => {
   const context = { document: { querySelectorAll: () => [] }, paneData: {} };
   vm.createContext(context);
+  vm.runInContext(escapeScript, context);
   vm.runInContext(fs.readFileSync(path.join(root, 'js/admin-catalog.js'), 'utf8'), context);
   for (const [value, expected] of [['99', 9900], ['9.90', 990], ['0.01', 1], ['0.29', 29], ['1.01', 101], ['0', 0], ['001.2', 120]]) {
     assert.equal(context.parseProductYuan(value, '金额'), expected);
@@ -99,6 +103,7 @@ test('新增、编辑和快捷改价以元显示和提交；非法金额不得�
   const requests = [], notices = [], prompts = [];
   const context = { document: { querySelectorAll: () => [], getElementById: el }, paneData: {}, toast: (msg) => notices.push(msg), closeDrawer() {}, escHtml: (s) => String(s == null ? '' : s), yuan: (n) => '¥' + (n / 100).toFixed(2), post: async (path, body) => { requests.push({ path, body }); return { product: { id: 'p1' } }; }, prompt: () => prompts.shift() };
   vm.createContext(context);
+  vm.runInContext(escapeScript, context);
   vm.runInContext(fs.readFileSync(path.join(root, 'js/admin-catalog.js'), 'utf8'), context);
   context.loadCatalog = () => {}; context.previewEcon = () => {};
   el('prodPrice').value = '1.999'; await context.createProduct();

@@ -12,7 +12,7 @@
 const express = require('express');
 
 module.exports = function register(app, ctx) {
-  const { db, svc, audit, pay, requireUser, wxTradeNo } = ctx;
+  const { db, svc, audit, pay, requireUser, wxTradeNo, transfer, withdraw } = ctx;
 
   // ---------- 微信支付回调（v3 验签+解密） ----------
   app.post('/api/payment/notify-wx', express.raw({ type: '*/*', limit: '256kb' }), async (req, res) => {
@@ -54,6 +54,66 @@ module.exports = function register(app, ctx) {
       res.json({ code: 'SUCCESS', message: 'OK' });
     } catch (e) {
       audit(db, 'system', 'payment.notify_wx_rejected', { error: e.message });
+      res.status(400).json({ code: 'FAIL', message: e.message });
+    }
+  });
+
+  // ---------- 转账结果回调（确认收款 / 失败退回以回调为准；查单 syncTransferState 作兜底） ----------
+  // 回调地址：POST /api/payment/notify-transfer（微信商户平台转账 notify_url 需配置为该地址，
+  //   并由 WX_TRANSFER_NOTIFY_URL 配置，微信侧按该 URL 投递）
+  app.post('/api/payment/notify-transfer', express.raw({ type: '*/*', limit: '256kb' }), async (req, res) => {
+    try {
+      const provider = transfer.getTransferProvider(process.env);
+      if (!provider || provider.name !== 'wechat') {
+        return res.status(501).json({ code: 'FAIL', message: '商家转账通道未接入（当前为模拟/未配置模式，回调不作入账依据）' });
+      }
+      const rawBody = req.rawBody
+        ? req.rawBody.toString('utf8')
+        : (Buffer.isBuffer(req.body) ? req.body.toString('utf8') : JSON.stringify(req.body));
+      const r = await provider.verifyTransferNotify({ headers: req.headers, rawBody });
+      if (r.ignored) {
+        audit(db, 'system', 'transfer.notify_ignored', { eventType: r.eventType || '' });
+        return res.json({ code: 'SUCCESS', message: 'ignored' });
+      }
+      const transferNo = String(r.outBillNo || '');
+      if (!transferNo) {
+        return res.status(400).json({ code: 'FAIL', message: '回调缺少 out_bill_no' });
+      }
+      const t = (db.withdrawTransfers.where((x) => x.transferNo === transferNo) || [])[0];
+      if (!t) {
+        audit(db, 'system', 'transfer.notify_unknown_order', { transferNo });
+        return res.status(404).json({ code: 'FAIL', message: '转账记录不存在' });
+      }
+      // 中间态（ACCEPTED/PROCESSING）：维持待确认，由查单/定时跑批收口
+      if (r.state === 'PROCESSING' || r.state === 'ACCEPTED') {
+        return res.json({ code: 'SUCCESS', message: 'ignored' });
+      }
+      // 幂等：非待确认转账直接 ack（重复回调 / 已由查单推进——回调与查单互不重复推进）
+      if (t.status !== 'transferred_pending_confirm' || t.dispatchState === 'queued') {
+        audit(db, 'system', 'transfer.notify_replay', { transferId: t.id, status: t.status, state: r.state });
+        return res.json({ code: 'SUCCESS', message: 'already_handled' });
+      }
+      if (r.state === 'SUCCESS') {
+        withdraw.confirmTransfer(db, { transferId: t.id });
+        audit(db, 'system', 'transfer.notify_confirmed', {
+          transferId: t.id, transferNo: t.transferNo, transferBillNo: r.transferBillNo || '',
+        });
+        return res.json({ code: 'SUCCESS', message: 'OK' });
+      }
+      if (r.state === 'FAIL' || r.state === 'CANCELLED') {
+        const { refundedToBalance, replay } = withdraw.expireOneTransfer(db, t);
+        if (!replay && !refundedToBalance) {
+          // 与 syncTransferState 同口径：未退回余额（即未驳回的单）重发待重发单
+          try { withdraw.issueQueuedWithdrawals(db, { requestId: t.requestId }); } catch (_) { /* 重发受限额/状态约束，跑批兜底 */ }
+        }
+        audit(db, 'system', 'transfer.notify_expired', {
+          transferId: t.id, state: r.state, refundedToBalance: !!refundedToBalance, replay: !!replay,
+        });
+        return res.json({ code: 'SUCCESS', message: 'OK' });
+      }
+      return res.json({ code: 'SUCCESS', message: 'ignored' });
+    } catch (e) {
+      audit(db, 'system', 'transfer.notify_rejected', { error: e.message });
       res.status(400).json({ code: 'FAIL', message: e.message });
     }
   });

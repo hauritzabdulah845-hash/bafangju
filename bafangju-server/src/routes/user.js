@@ -10,12 +10,26 @@
  * - 提现收款人 openid 只在服务端持有，登录时自动绑定，用户零操作。
  */
 module.exports = function register(app, ctx) {
-  const { db, svc, audit, auth, wxmp, risk, promotion, withdraw, userAccount, fulfillment, coupon, fenToYuan, requireUser, requireRecentAuth, pub, bizdate, avatarPrivacy, adReward, adCenter, contentSecurity, transfer, financialAccounts } = ctx;
+  const { db, svc, audit, auth, wxmp, risk, promotion, withdraw, userAccount, fulfillment, coupon, fenToYuan, requireUser, requireRecentAuth, pub, bizdate, avatarPrivacy, adReward, adCenter, contentSecurity, transfer, financialAccounts, userLoginLimiter } = ctx;
 
   // ---------- 登录（V3.9：微信 code2session + 本地幂等；未配置商户参数时降级为开发态） ----------
   app.post('/api/user/login', async (req, res) => {
     try {
       const { code, nickname, deviceId } = req.body || {};
+      // 限流前置：全局每 IP 限速 + 按设备/账号键双维度失败锁定（user 端高频端点，阈值与管理后台不同）。
+      // 账号键仅用于限流维度（不作为身份）：deviceId 优先；微信 code 用截断哈希；否则昵称键兜底。
+      const ip = (req.ip || req.socket?.remoteAddress || 'unknown').replace(/^::ffff:/, '');
+      const accountKey = deviceId
+        ? `dev:${String(deviceId).trim().slice(0, 64)}`
+        : (code
+          ? `code:${String(code).trim().slice(0, 64)}`
+          : `nick:${String(nickname || 'none').trim().slice(0, 32)}`);
+      const block = userLoginLimiter.checkAllowed({ ip, accountKey });
+      if (block) {
+        audit(db, 'user', 'user.login_locked', { ip, reason: block.reason, retryAfterSec: block.retryAfterSec });
+        res.set('Retry-After', String(block.retryAfterSec));
+        return res.status(429).json({ error: '登录过于频繁，请稍后再试' });
+      }
       // 配置统一来源：后台「系统设置」优先，回退环境变量（配置一次，登录/小程序码同时生效）
       const wxCfg = wxmp.getConfig(db);
       const wxConfigured = !!(wxCfg.appid && wxCfg.secret);
@@ -42,12 +56,23 @@ module.exports = function register(app, ctx) {
             content: String(nickname).trim(), scene: 1, targetType: 'user_nickname',
           });
         }
-        const r = await auth.loginWithCode(db, {
-          code, nickname,
-          appid: wxCfg.appid, secret: wxCfg.secret,
-          devSeed: deviceId,
-          legacyUserId,
-        });
+        let r;
+        try {
+          r = await auth.loginWithCode(db, {
+            code, nickname,
+            appid: wxCfg.appid, secret: wxCfg.secret,
+            devSeed: deviceId,
+            legacyUserId,
+          });
+        } catch (e) {
+          const { ipLocked, accountLocked } = userLoginLimiter.recordFailure({ ip, accountKey });
+          audit(db, 'user', 'user.login_failed', { ip, ipLocked, accountLocked });
+          if (ipLocked || accountLocked) {
+            audit(db, 'user', 'user.login_lock_triggered', { ip, ipLocked, accountLocked });
+          }
+          throw e;
+        }
+        userLoginLimiter.recordSuccess({ ip, accountKey });
         if (isProd && r.devMode) {
           return res.status(503).json({
             error: '微信登录暂不可用，请稍后重试',
@@ -92,6 +117,7 @@ module.exports = function register(app, ctx) {
         db.contentReviews.update(nicknameReview.reviewId, { targetType: 'user', targetId: userId });
       }
       if (risk.isBlacklisted(db, userId)) return res.status(403).json({ error: '账号已被限制使用，如有疑问请通过客服申诉' });
+      userLoginLimiter.recordSuccess({ ip, accountKey });
       audit(db, 'user', 'login', { userId, devMode: true, created });
       const u = db.users.get(userId) || {};
       res.json(issue(userId, { nickname: u.nickname, avatarUrl: avatarPrivacy.hasLocalAvatar(u) ? '/api/user/avatar' : '', devMode: true, created }));

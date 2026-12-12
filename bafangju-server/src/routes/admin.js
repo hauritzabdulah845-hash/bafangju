@@ -28,7 +28,7 @@ module.exports = function register(app, ctx) {
     const p = req.path.replace(/\/+$/, '') || '/';
     if (p === '/login') return next();
     const h = req.headers.authorization || '';
-    const token = h.startsWith('Bearer ') ? h.slice(7) : (req.query.token || (req.body && req.body.token));
+    const token = h.startsWith('Bearer ') ? h.slice(7) : '';
     req.adminToken = token;
     const s = adminAuth.sessionByToken(db, token);
     if (s) {
