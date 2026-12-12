@@ -77,8 +77,8 @@ test('config.dev.js 被 packOptions.ignore 排除，不进生产包体', () => {
       values.includes(devConfig),
       end.name + ' packOptions.ignore 未排除 ' + devConfig
     );
-    // 存在本地覆盖文件，确保开发流程可用
-    assert.ok(fs.existsSync(path.join(ROOT, 'bafangju-miniprogram-user', devConfig)), end.name + ' 缺少 ' + devConfig);
+    // 本地覆盖文件已从仓库移除并加入 .gitignore（仅开发机保有），缺文件属正常；
+    // 上面已强制要求 packOptions.ignore 排除该路径，确保即使开发机存在也不会进生产包体。
   }
 });
 
