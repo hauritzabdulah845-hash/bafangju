@@ -35,6 +35,15 @@ function wxTransferConfigFromEnv(env = process.env) {
         : (fs.existsSync(env.WX_PRIVATE_KEY) ? fs.readFileSync(env.WX_PRIVATE_KEY, 'utf8') : null))
     : null;
   const apiV3Key = env.WX_APIV3_KEY;
+  // 回调验签材料（与支付通道共用）：平台证书或公钥 PEM；缺配置时 verifyTransferNotify 明确拒绝。
+  const platformCert = (() => {
+    const v = env.WX_PLATFORM_CERT;
+    if (!v) return null;
+    const raw = String(v);
+    if (raw.includes('-----BEGIN')) return raw;
+    try { return fs.readFileSync(raw, 'utf8'); } catch (_) { return null; }
+  })();
+  const platformSerial = env.WX_PLATFORM_SERIAL || null;
   if (!appid || !mchid || !serial || !privateKey || !apiV3Key) return null;
   // 转账场景 ID：默认 1005（佣金报酬），以商户平台开通的场景为准，可用 WX_TRANSFER_SCENE_ID 覆盖。
   // 注意：1002 是行政补贴（报备信息固定传一组「补贴类型」），不是佣金报酬；
@@ -54,6 +63,7 @@ function wxTransferConfigFromEnv(env = process.env) {
   }
   return {
     appid, mchid, serial, privateKey, apiV3Key, sceneId, sceneReportInfos,
+    platformCert, platformSerial,
     notifyUrl: env.WX_TRANSFER_NOTIFY_URL || '',
   };
 }
@@ -84,7 +94,33 @@ function transferChannelStatus(env = process.env) {
     missing: cfg ? [] : missing,
     sceneId: cfg ? cfg.sceneId : (env.WX_TRANSFER_SCENE_ID || '1005'),
     api: '/v3/fund-app/mch-transfer/transfer-bills',
+    // 回调与验签就绪细节（运营/管理员核对用：notify_url 配置=回调生效，platformCert+apiV3Key 齐备=可验签）
+    notifyUrlConfigured: !!(cfg && cfg.notifyUrl),
+    platformCertReady: !!(cfg && cfg.platformCert),
+    notifyVerificationReady: !!(cfg && cfg.platformCert && cfg.apiV3Key),
   };
+}
+
+/**
+ * 转账通道 live 模式就绪检查（运营/启动自检用）：
+ * - live 模式下缺平台证书/APIv3 密钥 → 回调验签必拒，确认收款只能靠查单兜底（告警，不阻断启动）；
+ * - notify_url 配置但非公网 HTTPS → 告警；
+ * - 未配置 notify_url 属于正常配置（确认收款以查单收口为准），不算问题。
+ * 返回 { ok, mode, problems: string[] }；非 live 模式返回 ok（mock/unconfigured 由守卫单独拦截）。
+ */
+function checkLiveReadiness(env = process.env) {
+  const mode = transferChannelStatus(env).mode;
+  if (mode !== 'wechat') return { ok: true, mode, problems: [] };
+  const cfg = wxTransferConfigFromEnv(env);
+  const problems = [];
+  if (!cfg.platformCert) {
+    problems.push('WX_PLATFORM_CERT 未配置：转账回调无法验签（回调将被 400 拒绝；确认收款以定时查单收口为准）');
+  }
+  // apiV3Key 此时必填（未配置会整体降级 unconfigured，走守卫拦截，不会进来）
+  if (cfg.notifyUrl && !/^https:\/\/[^/\s]+/i.test(String(cfg.notifyUrl))) {
+    problems.push(`WX_TRANSFER_NOTIFY_URL 必须是公网 HTTPS 地址（当前：${cfg.notifyUrl}）`);
+  }
+  return { ok: problems.length === 0, mode, problems };
 }
 
 /** 微信商家转账新版 provider（fetchImpl 可注入用于测试） */
@@ -136,6 +172,28 @@ function wechatTransferProvider(cfg, fetchImpl) {
         outBillNo: data.out_bill_no,
         state: data.state || 'ACCEPTED',
         packageInfo: data.package_info || null,
+      };
+    },
+    /**
+     * 转账结果通知验签 + 解密（微信 v3，与支付/退款回调同一验签口径）：
+     * 回调证书序列号、5 分钟窗口防重放、AES-256-GCM 解密均由 pay.verifySignedResource 统一完成；
+     * 本方法只映射事件语义：忽略非转账事件，状态白名单校验后返回结构化结果。
+     * @returns {{outBillNo, transferBillNo, state, eventType, resource}|{ignored:true, eventType}}
+     */
+    async verifyTransferNotify(opts = {}) {
+      const { report, resource } = pay.verifySignedResource(cfg, opts);
+      const eventType = String(report.event_type || '');
+      if (!eventType.toUpperCase().startsWith('TRANSFER.')) return { ignored: true, eventType };
+      const state = String(resource.state || eventType.slice('TRANSFER.'.length)).toUpperCase();
+      if (!['SUCCESS', 'FAIL', 'CANCELLED', 'PROCESSING'].includes(state)) {
+        throw new Error(`转账回调状态非法（state=${state}），已拒绝`);
+      }
+      return {
+        outBillNo: resource.out_bill_no,
+        transferBillNo: resource.transfer_bill_no,
+        state,
+        eventType,
+        resource,
       };
     },
     /** 按商户单号查单（回执驱动：确认收款/失败退回以此为准） */
@@ -364,4 +422,5 @@ module.exports = {
   getTransferProvider, wechatTransferProvider, mockTransferProvider, unconfiguredTransferProvider,
   wxTransferConfigFromEnv, transferChannelStatus, transferJsapiParams, attachIfConfigured, retryFailedTransfers,
   assertProductionTransferConfig, syncTransferState, queryTransferForReview, dispatchQueuedTransfer, sweepQueuedTransfers,
+  checkLiveReadiness,
 };

@@ -11,6 +11,11 @@
  */
 module.exports = function register(app, ctx) {
   const { db, svc, ad, ladder, coupon, nearby, quarter, orderIndex, catalog, merchant, fenToYuan, ops, content, contentSecurity, config } = ctx;
+  const { publicCache } = ctx;
+  // TTL 对齐各接口 Cache-Control 的 max-age（30s/30s/60s）
+  const poolCache = publicCache(30 * 1000);
+  const statsCache = publicCache(30 * 1000);
+  const contributionCache = publicCache(60 * 1000);
   // 公开下发白名单（致命-1）：仅前端渲染所需的布尔功能开关；
   // wxmp（AppSecret）、分佣比例、限额等内部配置一律不下发，后台改读鉴权接口 GET /api/admin/switches。
   const PUBLIC_SWITCH_KEYS = Object.keys(config.DEFAULTS).filter((k) => typeof config.DEFAULTS[k] === 'boolean');
@@ -63,11 +68,12 @@ module.exports = function register(app, ctx) {
     res.json(ad.listAdsForPosition(db, String(req.query.position || 'home_banner')));
   });
   app.post('/api/ads/impression', (req, res) => {
-    // 已登录用户以会话为准（防伪造 userId 干扰去重）；未登录可传匿名 userId 仅用于去重
-    res.json(ad.recordImpression(db, { bookingId: req.body.bookingId, userId: req.user ? req.user.id : (req.body.userId || null) }));
+    // 身份一律取会话：匿名曝光不接受 body 传入 userId（防统计伪造 / 越权抬升广告数）
+    res.json(ad.recordImpression(db, { bookingId: req.body.bookingId, userId: req.user ? req.user.id : null }));
   });
   app.post('/api/ads/click', (req, res) => {
-    res.json(ad.recordClick(db, { bookingId: req.body.bookingId, userId: req.user ? req.user.id : (req.body.userId || null) }));
+    // 同上：匿名点击只记统计，不接受伪造的 userId
+    res.json(ad.recordClick(db, { bookingId: req.body.bookingId, userId: req.user ? req.user.id : null }));
   });
 
   app.get('/api/products', (req, res) => {
@@ -145,12 +151,14 @@ module.exports = function register(app, ctx) {
   });
 
   // ---------- 分红池余额公示（只读，不构成兑付承诺） ----------
-  app.get('/api/dividend/pool', (req, res) => {
+  app.get('/api/dividend/pool', poolCache, (req, res) => {
+    res.set('Cache-Control', 'public, max-age=30, stale-while-revalidate=60');
     res.json({ balanceFen: svc.poolBalanceFen(db), balanceYuan: fenToYuan(svc.poolBalanceFen(db)) });
   });
 
   // ---------- 官网公开统计（真实聚合：在营商家 / 注册用户 / 累计为居民节省） ----------
-  app.get('/api/stats/public', (req, res) => {
+  app.get('/api/stats/public', statsCache, (req, res) => {
+    res.set('Cache-Control', 'public, max-age=30, stale-while-revalidate=60');
     const merchants = db.merchants.where((m) => m.status === 'active').length;
     const users = db.users.all().length;
     let savedFen = 0;
@@ -163,7 +171,8 @@ module.exports = function register(app, ctx) {
   });
 
   // ---------- 贡献分参考价值（只读公示，无兑付入口） ----------
-  app.get('/api/contribution/value', (req, res) => {
+  app.get('/api/contribution/value', contributionCache, (req, res) => {
+    res.set('Cache-Control', 'public, max-age=60, stale-while-revalidate=120');
     const fen = quarter.contributionUnitValueFen(db);
     const totalWeight = db.contributions.all().reduce((s, c) => s + c.weight, 0);
     res.json({
@@ -197,7 +206,21 @@ module.exports = function register(app, ctx) {
   // ---------- 入驻进度查询：名称 + 手机号双因子匹配，只回状态/时间/驳回原因 ----------
   // 申请人未注册、无登录态，提交后只能"干等平台通知"是断点；此接口让商家可自助查进度。
   // 信息暴露面刻意收窄：不返回证照、联系人、地址等任何申请内容，仅状态三态。
+  // 按 IP 限速（每分钟 30 次，进程内滑动窗口），防名称+手机号枚举。
+  const _statusHits = new Map(); // ip -> { count, resetAt }
   app.get('/api/merchant-entry/status', (req, res) => {
+    const ip = String(req.ip || req.socket?.remoteAddress || 'unknown').replace(/^::ffff:/, '');
+    const now = Date.now();
+    let b = _statusHits.get(ip);
+    if (!b || now > b.resetAt) { b = { count: 0, resetAt: now + 60000 }; _statusHits.set(ip, b); }
+    b.count += 1;
+    if (b.count > 30) {
+      res.set('Retry-After', String(Math.max(1, Math.ceil((b.resetAt - now) / 1000))));
+      return res.status(429).json({ error: '请求过于频繁，请稍后再试' });
+    }
+    if (_statusHits.size > 5000) {
+      for (const [k, v] of _statusHits) if (now > v.resetAt) _statusHits.delete(k);
+    }
     const name = String(req.query.name || '').trim();
     const phone = String(req.query.phone || '').trim();
     if (!name || !phone) return res.status(400).json({ error: '请填写商家名称与申请时联系电话' });

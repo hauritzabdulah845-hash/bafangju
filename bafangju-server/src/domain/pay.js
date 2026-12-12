@@ -53,52 +53,55 @@ function buildAuthHeader(cfg, method, urlPath, body) {
   return `WECHATPAY2-SHA256-RSA2048 mchid="${cfg.mchid}",nonce_str="${nonce}",signature="${signature}",timestamp="${timestamp}",serial_no="${cfg.serial}"`;
 }
 
+/**
+ * 微信 v3 回调通用验签 + 解密（支付 / 退款 / 转账通知共用，避免多套验签漂移）：
+ * - 验签：Wechatpay-Signature 对 `${timestamp}\n${nonce}\n${rawBody}\n` RSA-SHA256；
+ * - 防重放：时间戳必须落在 5 分钟窗口内；配置了 platformSerial 时序列号必须一致；
+ * - 解密：resource 用 APIv3 密钥 AES-256-GCM；
+ * - 缺平台证书 / APIv3 密钥时明确拒绝（不作为入账依据，防止伪造回调）。
+ * @returns {{report, resource}}
+ */
+function verifySignedResource(cfg, { headers = {}, rawBody, now = Date.now() } = {}) {
+  const platformCert = cfg.platformCert;
+  const apiV3Key = cfg.apiV3Key;
+  if (!platformCert || !apiV3Key) {
+    throw new Error('回调验签尚未接入（需 WX_PLATFORM_CERT 平台证书与 WX_APIV3_KEY）；在接入前不得将此接口作为入账依据');
+  }
+  const ts = headers['wechatpay-timestamp'];
+  const nonce = headers['wechatpay-nonce'];
+  const signature = headers['wechatpay-signature'];
+  const serial = headers['wechatpay-serial'];
+  if (!ts || !nonce || !signature || !serial) throw new Error('回调缺少验签头');
+  const tsNum = Number(ts);
+  if (!Number.isFinite(tsNum)) throw new Error('回调时间戳非法');
+  if (Math.abs(Math.floor(now / 1000) - tsNum) > 300) {
+    throw new Error('回调时间戳超出 5 分钟窗口（疑似重放，已拒绝）');
+  }
+  if (cfg.platformSerial && serial !== cfg.platformSerial) {
+    throw new Error(`回调证书序列号不匹配（收到 ${serial}，期望 ${cfg.platformSerial}），已拒绝`);
+  }
+  const message = `${ts}\n${nonce}\n${rawBody}\n`;
+  const ok = crypto.createVerify('RSA-SHA256').update(message).verify(platformCert, signature, 'base64');
+  if (!ok) throw new Error('回调验签失败（疑似伪造，已拒绝）');
+  const report = JSON.parse(rawBody);
+  const { ciphertext, nonce: rNonce, associated_data: aad } = report.resource || {};
+  if (!ciphertext) throw new Error('回调缺少 resource 密文');
+  const buf = Buffer.from(ciphertext, 'base64');
+  const encData = buf.slice(0, buf.length - 16);
+  const authTag = buf.slice(buf.length - 16);
+  const decipher = crypto.createDecipheriv('aes-256-gcm', apiV3Key, rNonce);
+  decipher.setAuthTag(authTag);
+  decipher.setAAD(Buffer.from(aad || '', 'utf8'));
+  const plain = Buffer.concat([decipher.update(encData), decipher.final()]).toString('utf8');
+  return { report, resource: JSON.parse(plain) };
+}
+
 /** 微信支付 v3 provider（fetchImpl 可注入用于测试） */
 function wxpayProvider(cfg, fetchImpl) {
   const f = fetchImpl || fetch;
   const BASE = 'https://api.mch.weixin.qq.com';
 
-  /**
-   * 回调通用步骤（支付 / 退款共用，避免两套验签漂移）：
-   * - 验签：Wechatpay-Signature 对 `${timestamp}\n${nonce}\n${rawBody}\n` RSA-SHA256；
-   * - 防重放：时间戳必须落在 5 分钟窗口内；配置了 WX_PLATFORM_SERIAL 时序列号必须一致；
-   * - 解密：resource 用 APIv3 密钥 AES-256-GCM；
-   * - 缺平台证书 / APIv3 密钥时明确拒绝（不作为入账依据，防止伪造回调）。
-   */
-  function verifySignedResource({ headers = {}, rawBody, now = Date.now() } = {}) {
-    const platformCert = cfg.platformCert;
-    const apiV3Key = cfg.apiV3Key;
-    if (!platformCert || !apiV3Key) {
-      throw new Error('支付回调验签尚未接入（需 WX_PLATFORM_CERT 平台证书与 WX_APIV3_KEY）；在接入前不得将此接口作为入账依据');
-    }
-    const ts = headers['wechatpay-timestamp'];
-    const nonce = headers['wechatpay-nonce'];
-    const signature = headers['wechatpay-signature'];
-    const serial = headers['wechatpay-serial'];
-    if (!ts || !nonce || !signature || !serial) throw new Error('回调缺少验签头');
-    const tsNum = Number(ts);
-    if (!Number.isFinite(tsNum)) throw new Error('回调时间戳非法');
-    if (Math.abs(Math.floor(now / 1000) - tsNum) > 300) {
-      throw new Error('回调时间戳超出 5 分钟窗口（疑似重放，已拒绝）');
-    }
-    if (cfg.platformSerial && serial !== cfg.platformSerial) {
-      throw new Error(`回调证书序列号不匹配（收到 ${serial}，期望 ${cfg.platformSerial}），已拒绝`);
-    }
-    const message = `${ts}\n${nonce}\n${rawBody}\n`;
-    const ok = crypto.createVerify('RSA-SHA256').update(message).verify(platformCert, signature, 'base64');
-    if (!ok) throw new Error('回调验签失败（疑似伪造，已拒绝）');
-    const report = JSON.parse(rawBody);
-    const { ciphertext, nonce: rNonce, associated_data: aad } = report.resource || {};
-    if (!ciphertext) throw new Error('回调缺少 resource 密文');
-    const buf = Buffer.from(ciphertext, 'base64');
-    const encData = buf.slice(0, buf.length - 16);
-    const authTag = buf.slice(buf.length - 16);
-    const decipher = crypto.createDecipheriv('aes-256-gcm', apiV3Key, rNonce);
-    decipher.setAuthTag(authTag);
-    decipher.setAAD(Buffer.from(aad || '', 'utf8'));
-    const plain = Buffer.concat([decipher.update(encData), decipher.final()]).toString('utf8');
-    return { report, resource: JSON.parse(plain) };
-  }
+  const _verify = (opts) => verifySignedResource(cfg, opts);
 
   return {
     name: 'wxpay',
@@ -225,7 +228,7 @@ function wxpayProvider(cfg, fetchImpl) {
      * @returns {{orderId, transactionId, paidFen, resource}|{ignored:true}}
      */
     async verifyNotify(opts = {}) {
-      const { report, resource } = verifySignedResource(opts);
+      const { report, resource } = _verify(opts);
       if (report.event_type !== 'TRANSACTION.SUCCESS') return { ignored: true, eventType: report.event_type };
       return { orderId: resource.out_trade_no, transactionId: resource.transaction_id, paidFen: resource.amount.total, resource };
     },
@@ -235,7 +238,7 @@ function wxpayProvider(cfg, fetchImpl) {
      * @returns {{refundNo, orderId, refundId, status, amountFen, eventType, resource}|{ignored:true}}
      */
     async verifyRefundNotify(opts = {}) {
-      const { report, resource } = verifySignedResource(opts);
+      const { report, resource } = _verify(opts);
       const eventType = String(report.event_type || '');
       if (!eventType.startsWith('REFUND.')) return { ignored: true, eventType };
       const status = String(resource.refund_status || eventType.slice('REFUND.'.length)).toUpperCase();
@@ -367,4 +370,5 @@ function getPayProvider(env = process.env, fetchImpl) {
 module.exports = {
   getPayProvider, wxpayProvider, mockProvider, wxPayConfigFromEnv, buildAuthHeader,
   buildJsapiPayParams, resolvePayMode, assertProductionPayMode, checkLiveReadiness,
+  verifySignedResource,
 };

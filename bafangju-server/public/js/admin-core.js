@@ -107,7 +107,7 @@ function toast(msg, type = 'ok') {
   box.appendChild(el);
   setTimeout(() => { el.style.opacity = '0'; el.style.transition = 'opacity .3s'; setTimeout(() => el.remove(), 320); }, 2600);
 }
-const escHtml = (s) => String(s == null ? '' : s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+// escHtml 由 js/html-escape.js 提供（共享真源）
 
 // ==================== 右侧详情抽屉（通用） ====================
 /** 关闭右侧抽屉；传入 event 时只在点击 mask 背景时生效，点击内容区不关闭 */

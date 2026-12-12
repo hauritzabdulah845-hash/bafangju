@@ -5,7 +5,7 @@
 let TOKEN = localStorage.getItem('bfj_merchant_token') || '';
 let MERCHANT = { id: localStorage.getItem('bfj_merchant_id') || '', name: localStorage.getItem('bfj_merchant_name') || '' };
 
-const escHtml = (s) => String(s == null ? '' : s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+// escHtml 由 js/html-escape.js 提供（共享真源）
 
 // 商品/封面图兜底：素材被删或上传中断时显示占位块，而不是浏览器默认的破图图标。
 // 用法：<img class="thumb" src="..." alt="" onerror="imgFallback(this,'🛍️','thumb-ph')">

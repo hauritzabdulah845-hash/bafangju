@@ -198,9 +198,11 @@ test('带上有效 token 后管理后台功能正常（读写均不再被拦截�
   assert.strictEqual(bc.status, 200);
 });
 
-test('token 也可通过 query 传递（与商家端一致）', async () => {
+test('token 不再通过 query/body 传递（防日志/历史泄露，仅 Authorization 头）', async () => {
   const r = await api('/api/admin/rules?token=' + adminToken);
-  assert.strictEqual(r.status, 200);
+  assert.strictEqual(r.status, 401);
+  const r2 = await api('/api/admin/rules', { method: 'POST', body: { token: adminToken } });
+  assert.strictEqual(r2.status, 401);
 });
 
 test('login 无 token 可用；logout 无 token 幂等返回 200', async () => {

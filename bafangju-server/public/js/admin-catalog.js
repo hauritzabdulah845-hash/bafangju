@@ -298,9 +298,8 @@ function syncProductLivePreview(form) {
   const box = document.getElementById(isCreate ? 'createLivePreview' : 'editLivePreview');
   if (!box) return;
   const val = (id) => ((document.getElementById(prefix + id) && document.getElementById(prefix + id).value) || '').trim();
-  // 局部降级：预览在独立沙箱/测试环境中运行时，admin-core.js 的全局 escHtml 可能不存在
-  const esc = (typeof escHtml === 'function') ? escHtml
-    : (s) => String(s == null ? '' : s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+  // escHtml 由 js/html-escape.js 提供（共享真源，详见该文件）。
+  const esc = escHtml;
   const safeImg = (url) => typeof url === 'string' && /^\/(img|uploads)\/[\w\-./]+$/i.test(url) && !url.includes('..');
   const name = val('Name');
   const sp = val('SellingPoint');

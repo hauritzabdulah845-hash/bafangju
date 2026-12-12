@@ -26,3 +26,6 @@ __pycache__/
 
 # 微信开发者工具在项目根目录误生成的配置（真正的小程序配置在两个子目录，已入库）
 /project.config.json
+
+# 小程序本机开发覆盖配置（仅存在于开发机，含内网地址；不入仓）
+bafangju-miniprogram-user/config.dev.js

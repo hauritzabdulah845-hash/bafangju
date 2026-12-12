@@ -34,7 +34,7 @@ module.exports = function register(app, ctx) {
   app.use('/api/merchant', function merchantAuthGuard(req, res, next) {
     if (req.path === '/login') return next();
     const h = req.headers.authorization || '';
-    const token = h.startsWith('Bearer ') ? h.slice(7) : (req.query.token || (req.body && req.body.token));
+    const token = h.startsWith('Bearer ') ? h.slice(7) : '';
     const m = merchant.merchantByToken(db, token);
     if (!m) return res.status(401).json({ error: '商家未登录或登录已失效' });
     if (m.status === 'disabled') return res.status(403).json({ error: '商家已被停用，请联系平台管理员' });

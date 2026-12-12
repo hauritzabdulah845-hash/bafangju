@@ -48,6 +48,8 @@ const content = require('./domain/content');
 const contentSecurity = require('./domain/contentSecurity');
 const { fenToYuan } = require('./domain/money');
 const loginLimiter = require('./domain/loginLimiter');
+const userLoginLimiter = require('./domain/userLoginLimiter');
+const publicCacheFactory = require('./domain/publicCache').publicCache;
 const bizdate = require('./domain/bizdate');
 const config = require('./domain/config');
 
@@ -68,10 +70,15 @@ function buildContext({ db, UPLOAD_DIR, PRIVATE_UPLOAD_DIR }) {
    */
   function requireUser(req, res, next) {
     const h = req.headers.authorization || '';
-    const token = h.startsWith('Bearer ') ? h.slice(7) : ((req.body || {}).token || '');
+    const token = h.startsWith('Bearer ') ? h.slice(7) : '';
     const u = userAccount.userByToken(db, token);
     if (!u) return res.status(401).json({ error: '请先登录' });
-    if (risk.isBlacklisted(db, u.id)) return res.status(403).json({ error: '账号已被限制使用，如有疑问请通过客服申诉' });
+    const pathNorm = String(req.path || '').replace(/\/+$/, '');
+    // 退出登录 / 账号注销（含预检）不属于「使用平台」行为：黑名单账号仍可吊销会话并注销自己的账号（注销是不可剥夺的账户事务）。
+    const isSelfAccountTx = pathNorm === '/api/user/logout'
+      || pathNorm === '/api/user/account/cancel'
+      || pathNorm === '/api/user/account/cancellation-check';
+    if (!isSelfAccountTx && risk.isBlacklisted(db, u.id)) return res.status(403).json({ error: '账号已被限制使用，如有疑问请通过客服申诉' });
     req.user = u;
     req.userToken = token;
     next();
@@ -282,7 +289,7 @@ function buildContext({ db, UPLOAD_DIR, PRIVATE_UPLOAD_DIR }) {
 
   return {
     db, UPLOAD_DIR, PRIVATE_UPLOAD_DIR,
-    audit, svc, auth, pay, adminAuth, adminUsers, loginLimiter, bizdate, promotion, adminPromotion, wxmp, risk, fulfillment, coupon, ad,
+    audit, svc, auth, pay, adminAuth, adminUsers, loginLimiter, userLoginLimiter, bizdate, promotion, adminPromotion, wxmp, risk, fulfillment, coupon, ad, publicCache: publicCacheFactory,
     ladder, quarter, dividend, levelDomain, nearby, orderIndex, orderArchive, wxTradeNo, wxShipping, merchant, userAccount,
     upload, avatarPrivacy, catalog, commission, earningLedger, financialAccounts, transfer, withdraw, ops, content, contentSecurity, adReward, adCenter, refund, config,
     fenToYuan,

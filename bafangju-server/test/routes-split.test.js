@@ -233,6 +233,7 @@ POST /api/orders
 POST /api/orders/after-sale
 POST /api/orders/confirm
 POST /api/payment/notify
+POST /api/payment/notify-transfer
 POST /api/payment/notify-wx
 POST /api/payment/prepay
 POST /api/payment/refund-notify
