@@ -1,5 +1,18 @@
-// 请求封装：BASE_URL 指向平台后端（上线前替换为生产域名并配置合法域名白名单）
+// 请求封装：商家分包经营接口。当前公司统一运营模式关闭该工作台。
 const { BASE_URL } = require('../config');
+const mode = require('./mode');
+let _workbenchRedirecting = false;
+
+function leaveDisabledWorkbench() {
+  clearMerchantSession();
+  if (_workbenchRedirecting) return;
+  _workbenchRedirecting = true;
+  wx.showToast({ title: '商品与订单由八方聚统一运营', icon: 'none', duration: 1800 });
+  setTimeout(() => {
+    const userProfile = '/' + ['pages', 'profile', 'profile'].join('/');
+    wx.reLaunch({ url: userProfile, complete: () => { _workbenchRedirecting = false; } });
+  }, 300);
+}
 
 function getToken() {
   try { return wx.getStorageSync('merchant_token') || ''; } catch (e) { return ''; }
@@ -24,6 +37,10 @@ function clearMerchantSession() {
 }
 
 function request(method, path, data) {
+  if (!mode.MERCHANT_WORKBENCH_ENABLED) {
+    leaveDisabledWorkbench();
+    return Promise.reject(new Error('商家工作台已关闭，请通过公司管理后台统一运营'));
+  }
   return new Promise((resolve, reject) => {
     wx.request({
       url: BASE_URL + path,
