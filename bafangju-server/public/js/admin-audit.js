@@ -44,6 +44,8 @@ const AUDIT_META = {
   'transfer.notify_rejected': ['alert', '转账回调验签/校验被拒', 'pay'],
   'transfer.notify_replay': ['info', '转账回调重放（已处理）', 'pay'],
   'transfer.notify_unknown_order': ['alert', '转账回调未知订单', 'pay'],
+  'transfer.stale_sweep': ['info', '超时转账查单兜底', 'pay'],
+  'transfer.stale_sweep_error': ['warn', '超时转账查单兜底单笔失败', 'pay'],
   'user.login_failed': ['info', '用户登录失败', 'user'],
   'user.login_locked': ['alert', '用户登录被限流', 'user'],
   'user.login_lock_triggered': ['warn', '用户登录失败锁定', 'user'],
