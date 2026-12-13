@@ -82,6 +82,17 @@ test('未配平台证书/密钥时明确拒绝（不作入账依据）', async (
   await assert.rejects(provider.verifyTransferNotify({ headers: {}, rawBody: '{}' }), /验签尚未接入/);
 });
 
+test('中间态状态（ACCEPTED/WAIT_USER_CONFIRM/TRANSFERING）放行不拒绝', async () => {
+  const { privateKey, apiV3Key, cfg } = fixture();
+  const provider = transfer.wechatTransferProvider(cfg, async () => ({}));
+  for (const state of ['ACCEPTED', 'WAIT_USER_CONFIRM', 'TRANSFERING']) {
+    const ts = Math.floor(Date.now() / 1000);
+    const notify = buildTransferNotify({ platformPrivateKey: privateKey, apiV3Key, ts, serial: 'PLAT01', state, eventType: `TRANSFER.${state}` });
+    const r = await provider.verifyTransferNotify({ ...notify, now: ts * 1000 });
+    assert.strictEqual(r.state, state);
+  }
+});
+
 test('非法状态（白名单外）拒绝', async () => {
   const { privateKey, apiV3Key, cfg } = fixture();
   const provider = transfer.wechatTransferProvider(cfg, async () => ({}));

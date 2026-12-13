@@ -18,6 +18,7 @@
  */
 const crypto = require('crypto');
 const fs = require('fs');
+const { audit } = require('../store');
 const pay = require('./pay');
 const withdraw = require('./withdraw');
 
@@ -156,6 +157,7 @@ function wechatTransferProvider(cfg, fetchImpl) {
       const body = JSON.stringify(bodyObj);
       const res = await f(BASE + urlPath, {
         method: 'POST',
+        signal: AbortSignal.timeout(15000),
         headers: {
           'Content-Type': 'application/json',
           Accept: 'application/json',
@@ -185,7 +187,10 @@ function wechatTransferProvider(cfg, fetchImpl) {
       const eventType = String(report.event_type || '');
       if (!eventType.toUpperCase().startsWith('TRANSFER.')) return { ignored: true, eventType };
       const state = String(resource.state || eventType.slice('TRANSFER.'.length)).toUpperCase();
-      if (!['SUCCESS', 'FAIL', 'CANCELLED', 'PROCESSING'].includes(state)) {
+      // 中间态（ACCEPTED/PROCESSING/WAIT_USER_CONFIRM/TRANSFERING）与终态（SUCCESS/FAIL/CANCELLED）
+      // 均为合规状态（与发放链路/查单 syncTransferState 终态口径一致）；仅非法状态拒绝。
+      const VALID_STATES = ['SUCCESS', 'FAIL', 'CANCELLED', 'PROCESSING', 'ACCEPTED', 'WAIT_USER_CONFIRM', 'TRANSFERING'];
+      if (!VALID_STATES.includes(state)) {
         throw new Error(`转账回调状态非法（state=${state}），已拒绝`);
       }
       return {
@@ -199,7 +204,7 @@ function wechatTransferProvider(cfg, fetchImpl) {
     /** 按商户单号查单（回执驱动：确认收款/失败退回以此为准） */
     async queryBill({ outBillNo }) {
       const urlPath = `/v3/fund-app/mch-transfer/transfer-bills/out-bill-no/${encodeURIComponent(outBillNo)}`;
-      const res = await f(BASE + urlPath, { headers: { Authorization: pay.buildAuthHeader(cfg, 'GET', urlPath, '') } });
+      const res = await f(BASE + urlPath, { signal: AbortSignal.timeout(15000), headers: { Authorization: pay.buildAuthHeader(cfg, 'GET', urlPath, '') } });
       return res.json();
     },
     /** 兼容旧调用名 */
@@ -355,6 +360,33 @@ function sweepQueuedTransfers(db) {
   return queued.length;
 }
 
+/**
+ * 超时待确认转账的查单兜底（真实通道，每分钟跑批）：
+ * expireStaleTransfers 在真实通道下只报 needsRemoteVerification、不自动退回（超时不能当失败）；
+ * 这里按原单号查单一次，以微信侧状态为准收口（SUCCESS→确认 / FAIL·CANCELLED→退回·重发）。
+ * 只查不提交、仅处理已超确认时限的在途单（dispatchState!=='queued' 排除尚未发出的队列单），每次最多 20 笔。
+ * 每笔内部有状态守卫与事务，重复触发幂等；单笔查单失败只记审计，不阻断其余单。
+ */
+async function sweepStaleTransfers(db, now = Date.now()) {
+  const provider = db._transferProvider;
+  if (!provider || provider.name !== 'wechat') return { checked: 0, paused: false };
+  if (db.switches.get('financialSafetyHold') === true) return { checked: 0, paused: true };
+  const stale = db.withdrawTransfers.where((t) => t.status === 'transferred_pending_confirm'
+    && t.dispatchState !== 'queued'
+    && t.confirmDeadline != null && Number(t.confirmDeadline) < now)
+    .slice(0, 20);
+  let checked = 0;
+  for (const t of stale) {
+    try {
+      await syncTransferState(db, { transferId: t.id });
+      checked += 1;
+    } catch (e) {
+      try { audit(db, 'system:cron', 'transfer.stale_sweep_error', { transferId: t.id, transferNo: t.transferNo || '', error: e.message }); } catch (_) { /* 审计失败不阻断 */ }
+    }
+  }
+  return { checked, paused: false };
+}
+
 function attachIfConfigured(db, env = process.env) {
   const provider = getTransferProvider(env);
   db._transferProvider = provider; // 路由层查单确认据此判断是否走真实通道（高-8）
@@ -422,5 +454,5 @@ module.exports = {
   getTransferProvider, wechatTransferProvider, mockTransferProvider, unconfiguredTransferProvider,
   wxTransferConfigFromEnv, transferChannelStatus, transferJsapiParams, attachIfConfigured, retryFailedTransfers,
   assertProductionTransferConfig, syncTransferState, queryTransferForReview, dispatchQueuedTransfer, sweepQueuedTransfers,
-  checkLiveReadiness,
+  checkLiveReadiness, sweepStaleTransfers,
 };

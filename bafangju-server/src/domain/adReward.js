@@ -911,13 +911,38 @@ function myRewardWithdrawals(db, userId) {
     }));
 }
 
+/**
+ * 超时待确认的广告奖励提现查单兜底（真实通道，每分钟跑批）：
+ * expireRewardWithdrawals 在真实通道下只报 needsRemoteVerification、不自动退回；
+ * 这里按原单号查单一次，以微信侧状态为准收口（SUCCESS→paid / FAIL·CANCELLED→退回余额）。
+ * 每笔内部有状态守卫与事务，重复触发幂等；单笔查单失败只记审计，不阻断其余单。
+ */
+async function sweepStaleRewardWithdrawals(db, now = Date.now()) {
+  const provider = db._transferProvider;
+  if (!provider || provider.name !== 'wechat') return { checked: 0, paused: false };
+  if (db.switches.get('financialSafetyHold') === true) return { checked: 0, paused: true };
+  const stale = db.rewardWithdrawals.where((w) => w.status === 'pending_confirm'
+    && w.confirmDeadline != null && Number(w.confirmDeadline) < now)
+    .slice(0, 20);
+  let checked = 0;
+  for (const w of stale) {
+    try {
+      await syncRewardWithdrawState(db, { withdrawalId: w.id });
+      checked += 1;
+    } catch (e) {
+      try { audit(db, 'system:cron', 'transfer.stale_sweep_error', { rewardWithdrawalId: w.id, error: e.message }); } catch (_) { /* 审计失败不阻断 */ }
+    }
+  }
+  return { checked, paused: false };
+}
+
 module.exports = {
   CHARGE_PRESETS_FEN,
   derivePricing, createVideo, reviewVideo, offlineVideo, listVideosAdmin, adminVideoView,
   listVideosForUser, productOfVideo, startWatch, reward, ipOf,
   cashInfo, grantCash, moveCash, submitRealname, validIdCard, ageFromIdCard,
   applyRewardWithdraw, autoPayRewardWithdraw, approveRewardWithdraw, payRewardWithdraw, rejectRewardWithdraw,
-  confirmRewardWithdraw, expireRewardWithdrawals, syncRewardWithdrawState,
+  confirmRewardWithdraw, expireRewardWithdrawals, syncRewardWithdrawState, sweepStaleRewardWithdrawals,
   markOfflinePayout, confirmOfflinePayout,
   listRewardWithdrawals, myRewardWithdrawals, taxFenFor, cumTaxFen,
 };

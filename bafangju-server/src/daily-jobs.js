@@ -30,6 +30,18 @@ module.exports = function createDailyJobs(ctx) {
     const ordersReleased = releaseExpiredOrders();
     // 重启后恢复尚未开始提交的持久化转账队列；未知状态绝不重发。
     require('./domain/transfer').sweepQueuedTransfers(db);
+    // 超时待确认转账 / 奖励查单兜底（真实通道）：按原单号查微信收口，幂等。只查不提交，每次最多 20 笔。
+    Promise.resolve()
+      .then(() => Promise.all([
+        require('./domain/transfer').sweepStaleTransfers(db),
+        require('./domain/adReward').sweepStaleRewardWithdrawals(db),
+      ]))
+      .then(([t, r]) => {
+        const staleTransfers = (t && t.checked) || 0, staleRewards = (r && r.checked) || 0;
+        if (staleTransfers || staleRewards) audit(db, 'system:cron', 'transfer.stale_sweep', { staleTransfers, staleRewardWithdrawals: staleRewards });
+      })
+      .catch((e) => audit(db, 'system:cron', 'transfer.stale_sweep_error', { error: e.message }))
+      .catch(() => { /* 兜底不阻断跑批 */ });
     // 微信真实支付需异步验签查单及关单，绝不只凭本地超时取消。
     if (typeof ctx.sweepExpiredWxOrders === 'function') {
       Promise.resolve().then(() => ctx.sweepExpiredWxOrders())

@@ -84,8 +84,8 @@ module.exports = function register(app, ctx) {
         audit(db, 'system', 'transfer.notify_unknown_order', { transferNo });
         return res.status(404).json({ code: 'FAIL', message: '转账记录不存在' });
       }
-      // 中间态（ACCEPTED/PROCESSING）：维持待确认，由查单/定时跑批收口
-      if (r.state === 'PROCESSING' || r.state === 'ACCEPTED') {
+      // 中间态（ACCEPTED/PROCESSING/WAIT_USER_CONFIRM/TRANSFERING）：维持待确认，由查单/定时跑批收口
+      if (['ACCEPTED', 'PROCESSING', 'WAIT_USER_CONFIRM', 'TRANSFERING'].includes(r.state)) {
         return res.json({ code: 'SUCCESS', message: 'ignored' });
       }
       // 幂等：非待确认转账直接 ack（重复回调 / 已由查单推进——回调与查单互不重复推进）
