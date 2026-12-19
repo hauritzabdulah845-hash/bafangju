@@ -76,24 +76,33 @@ test('mtab 伪底栏：4 个主页面注册并挂载，组件用 redirectTo 平�
   }
 });
 
-test('角色并存：用户「我的」有商家工作台入口，按登录态分流；app.js 恢复商家身份', () => {
+test('公司单品牌自营：顾客端隐藏商家工作台，商品类目与统一订单链路仍保留', () => {
+  const mode = read(path.join(USER, 'utils/mode.js'));
+  assert.match(mode, /const MERCHANT_ENTRIES_ENABLED = false/);
+  assert.match(mode, /const MERCHANT_WORKBENCH_ENABLED = false/);
+  const subMode = read(path.join(SUBPKG, 'utils/mode.js'));
+  assert.match(subMode, /const MERCHANT_WORKBENCH_ENABLED = false/, '商家分包必须读取相同的关闭开关');
   const wxml = read(path.join(USER, 'pages/profile/profile.wxml'));
-  assert.match(wxml, /goMerchant/, '我的页缺少商家工作台入口');
-  assert.ok(!wxml.includes('entry/entry'), '致命-8：我的页不得再引用已删除的入驻页（自营提审呈现）');
+  assert.match(wxml, /showMerchantServices/, '商家服务卡应受经营模式控制');
+  assert.ok(!wxml.includes('entry/entry'), '「我的」页不得出现第三方入驻申请');
   const js = read(path.join(USER, 'pages/profile/profile.js'));
-  assert.match(js, /isMerchant/, '需要按商家登录态分流');
-  assert.match(js, /\/subpkg-merchant\/pages\/index\/index/, '已登录商家应直达工作台');
-  assert.match(js, /\/subpkg-merchant\/pages\/login\/login/, '未登录应去商家登录页');
-  // 商家身份存独立 storage key，与用户 token 互不覆盖
-  assert.match(js, /merchant_token/, '商家登录态应读 merchant_token');
+  assert.match(js, /showMerchantServices: mode\.MERCHANT_WORKBENCH_ENABLED/);
+  assert.match(js, /if \(!mode\.MERCHANT_WORKBENCH_ENABLED\)/, '工作台跳转必须受统一开关拦截');
+  const merchantApi = read(path.join(SUBPKG, 'utils/api.js'));
+  assert.match(merchantApi, /if \(!mode\.MERCHANT_WORKBENCH_ENABLED\)/, '直接打开商家分包也不能继续调用经营接口');
+  const home = read(path.join(USER, 'pages/index/index.js'));
+  assert.match(home, /api\.get\('\/api\/products'/, '自营首页仍应读取商品列表');
+  assert.match(home, /const categories = \(d\.categories \|\| \[\]\)\.map/, '餐饮、酒店等商品类目仍应正常展示');
+  const orders = read(path.join(USER, 'pages/orders/orders.wxml'));
+  assert.match(orders, /八方聚官方自营/, '顾客订单显示统一公司经营主体');
   const appjs = read(path.join(USER, 'app.js'));
-  assert.match(appjs, /merchantId/, 'app.js 应恢复商家 globalData');
+  assert.match(appjs, /merchantId/, '历史商家会话兼容清理/恢复逻辑仍保留');
 });
 
 test('商家登录成功用 redirectTo 保留用户页面栈（不得 reLaunch 清掉顾客端）', () => {
   const login = read(path.join(SUBPKG, 'pages/login/login.js'));
-  assert.match(login, /wx\.redirectTo\(\{ url: '\/subpkg-merchant\/pages\/index\/index'/);
-  assert.ok(!login.includes('wx.reLaunch('), 'reLaunch 会清空用户端页面栈，合并后禁用');
+  assert.match(login, /wx\.redirectTo\(\{ url: '\/subpkg-merchant\/pages\/index\/index'/, '正常登录仍应保留顾客端页面栈');
+  assert.match(login, /if \(!mode\.MERCHANT_WORKBENCH_ENABLED\)[\s\S]*?wx\.reLaunch/, '关闭工作台时才清栈返回用户端');
   // 双身份并存：商家 storage 与用户 storage 是不同的 key
   assert.ok(login.includes("wx.setStorageSync('merchantId'"), '商家身份应写 merchant key');
 });

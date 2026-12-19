@@ -35,6 +35,12 @@ Page({
     }
   },
   onShow() {
+    if (!mode.MERCHANT_WORKBENCH_ENABLED) {
+      api.clearMerchantSession();
+      wx.showToast({ title: '商家工作台已关闭，由公司统一运营', icon: 'none' });
+      wx.reLaunch({ url: '/' + ['pages', 'profile', 'profile'].join('/') });
+      return;
+    }
     // 自动跳回工作台必须同时具备 merchantId 与 token：
     // 只看 merchantId 会与 401 兜底形成互跳死循环（token 已被服务端轮换/重置时）
     const token = wx.getStorageSync('merchant_token');
