@@ -191,7 +191,7 @@ async function uploadSlotBookImage(input) {
   if (pv) {
     // 5:2 通栏预览（用户端首页轮播实际裁切口径），避免方图上传后被裁掉大半却看不出来
     pv.innerHTML = `<div style="margin-top:8px">
-      <img src="${escHtml(r.url)}" alt="素材预览" style="width:240px;height:96px;object-fit:cover;border-radius:8px;display:block;border:1px solid #eee" onload="slotBookImgLoaded(this)">
+      <img src="${escHtml(r.url)}" alt="素材预览" style="width:240px;height:96px;object-fit:cover;border-radius:8px;display:block;border:1px solid #eee" data-img-load="slotBookImgLoaded" data-args='["$el"]'>
       <div id="slotBookImgInfo" class="muted" style="font-size:11px;margin-top:4px"></div></div>`;
   }
   toast('素材已上传');

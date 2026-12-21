@@ -22,10 +22,10 @@
     <input id="loginUser" class="inp" type="text" placeholder="商家账号" autocomplete="username">
     <div class="pwd-field">
       <input id="loginPass" class="inp" type="password" placeholder="密码" autocomplete="current-password">
-      <button type="button" class="eye-btn" onclick="togglePassEye(this)" aria-label="显示密码"></button>
+      <button type="button" class="eye-btn" data-act="togglePassEye" data-args='["$el"]' aria-label="显示密码"></button>
     </div>
     <div id="loginErr" class="login-err"></div>
-    <button id="loginBtn" class="btn-primary btn-block" onclick="doLogin()">登 录</button>
+    <button id="loginBtn" class="btn-primary btn-block" data-act="doLogin">登 录</button>
     <div class="login-tip">还没有账号？商家入驻请线下联系平台运营开通（电话/微信：17769217615，工作时间 9:00–18:00），账号与初始密码由平台线下统一分配</div>
     <div class="filing-h5" data-filing></div>
   </div>
@@ -49,11 +49,11 @@
   </div>
 
   <div class="tabbar" id="tabbar">
-    <div class="tab" data-tab="home" onclick="switchTab('home')"><div class="tab-ic ic-work"></div><div class="tab-tx">工作台</div></div>
-    <div class="tab" data-tab="verify" onclick="switchTab('verify')"><div class="tab-ic ic-verify"></div><div class="tab-tx">核销</div></div>
-    <div class="tab" data-tab="products" onclick="switchTab('products')"><div class="tab-ic ic-box"></div><div class="tab-tx">商品</div></div>
-    <div class="tab" data-tab="orders" onclick="switchTab('orders')"><div class="tab-ic ic-orders"></div><div class="tab-tx">订单</div></div>
-    <div class="tab" data-tab="me" onclick="switchTab('me')"><div class="tab-ic ic-user"></div><div class="tab-tx">我的</div></div>
+    <div class="tab" data-tab="home" data-act="switchTab" data-args='["home"]'><div class="tab-ic ic-work"></div><div class="tab-tx">工作台</div></div>
+    <div class="tab" data-tab="verify" data-act="switchTab" data-args='["verify"]'><div class="tab-ic ic-verify"></div><div class="tab-tx">核销</div></div>
+    <div class="tab" data-tab="products" data-act="switchTab" data-args='["products"]'><div class="tab-ic ic-box"></div><div class="tab-tx">商品</div></div>
+    <div class="tab" data-tab="orders" data-act="switchTab" data-args='["orders"]'><div class="tab-ic ic-orders"></div><div class="tab-tx">订单</div></div>
+    <div class="tab" data-tab="me" data-act="switchTab" data-args='["me"]'><div class="tab-ic ic-user"></div><div class="tab-tx">我的</div></div>
   </div>
 </div>
 

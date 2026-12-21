@@ -7,7 +7,8 @@
  * ① admin.html 不再残留内联样式/内联脚本；
  * ② 所有引用的 css/js 文件真实存在；
  * ③ 跨文件顶层声明无重名（否则浏览器直接 SyntaxError 或静默覆盖）；
- * ④ 所有 data-act 与内联 onclick 目标均为顶层 function（事件委托用 window[act] 分发）；
+ * ④ 所有 data-act 目标均为顶层 function（事件委托用 window[act] 分发）；
+ * ④b 零内联事件属性（严格 CSP 前提，2026-12 登录事故防回归）；
  * ⑤ 按引入顺序拼接的 JS 仍是合法脚本（拆分未破坏语法）；
  * ⑥ CSS 中用到的自定义属性均已在 admin-base.css 定义。
  */
@@ -58,23 +59,6 @@ function collectTopLevel(codeList) {
 }
 
 const { fns: topFns, lexicals: topLexicals } = collectTopLevel(jsCode);
-
-/** 从内联事件属性里取出被调用的标识符（排除关键字与字符串字面量） */
-const JS_KEYWORDS = new Set([
-  'if', 'else', 'for', 'while', 'do', 'return', 'function', 'typeof', 'new', 'await',
-  'this', 'true', 'false', 'null', 'undefined', 'event', 'window', 'document',
-]);
-
-function extractHandlerCalls(handler) {
-  // 去掉字符串字面量，避免把参数里的文字当成函数名
-  const cleaned = handler.replace(/'[^']*'|"[^"]*"/g, '""');
-  const out = new Set();
-  for (const m of cleaned.matchAll(/([A-Za-z_$][\w$]*)\s*\(/g)) {
-    if (JS_KEYWORDS.has(m[1])) continue;
-    out.add(m[1]);
-  }
-  return [...out];
-}
 
 test('admin.html 不再残留内联样式与内联脚本', () => {
   const inlineStyle = /<style[^>]*>[\s\S]*?<\/style>/.test(html);
@@ -127,20 +111,16 @@ test('所有 data-act 目标均为顶层 function（事件委托经 window[act] 
   assert.deepStrictEqual(missing, [], `以下 data-act 目标不是顶层 function，点击将静默失效：${missing.join(', ')}`);
 });
 
-test('所有内联 onclick / onchange / onkeydown 目标均为顶层 function', () => {
+test('admin.html 与外置 JS 零内联事件处理器（严格 CSP 前提，2026-12 登录事故防回归）', () => {
+  // 页面交互已全部改为 data-* 属性 + document 级委托（admin-core.js 分发），
+  // 严格 CSP（script-src 无 unsafe-inline）下内联 on* 会被浏览器整体拦截。
   const sources = [html, ...jsCode];
-  const missing = new Set();
-  let total = 0;
+  const hits = [];
   for (const src of sources) {
-    for (const m of src.matchAll(/\son(?:click|change|keydown|input|submit)\s*=\s*"([^"]*)"/g)) {
-      for (const name of extractHandlerCalls(m[1])) {
-        total += 1;
-        if (!topFns.has(name)) missing.add(name);
-      }
-    }
+    for (const m of src.matchAll(/\son(?:click|change|keydown|input|submit|load|error|focus|blur)\s*=/gi)) hits.push(m[0].trim());
   }
-  assert.ok(total >= 40, `内联事件处理器解析异常：${total}`);
-  assert.deepStrictEqual([...missing].sort(), [], `以下内联事件目标不是顶层 function：${[...missing].sort().join(', ')}`);
+  assert.deepStrictEqual(hits, [],
+    `admin 页面栈仍存在内联事件属性（严格 CSP 下会被点死）：${[...new Set(hits)].join('、')}`);
 });
 
 test('按引入顺序拼接的 JS 仍是合法脚本（拆分未破坏语法）', () => {

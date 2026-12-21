@@ -36,13 +36,15 @@ app.set('trust proxy', process.env.TRUST_PROXY === '1' ? 1 : false);
 app.disable('x-powered-by');
 // ---------- 安全响应头（H1）----------
 // 全局基线：nosniff + frame-deny + strict-origin referer。HTML 按路径叠加 CSP：
-// - admin.html / merchant.html：严格 CSP，仅加载本站脚本/样式；
-//   ⚠️ script-src 必须保留 'unsafe-inline'：这两个页面的交互全部依赖内联事件处理器
-//   （onclick/onkeydown 等，admin.html 167 处），去掉会把登录按钮等全部点死（2026-12 事故）；
-//   数据渲染的 XSS 防护由 js/html-escape.js 的 escHtml 统一转义兜底；
+// - admin.html / merchant.html：严格 CSP，仅加载本站脚本/样式，**脚本不允许内联**。
+//   ⚠️ 不要给 script-src 加 'unsafe-inline'：这两个页面的交互已全部改为数据属性 +
+//   事件委托（data-act/data-input/data-change/data-enter + admin-core/merchant-core 分发），
+//   内联 on* 属性与 javascript: 链接已清零（test/csp-inline-handlers.test.js 锁定）。
+//   历史事故：2026-12 曾出现「CSP 收紧但页面仍用内联 onclick」，登录按钮被浏览器
+//   整体拦截、点了毫无反应；页面写法与 CSP 必须成对演进，见该测试文件头注释；
 // - site/index.html / 根路径：中位 CSP，保留内联导航脚本（营销页），但仍封禁外部脚本；
 // - API：不下发 CSP（返回 JSON），但 nosniff 必须保留。
-const CSP_STRICT = "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self'; font-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'";
+const CSP_STRICT = "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self'; font-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'";
 const CSP_SITE = "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self'; font-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'";
 const CSP_LIST = [
   { match: (p) => p === '/admin.html' || p.startsWith('/admin.html?'), csp: CSP_STRICT },

@@ -76,7 +76,7 @@ async function loadCatalog() {
       <td><input type="number" step="0.01" min="0.01" max="0.99" style="width:90px;padding:4px;" id="r_${c.id}" value="${c.r}">
           <button class="sm ghost" data-act="updateCategoryR" data-id="${escHtml(c.id)}">修改 r</button>
           <button class="sm plain" data-act="pickCatIcon" data-id="${escHtml(c.id)}">换图标</button>
-          <input type="file" id="caticon_${escHtml(c.id)}" accept="image/png,image/jpeg,image/webp" style="display:none" onchange="uploadCatIcon(this,'${escHtml(c.id)}')"></td></tr>`).join('')
+          <input type="file" id="caticon_${escHtml(c.id)}" accept="image/png,image/jpeg,image/webp" style="display:none" data-change="uploadCatIcon" data-args="${escHtml(JSON.stringify(['$el', String(c.id)]))}"></td></tr>`).join('')
     || '<tr><td colspan="5"><div class="empty"><div class="e-icon">🗂️</div>还没有类目，先在上方新增一个</div></td></tr>';
   const msel = document.getElementById('prodMerchant');
   if (msel && msel.options.length <= 1 && merchants.length) {
@@ -229,9 +229,9 @@ function renderDetailImages(form) {
   list.innerHTML = DETAIL_IMAGE_FORMS[form].map((url, i, all) => `
     <div class="detail-image-item"><img src="${escHtml(url)}" alt="详情图 ${i + 1}">
       <span>第 ${i + 1} 张</span>
-      <button class="sm plain" onclick="moveDetailImage('${form}',${i},-1)" ${i === 0 ? 'disabled' : ''}>上移</button>
-      <button class="sm plain" onclick="moveDetailImage('${form}',${i},1)" ${i === all.length - 1 ? 'disabled' : ''}>下移</button>
-      <button class="sm plain" onclick="removeDetailImage('${form}',${i})">移除</button></div>`).join('');
+      <button class="sm plain" data-act="moveDetailImage" data-args="${escHtml(JSON.stringify([String(form), i, -1]))}" ${i === 0 ? 'disabled' : ''}>上移</button>
+      <button class="sm plain" data-act="moveDetailImage" data-args="${escHtml(JSON.stringify([String(form), i, 1]))}" ${i === all.length - 1 ? 'disabled' : ''}>下移</button>
+      <button class="sm plain" data-act="removeDetailImage" data-args="${escHtml(JSON.stringify([String(form), i]))}">移除</button></div>`).join('');
   syncProductLivePreview(form);
 }
 function moveDetailImage(form, index, direction) {
@@ -462,7 +462,8 @@ function editProduct(id) {
   syncProductLivePreview('edit');
 }
 function closeEditProduct(event) {
-  if (event && event.target !== event.currentTarget) return;
+  // 遮罩点击关闭：委托模式下 currentTarget 是 document，须与遮罩元素本身比对
+  if (event && event.target !== document.getElementById('editProductDrawer')) return;
   EDIT_FORM_VERSION++;
   EDIT_PRODUCT_ID = '';
   closeDrawer('editProductDrawer', event);
@@ -576,8 +577,4 @@ async function reviewProduct(id, approved) {
   const res = await post('/api/admin/catalog/products/review', { productId: String(id), approved, note: note.trim() });
   res.error ? toast('失败：' + res.error, 'err') : toast(approved ? '已通过，商品上架' : '已驳回');
   loadCatalog();
-}
-// 弹窗内容区点击不冒泡到遮罩层；内联事件目标必须是顶层函数（见 admin-split.test.js）
-function stopPropagation(event) {
-  if (event && typeof event.stopPropagation === 'function') event.stopPropagation();
 }

@@ -8,7 +8,7 @@ let MERCHANT = { id: localStorage.getItem('bfj_merchant_id') || '', name: localS
 // escHtml 由 js/html-escape.js 提供（共享真源）
 
 // 商品/封面图兜底：素材被删或上传中断时显示占位块，而不是浏览器默认的破图图标。
-// 用法：<img class="thumb" src="..." alt="" onerror="imgFallback(this,'🛍️','thumb-ph')">
+// 用法（CSP 禁止内联 onerror，改由委托分发）：<img class="thumb" src="..." alt="" data-img-error="imgFallback" data-args='["$el","🛍️","thumb-ph"]'>
 function imgFallback(img, emoji, phClass) {
   const ph = document.createElement('span');
   ph.className = phClass || 'thumb-ph';
@@ -44,6 +44,63 @@ function toast(msg, type = 'ok') {
   if (type === 'err') el.style.background = 'rgba(197,34,31,.92)';
   box.appendChild(el);
   setTimeout(() => { el.style.opacity = '0'; el.style.transition = 'opacity .3s'; setTimeout(() => el.remove(), 320); }, 2400);
+}
+
+// ---------- 事件委托（与 admin-core.js 同款：CSP 禁止内联 on*，2026-12 登录事故防回归） ----------
+//   data-act 点击 / data-input input / data-change change / data-enter 回车
+//   data-img-load / data-img-error 图片 load、error（捕获阶段）
+//   data-args JSON 数组精确还原实参类型；token：$el=元素 $event=事件 $checked=元素.checked
+//   兼容 data-id/data-p1/p2 旧约定；目标必须是顶层 function（window[act] 可达）
+const castArg = (v) => (v === 'true' ? true : v === 'false' ? false : v);
+function actArgs(el, event, attr) {
+  const own = el.getAttribute(attr + '-args');
+  const raw = own !== null ? own : el.dataset.args;
+  if (raw !== undefined && raw !== null) {
+    try {
+      return JSON.parse(raw).map((a) => (
+        a === '$el' ? el : a === '$event' ? event : a === '$checked' ? el.checked : a
+      ));
+    } catch (err) {
+      console.error('data-args 解析失败：', raw, err);
+      return null;
+    }
+  }
+  const out = [];
+  if (el.dataset.id !== undefined) out.push(castArg(el.dataset.id));
+  if (el.dataset.p1 !== undefined) out.push(castArg(el.dataset.p1));
+  if (el.dataset.p2 !== undefined) out.push(castArg(el.dataset.p2));
+  return out;
+}
+function dispatchAct(el, event, attr) {
+  const name = el.getAttribute(attr);
+  const fn = window[name];
+  if (typeof fn !== 'function') { console.error('事件委托目标不是顶层 function：', name); return; }
+  const args = actArgs(el, event, attr);
+  if (args === null) return;
+  fn(...args);
+}
+function bindDelegate(attr, eventName) {
+  document.addEventListener(eventName, (e) => {
+    const el = e.target && e.target.closest ? e.target.closest('[' + attr + ']') : null;
+    if (!el) return;
+    if (attr === 'data-act') e.preventDefault(); // a[href] 等不触发默认跳转
+    dispatchAct(el, e, attr);
+  });
+}
+bindDelegate('data-act', 'click');
+bindDelegate('data-input', 'input');
+bindDelegate('data-change', 'change');
+document.addEventListener('keydown', (e) => {
+  if (e.key !== 'Enter') return;
+  const el = e.target && e.target.closest ? e.target.closest('[data-enter]') : null;
+  if (!el) return;
+  dispatchAct(el, e, 'data-enter');
+});
+for (const pair of [['load', 'data-img-load'], ['error', 'data-img-error']]) {
+  document.addEventListener(pair[0], (e) => {
+    const el = e.target;
+    if (el && el.nodeType === 1 && el.hasAttribute(pair[1])) dispatchAct(el, e, pair[1]);
+  }, true);
 }
 
 // ---------- API ----------
@@ -146,7 +203,7 @@ function openSub(sub) {
 function closeSub() { switchTab(curTab); }
 
 function subHeadHtml(title) {
-  return `<div class="sub-head"><div class="sub-back" onclick="closeSub()">‹ 返回</div><div class="sub-title">${escHtml(title)}</div></div>`;
+  return `<div class="sub-head"><div class="sub-back" data-act="closeSub">‹ 返回</div><div class="sub-title">${escHtml(title)}</div></div>`;
 }
 
 // ---------- 图片上传（商品图 / 广告素材） ----------

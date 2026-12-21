@@ -20,8 +20,8 @@ async function loadHome() {
       <div class="stat-grid">
         <div class="stat-card"><div class="stat-num">${ov.couponValid || 0}<span style="font-size:13px;color:#999;font-weight:400"> / ${ov.couponCount || 0}</span></div><div class="stat-label">发放中券 / 总券数</div></div>
         <div class="stat-card"><div class="stat-num">${ov.redeemedCount || 0}</div><div class="stat-label">累计核销</div></div>
-        <div class="stat-card" onclick="switchTab('orders')" style="cursor:pointer"><div class="stat-num orange">${ov.pendingShip || 0}</div><div class="stat-label">待发货订单 ›</div></div>
-        <div class="stat-card" onclick="switchTab('orders')" style="cursor:pointer"><div class="stat-num orange">${ov.pendingVerify || 0}</div><div class="stat-label">待核销订单 ›</div></div>
+        <div class="stat-card" data-act="switchTab" data-args='["orders"]' style="cursor:pointer"><div class="stat-num orange">${ov.pendingShip || 0}</div><div class="stat-label">待发货订单 ›</div></div>
+        <div class="stat-card" data-act="switchTab" data-args='["orders"]' style="cursor:pointer"><div class="stat-num orange">${ov.pendingVerify || 0}</div><div class="stat-label">待核销订单 ›</div></div>
       </div>
       <div class="card" style="margin-top:12px">
         <div class="row-between"><b>近 7 日核销趋势</b><span class="t-weak">单位：笔</span></div>
@@ -32,14 +32,14 @@ async function loadHome() {
       <div class="card">
         <b>快捷操作</b>
         <div class="quick-grid" style="margin-top:10px">
-          <div class="quick-item" onclick="switchTab('verify')"><div class="qi">✅</div><div class="qt">去核销</div></div>
-          <div class="quick-item" onclick="switchTab('products')"><div class="qi">📦</div><div class="qt">传商品</div></div>
-          <div class="quick-item" onclick="openSub('coupons')"><div class="qi">🎟️</div><div class="qt">发优惠券</div></div>
-          <div class="quick-item" onclick="openSub('withdraw')"><div class="qi">💰</div><div class="qt">提现</div></div>
+          <div class="quick-item" data-act="switchTab" data-args='["verify"]'><div class="qi">✅</div><div class="qt">去核销</div></div>
+          <div class="quick-item" data-act="switchTab" data-args='["products"]'><div class="qi">📦</div><div class="qt">传商品</div></div>
+          <div class="quick-item" data-act="openSub" data-args='["coupons"]'><div class="qi">🎟️</div><div class="qt">发优惠券</div></div>
+          <div class="quick-item" data-act="openSub" data-args='["withdraw"]'><div class="qi">💰</div><div class="qt">提现</div></div>
         </div>
       </div>`;
   } catch (e) {
-    el.innerHTML = `<div class="muted-empty">加载失败：${escHtml(e.message)}<br><br><button class="btn-outline" onclick="loadHome()">重试</button></div>`;
+    el.innerHTML = `<div class="muted-empty">加载失败：${escHtml(e.message)}<br><br><button class="btn-outline" data-act="loadHome">重试</button></div>`;
   }
 }
 
@@ -54,7 +54,7 @@ function renderVerify() {
       <input id="vfCode" class="inp" type="text" placeholder="请输入核销码" autocomplete="off">
       <div class="form-label">实际消费金额（元）</div>
       <input id="vfAmount" class="inp" type="number" inputmode="decimal" placeholder="0.00" min="0" step="0.01">
-      <button id="vfBtn" class="btn-primary btn-block" onclick="doRedeem()">确认核销</button>
+      <button id="vfBtn" class="btn-primary btn-block" data-act="doRedeem">确认核销</button>
       <div id="vfResult"></div>
     </div>
     <div class="card">
@@ -100,7 +100,7 @@ async function loadProducts() {
     P.cats = cats || []; P.list = list || [];
     renderProducts();
   } catch (e) {
-    el.innerHTML = `<div class="muted-empty">加载失败：${escHtml(e.message)}<br><br><button class="btn-outline" onclick="loadProducts()">重试</button></div>`;
+    el.innerHTML = `<div class="muted-empty">加载失败：${escHtml(e.message)}<br><br><button class="btn-outline" data-act="loadProducts">重试</button></div>`;
   }
 }
 
@@ -122,7 +122,7 @@ function renderProducts() {
   const listHtml = P.list.length ? P.list.map((p) => `
     <div class="list-item">
       <div class="row-flex">
-        ${p.imageUrl ? `<img class="thumb" src="${escHtml(p.imageUrl)}" alt="" onerror="imgFallback(this,'🛍️','thumb-ph')">` : '<span class="thumb-ph">🛍️</span>'}
+        ${p.imageUrl ? `<img class="thumb" src="${escHtml(p.imageUrl)}" alt="" data-img-error="imgFallback" data-args='["$el","🛍️","thumb-ph"]'>` : '<span class="thumb-ph">🛍️</span>'}
         <div class="col-flex">
           <div class="row-between"><span class="li-title">${escHtml(p.name)}</span>${productStatusHtml(p)}</div>
           <div class="li-sub">售价 ${yuan(p.priceFen)} · 成本 ${yuan(p.costFen)} · ${p.deliveryType === 'store' ? '到店自提/核销' : '快递到家'}</div>
@@ -130,7 +130,7 @@ function renderProducts() {
           ${p.sellingPoint ? `<div class="li-sub" style="color:#8F1F26">${escHtml(p.sellingPoint)}</div>` : ''}
           ${p.description ? `<div class="li-sub product-desc-preview">${escHtml(p.description)}</div>` : ''}
           ${p.status === 'rejected' && p.reviewReason ? `<div class="li-sub" style="color:#C5221F">驳回原因：${escHtml(p.reviewReason)}</div>` : ''}
-          <div class="li-actions"><button class="btn-outline btn-sm" onclick="editProduct('${escHtml(p.id)}')">修改重提</button></div>
+          <div class="li-actions"><button class="btn-outline btn-sm" data-act="editProduct" data-args="${escHtml(JSON.stringify([String(p.id)]))}">修改重提</button></div>
         </div>
       </div>
     </div>`).join('') : '<div class="muted-empty">还没有商品，在上方提交第一个</div>';
@@ -175,12 +175,12 @@ function renderProducts() {
       </select>
       <div class="form-label">商品图</div>
       <div class="img-picker">
-        <div id="pdImgBox">${P.imageUrl ? `<img class="img-preview" src="${escHtml(P.imageUrl)}" alt="" onerror="imgFallback(this,'🖼️','thumb-ph')">` : ''}</div>
-        <div class="img-btn" id="pdImgBtn" onclick="pickProductImage()">＋</div>
+        <div id="pdImgBox">${P.imageUrl ? `<img class="img-preview" src="${escHtml(P.imageUrl)}" alt="" data-img-error="imgFallback" data-args='["$el","🖼️","thumb-ph"]'>` : ''}</div>
+        <div class="img-btn" id="pdImgBtn" data-act="pickProductImage">＋</div>
       </div>
       <div style="display:flex;gap:10px;margin-top:16px">
-        <button id="pdSubmit" class="btn-primary" style="flex:1" onclick="submitProduct()">${editing ? '保存并重新提交审核' : '提交审核'}</button>
-        ${editing ? '<button class="btn-gray" onclick="cancelEditProduct()">取消</button>' : ''}
+        <button id="pdSubmit" class="btn-primary" style="flex:1" data-act="submitProduct">${editing ? '保存并重新提交审核' : '提交审核'}</button>
+        ${editing ? '<button class="btn-gray" data-act="cancelEditProduct">取消</button>' : ''}
       </div>
       <div class="t-weak" style="margin-top:10px">提交后平台审核通过才会上架；修改在售商品会重新进入审核。</div>
     </div>
@@ -195,7 +195,7 @@ function pickProductImage() {
     btn.textContent = '＋';
     if (err) { toast(err.message, 'err'); return; }
     P.imageUrl = url;
-    document.getElementById('pdImgBox').innerHTML = `<img class="img-preview" src="${escHtml(url)}" alt="" onerror="imgFallback(this,'🖼️','thumb-ph')">`;
+    document.getElementById('pdImgBox').innerHTML = `<img class="img-preview" src="${escHtml(url)}" alt="" data-img-error="imgFallback" data-args='["$el","🖼️","thumb-ph"]'>`;
   });
 }
 
@@ -287,7 +287,7 @@ async function loadOrders() {
     O.list = (await apiGet('/api/merchant/orders')) || [];
     renderOrders();
   } catch (e) {
-    el.innerHTML = `<div class="muted-empty">加载失败：${escHtml(e.message)}<br><br><button class="btn-outline" onclick="loadOrders()">重试</button></div>`;
+    el.innerHTML = `<div class="muted-empty">加载失败：${escHtml(e.message)}<br><br><button class="btn-outline" data-act="loadOrders">重试</button></div>`;
   }
 }
 
@@ -311,14 +311,14 @@ function renderOrders() {
              <select id="shipCo" class="inp" style="flex:1.2;margin-bottom:0">${SHIP_COMPANIES.map((c) => `<option>${c}</option>`).join('')}</select>
              <input id="shipNo" class="inp" style="flex:1.6;margin-bottom:0" placeholder="快递单号">
            </div>
-           <div class="li-actions"><button class="btn-primary btn-sm" onclick="doShip('${escHtml(o.id)}')">确认发货</button><button class="btn-gray btn-sm" onclick="cancelOrderForm()">取消</button></div>`
-        : `<div class="li-actions"><button class="btn-outline btn-sm" onclick="startShip('${escHtml(o.id)}')">发货</button></div>`;
+           <div class="li-actions"><button class="btn-primary btn-sm" data-act="doShip" data-args="${escHtml(JSON.stringify([String(o.id)]))}">确认发货</button><button class="btn-gray btn-sm" data-act="cancelOrderForm">取消</button></div>`
+        : `<div class="li-actions"><button class="btn-outline btn-sm" data-act="startShip" data-args="${escHtml(JSON.stringify([String(o.id)]))}">发货</button></div>`;
     } else if (o.status === 'paid' && o.deliveryType === 'store') {
       action = O.verifyId === o.id
         ? `<div class="divider"></div>
            <input id="ovfCode" class="inp" placeholder="输入用户出示的核销码">
-           <div class="li-actions"><button class="btn-primary btn-sm" onclick="doOrderVerify('${escHtml(o.id)}')">确认核销</button><button class="btn-gray btn-sm" onclick="cancelOrderForm()">取消</button></div>`
-        : `<div class="li-actions"><button class="btn-outline btn-sm" onclick="startOrderVerify('${escHtml(o.id)}')">核销</button></div>`;
+           <div class="li-actions"><button class="btn-primary btn-sm" data-act="doOrderVerify" data-args="${escHtml(JSON.stringify([String(o.id)]))}">确认核销</button><button class="btn-gray btn-sm" data-act="cancelOrderForm">取消</button></div>`
+        : `<div class="li-actions"><button class="btn-outline btn-sm" data-act="startOrderVerify" data-args="${escHtml(JSON.stringify([String(o.id)]))}">核销</button></div>`;
     }
     return `<div class="list-item">
       <div class="row-between"><span class="li-title">${escHtml(o.productName || o.productId)}</span><span class="tag ${tagCls}">${statusText}</span></div>
@@ -330,9 +330,9 @@ function renderOrders() {
 
   el.innerHTML = `
     <div class="seg">
-      <div class="seg-item ${O.tab === 'pending' ? 'on' : ''}" onclick="setOrderTab('pending')">待处理</div>
-      <div class="seg-item ${O.tab === 'done' ? 'on' : ''}" onclick="setOrderTab('done')">已完成</div>
-      <div class="seg-item ${O.tab === 'all' ? 'on' : ''}" onclick="setOrderTab('all')">全部</div>
+      <div class="seg-item ${O.tab === 'pending' ? 'on' : ''}" data-act="setOrderTab" data-args='["pending"]'>待处理</div>
+      <div class="seg-item ${O.tab === 'done' ? 'on' : ''}" data-act="setOrderTab" data-args='["done"]'>已完成</div>
+      <div class="seg-item ${O.tab === 'all' ? 'on' : ''}" data-act="setOrderTab" data-args='["all"]'>全部</div>
     </div>
     ${listHtml}`;
 }
@@ -384,14 +384,14 @@ async function loadMe() {
       </div>
     </div>
     <div class="card">
-      <div class="menu-item" onclick="openSub('earnings')"><span>收益明细</span><span class="menu-arrow">›</span></div>
-      <div class="menu-item" onclick="openSub('withdraw')"><span>提现</span><span class="menu-arrow">›</span></div>
-      <div class="menu-item" onclick="openSub('coupons')"><span>优惠券</span><span class="menu-arrow">›</span></div>
-      <div class="menu-item" onclick="openSub('ads')"><span>轮播广告</span><span class="menu-arrow">›</span></div>
-      <div class="menu-item" onclick="openSub('adVideos')"><span>视频广告</span><span class="menu-arrow">›</span></div>
-      <div class="menu-item" onclick="openSub('shop')"><span>门店资料</span><span class="menu-arrow">›</span></div>
-      <div class="menu-item" onclick="openSub('password')"><span>修改密码</span><span class="menu-arrow">›</span></div>
-      <div class="menu-item" onclick="logout()" style="color:#C5221F"><span>退出登录</span><span class="menu-arrow">›</span></div>
+      <div class="menu-item" data-act="openSub" data-args='["earnings"]'><span>收益明细</span><span class="menu-arrow">›</span></div>
+      <div class="menu-item" data-act="openSub" data-args='["withdraw"]'><span>提现</span><span class="menu-arrow">›</span></div>
+      <div class="menu-item" data-act="openSub" data-args='["coupons"]'><span>优惠券</span><span class="menu-arrow">›</span></div>
+      <div class="menu-item" data-act="openSub" data-args='["ads"]'><span>轮播广告</span><span class="menu-arrow">›</span></div>
+      <div class="menu-item" data-act="openSub" data-args='["adVideos"]'><span>视频广告</span><span class="menu-arrow">›</span></div>
+      <div class="menu-item" data-act="openSub" data-args='["shop"]'><span>门店资料</span><span class="menu-arrow">›</span></div>
+      <div class="menu-item" data-act="openSub" data-args='["password"]'><span>修改密码</span><span class="menu-arrow">›</span></div>
+      <div class="menu-item" data-act="logout" style="color:#C5221F"><span>退出登录</span><span class="menu-arrow">›</span></div>
     </div>
     <div class="t-weak" style="text-align:center;margin-top:14px">八方聚商家端 H5 · 绑定收款微信请在微信小程序中完成</div>
     <div class="filing-h5" data-filing></div>`;
@@ -449,7 +449,7 @@ async function loadWithdraw(pane) {
       <div class="list-item">
         <div class="row-between"><span class="li-title" style="font-size:14px">${yuan(t.fen)}</span><span class="tag ${t.status === 'confirmed' ? 'tag-green' : 'tag-orange'}">${WD_TX[t.status] || t.status}</span></div>
         <div class="li-sub">${fmtTime(t.issuedAt)}</div>
-        ${t.status === 'transferred_pending_confirm' ? `<div class="li-actions"><button class="btn-primary btn-sm" onclick="confirmTransfer('${escHtml(t.id)}')">确认已收款</button></div>` : ''}
+        ${t.status === 'transferred_pending_confirm' ? `<div class="li-actions"><button class="btn-primary btn-sm" data-act="confirmTransfer" data-args="${escHtml(JSON.stringify([String(t.id)]))}">确认已收款</button></div>` : ''}
       </div>`).join('');
 
     pane.innerHTML = subHeadHtml(SUB_TITLES.withdraw) + `
@@ -461,7 +461,7 @@ async function loadWithdraw(pane) {
         <div class="form-label">提现金额（元）</div>
         <div style="display:flex;gap:10px">
           <input id="wdAmount" class="inp" style="flex:1;margin-bottom:0" type="number" inputmode="decimal" placeholder="0.00" ${!s.withdrawEnabled ? 'disabled' : ''}>
-          <button class="btn-primary" onclick="applyWithdraw()" ${!s.withdrawEnabled ? 'disabled' : ''}>申请</button>
+          <button class="btn-primary" data-act="applyWithdraw" ${!s.withdrawEnabled ? 'disabled' : ''}>申请</button>
         </div>
       </div>
       ${reqs ? `<b style="display:block;margin:6px 2px 10px">提现申请</b>${reqs}` : ''}
@@ -523,9 +523,9 @@ function renderCoupons() {
     <div class="card">
       <b>发新券</b>
       <div class="seg" style="margin-top:12px">
-        <div class="seg-item ${C.type === 'cash' ? 'on' : ''}" onclick="setCouponType('cash')">满减券</div>
-        <div class="seg-item ${C.type === 'discount' ? 'on' : ''}" onclick="setCouponType('discount')">折扣券</div>
-        <div class="seg-item ${C.type === 'package' ? 'on' : ''}" onclick="setCouponType('package')">次卡/服务</div>
+        <div class="seg-item ${C.type === 'cash' ? 'on' : ''}" data-act="setCouponType" data-args='["cash"]'>满减券</div>
+        <div class="seg-item ${C.type === 'discount' ? 'on' : ''}" data-act="setCouponType" data-args='["discount"]'>折扣券</div>
+        <div class="seg-item ${C.type === 'package' ? 'on' : ''}" data-act="setCouponType" data-args='["package"]'>次卡/服务</div>
       </div>
       <div class="form-label">券名称</div>
       <input id="cpTitle" class="inp" type="text" placeholder="如：满 100 减 20">
@@ -545,7 +545,7 @@ function renderCoupons() {
       </div>
       <div class="form-label">有效天数</div>
       <input id="cpDays" class="inp" type="number" inputmode="numeric" value="30">
-      <button id="cpBtn" class="btn-primary btn-block" onclick="createCoupon()">创建</button>
+      <button id="cpBtn" class="btn-primary btn-block" data-act="createCoupon">创建</button>
     </div>
     <b style="display:block;margin:6px 2px 10px">我的券（${C.list.length}）</b>
     ${listHtml}`;
@@ -691,9 +691,9 @@ function renderAdVideos() {
       <div class="li-sub">曝光 ${s.expose || 0} · 点击 ${s.click || 0} · 完播率 ${s.completePercent || 0}%</div>
       ${v.reviewNote ? `<div class="li-sub" style="color:#C5221F">驳回原因：${escHtml(v.reviewNote)}</div>` : ''}
       ${canEdit || canAppend ? `<div class="li-actions">
-        ${canEdit ? `<button class="btn-outline btn-sm" onclick="editAdVideo('${escHtml(v.videoId)}')">改标题</button>
-        <button class="btn-outline btn-sm" onclick="changeAdVideoCover('${escHtml(v.videoId)}')">换封面</button>` : ''}
-        ${canAppend ? `<button class="btn-outline btn-sm" onclick="appendAdBudget('${escHtml(v.videoId)}')">追加预算</button>` : ''}
+        ${canEdit ? `<button class="btn-outline btn-sm" data-act="editAdVideo" data-args="${escHtml(JSON.stringify([String(v.videoId)]))}">改标题</button>
+        <button class="btn-outline btn-sm" data-act="changeAdVideoCover" data-args="${escHtml(JSON.stringify([String(v.videoId)]))}">换封面</button>` : ''}
+        ${canAppend ? `<button class="btn-outline btn-sm" data-act="appendAdBudget" data-args="${escHtml(JSON.stringify([String(v.videoId)]))}">追加预算</button>` : ''}
       </div>` : ''}
     </div>`;
   }).join('') : '<div class="muted-empty">还没有视频广告计划</div>';
@@ -730,12 +730,12 @@ function renderAdVideos() {
       <div class="form-label">广告视频（MP4 / MOV，≤24MB）</div>
       <div class="img-picker">
         <div id="avVideoBox" class="video-box">${ADV.videoUrl ? '已上传，待填写参数' : '未上传'}</div>
-        <div class="img-btn" onclick="pickAdVideo()">＋</div>
+        <div class="img-btn" data-act="pickAdVideo">＋</div>
       </div>
       <div class="form-label">封面（可选，建议 16:9）</div>
       <div class="img-picker">
-        <div id="avCoverBox">${ADV.coverUrl ? `<img class="img-preview" src="${escHtml(ADV.coverUrl)}" alt="" onerror="imgFallback(this,'🎬','thumb-ph')">` : ''}</div>
-        <div class="img-btn" onclick="pickAdCover()">＋</div>
+        <div id="avCoverBox">${ADV.coverUrl ? `<img class="img-preview" src="${escHtml(ADV.coverUrl)}" alt="" data-img-error="imgFallback" data-args='["$el","🎬","thumb-ph"]'>` : ''}</div>
+        <div class="img-btn" data-act="pickAdCover">＋</div>
       </div>
       <div class="form-label">视频时长（秒，上传后自动识别）</div>
       <input id="avDur" class="inp" type="number" inputmode="numeric" min="5" max="600" value="${ADV.durationS || ''}">
@@ -748,7 +748,7 @@ function renderAdVideos() {
       <div class="form-label">跳转商品（可选）</div>
       <select id="avProduct" class="inp">${prodOpts}</select>
       <div id="avPreview" class="t-weak" style="margin-top:8px">填写总预算后显示预计可投 IP 数与用户完播可得贡献值。</div>
-      <button class="btn-primary btn-block" style="margin-top:12px" onclick="submitAdVideo()">提交审核</button>
+      <button class="btn-primary btn-block" style="margin-top:12px" data-act="submitAdVideo">提交审核</button>
     </div>
     <b style="display:block;margin:6px 2px 10px">我的视频计划</b>
     ${planHtml}
@@ -782,7 +782,7 @@ function pickAdCover() {
     if (err) { toast(err.message, 'err'); return; }
     ADV.coverUrl = url;
     const box = document.getElementById('avCoverBox');
-    if (box) box.innerHTML = `<img class="img-preview" src="${escHtml(url)}" alt="" onerror="imgFallback(this,'🎬','thumb-ph')">`;
+    if (box) box.innerHTML = `<img class="img-preview" src="${escHtml(url)}" alt="" data-img-error="imgFallback" data-args='["$el","🎬","thumb-ph"]'>`;
   });
 }
 
@@ -894,22 +894,22 @@ function renderShopProfile(pane) {
     <div class="card">
       <b>门店主页（保存即时生效）</b>
       <div class="form-label">门头照</div>
-      ${p.coverUrl ? `<img src="${escHtml(p.coverUrl)}" style="width:100%;border-radius:10px" alt="" onerror="imgFallback(this,'🏪','thumb-ph')">` : '<div class="t-weak">暂无门头照</div>'}
-      <button class="btn-primary btn-sm" style="margin-top:8px" onclick="shopPickCover()">上传/更换门头照</button>
+      ${p.coverUrl ? `<img src="${escHtml(p.coverUrl)}" style="width:100%;border-radius:10px" alt="" data-img-error="imgFallback" data-args='["$el","🏪","thumb-ph"]'>` : '<div class="t-weak">暂无门头照</div>'}
+      <button class="btn-primary btn-sm" style="margin-top:8px" data-act="shopPickCover">上传/更换门头照</button>
       <div class="form-label">门店相册（${gallery.length}/9）</div>
       <div style="display:flex;flex-wrap:wrap;gap:8px">${gallery.map((u, i) => `
         <span style="display:inline-block;text-align:center">
-          <img src="${escHtml(u)}" style="width:96px;height:72px;object-fit:cover;border-radius:8px;display:block" alt="" onerror="imgFallback(this,'🖼️','thumb-ph')">
-          ${i > 0 ? `<a href="javascript:void(0)" onclick="shopMoveGallery(${i})">前移</a> ` : ''}<a href="javascript:void(0)" onclick="shopRemoveGallery(${i})" style="color:#C5221F">移除</a>
+          <img src="${escHtml(u)}" style="width:96px;height:72px;object-fit:cover;border-radius:8px;display:block" alt="" data-img-error="imgFallback" data-args='["$el","🖼️","thumb-ph"]'>
+          ${i > 0 ? `<a href="#" data-act="shopMoveGallery" data-args="${escHtml(JSON.stringify([i]))}">前移</a> ` : ''}<a href="#" data-act="shopRemoveGallery" data-args="${escHtml(JSON.stringify([i]))}" style="color:#C5221F">移除</a>
         </span>`).join('') || '<span class="t-weak">暂无相册照片</span>'}</div>
-      ${gallery.length < 9 ? '<button class="btn-primary btn-sm" style="margin-top:8px" onclick="shopAddGallery()">添加相册照片</button>' : ''}
+      ${gallery.length < 9 ? '<button class="btn-primary btn-sm" style="margin-top:8px" data-act="shopAddGallery">添加相册照片</button>' : ''}
       <div class="form-label">营业时间（如 09:00-21:00）</div>
       <input id="shopHours" class="inp" value="${escHtml(p.businessHours || '')}">
       <div class="form-label">联系电话</div>
       <input id="shopPhone" class="inp" value="${escHtml(p.phone || '')}">
       <div class="form-label">一句话简介</div>
       <input id="shopIntro" class="inp" maxlength="120" value="${escHtml(p.intro || '')}">
-      <button class="btn-primary btn-block" onclick="shopSave()">保存门店主页</button>
+      <button class="btn-primary btn-block" data-act="shopSave">保存门店主页</button>
     </div>
     <div class="card">
       <b>入驻资质（提交变更，平台审核后生效）</b>
@@ -927,11 +927,11 @@ function renderShopProfile(pane) {
         <div style="flex:1"><div class="form-label">经度 lng</div><input id="chgLng" class="inp" value="${p.lng == null ? '' : p.lng}"></div>
       </div>
       <div style="display:flex;gap:10px;margin-top:6px">
-        <button class="btn-primary btn-sm" onclick="shopPickCert('license')">重新上传营业执照</button>
-        <button class="btn-primary btn-sm" onclick="shopPickCert('shop')">重新上传门店照片</button>
+        <button class="btn-primary btn-sm" data-act="shopPickCert" data-args='["license"]'>重新上传营业执照</button>
+        <button class="btn-primary btn-sm" data-act="shopPickCert" data-args='["shop"]'>重新上传门店照片</button>
       </div>
       <div class="t-weak" id="chgCertHint" style="margin-top:6px"></div>
-      <button class="btn-primary btn-block" style="margin-top:12px" onclick="shopSubmitChange()">提交变更申请</button>
+      <button class="btn-primary btn-block" style="margin-top:12px" data-act="shopSubmitChange">提交变更申请</button>
     </div>`;
 }
 let SHOP_CERT = {};
@@ -1006,19 +1006,19 @@ function renderPassword(pane) {
       <div class="form-label">原密码</div>
       <div class="pwd-field">
         <input id="pwOld" class="inp" type="password" autocomplete="current-password">
-        <button type="button" class="eye-btn" onclick="togglePassEye(this)" aria-label="显示密码"></button>
+        <button type="button" class="eye-btn" data-act="togglePassEye" data-args='["$el"]' aria-label="显示密码"></button>
       </div>
       <div class="form-label">新密码</div>
       <div class="pwd-field">
         <input id="pwNew" class="inp" type="password" autocomplete="new-password" placeholder="建议 8 位以上，含字母与数字">
-        <button type="button" class="eye-btn" onclick="togglePassEye(this)" aria-label="显示密码"></button>
+        <button type="button" class="eye-btn" data-act="togglePassEye" data-args='["$el"]' aria-label="显示密码"></button>
       </div>
       <div class="form-label">确认新密码</div>
       <div class="pwd-field">
         <input id="pwNew2" class="inp" type="password" autocomplete="new-password">
-        <button type="button" class="eye-btn" onclick="togglePassEye(this)" aria-label="显示密码"></button>
+        <button type="button" class="eye-btn" data-act="togglePassEye" data-args='["$el"]' aria-label="显示密码"></button>
       </div>
-      <button class="btn-primary btn-block" onclick="changePassword()">确认修改</button>
+      <button class="btn-primary btn-block" data-act="changePassword">确认修改</button>
     </div>`;
 }
 

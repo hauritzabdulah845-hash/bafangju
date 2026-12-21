@@ -283,7 +283,7 @@ function auditDetailHtml(a) {
   const parts = [];
   for (const [k, v] of Object.entries(d)) {
     if (v == null || v === '' || (v === false && k === 'replay')) continue;
-    if (k === 'orderId' && typeof v === 'string') { parts.push(`订单 <a class="audit-link" data-act="jumpToOrder" data-id="${escHtml(v.replace(/[^\w-]/g, ''))}" href="javascript:void(0)">${escHtml(v)}</a>`); continue; }
+    if (k === 'orderId' && typeof v === 'string') { parts.push(`订单 <a class="audit-link" data-act="jumpToOrder" data-id="${escHtml(v.replace(/[^\w-]/g, ''))}" href="#">${escHtml(v)}</a>`); continue; }
     if (k === 'userId') { parts.push(`用户 <b>${escHtml(v)}</b>`); continue; }
     if (/Fen$/.test(k) && typeof v === 'number') { parts.push(`${AUDIT_KEY[k] || k} ¥${(v / 100).toFixed(2)}`); continue; }
     if (k === 'key' && typeof v === 'string' && S[v]) { parts.push(`开关「${S[v]}」`); continue; }

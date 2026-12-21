@@ -38,9 +38,10 @@ test('H5 商家端：登录与改密的眼睛开关 + 改密闭环', () => {
   const core = read(path.join(PUB, 'js/merchant-core.js'));
   const pages = read(path.join(PUB, 'js/merchant-pages.js'));
   const css = read(path.join(PUB, 'css/merchant.css'));
-  assert.match(html, /togglePassEye\(this\)/, 'H5 登录密码框须有眼睛开关');
-  assert.match(core, /function togglePassEye\(/, 'togglePassEye 须为顶层函数（内联 onclick）');
-  assert.strictEqual((pages.match(/togglePassEye\(this\)/g) || []).length, 3, '改密子页三个框都要有眼睛开关');
+  // 2026-12 起交互统一为 data-act 委托（CSP 禁止内联 onclick），断言同步到新写法
+  assert.match(html, /data-act="togglePassEye"/, 'H5 登录密码框须有眼睛开关');
+  assert.match(core, /function togglePassEye\(/, 'togglePassEye 须为顶层函数（供 window[act] 委托分发）');
+  assert.strictEqual((pages.match(/data-act="togglePassEye"/g) || []).length, 3, '改密子页三个框都要有眼睛开关');
   assert.match(pages, /\/api\/merchant\/change-password/, 'H5 改密须走服务端接口');
   assert.match(css, /\.eye-btn\.on/, '眼睛开/关两态图标须齐全');
 });
@@ -50,7 +51,7 @@ test('管理后台：登录页密码可见切换', () => {
   const core = read(path.join(PUB, 'js/admin-core.js'));
   const css = read(path.join(PUB, 'css/admin-base.css'));
   assert.match(html, /id="loginPass"/, '登录密码框仍在（回车登录逻辑不受影响）');
-  assert.match(html, /class="eye-btn"\s+onclick="togglePassEye\(this\)"/, '后台登录页须有眼睛开关');
+  assert.match(html, /class="eye-btn"\s+data-act="togglePassEye"/, '后台登录页须有眼睛开关');
   assert.match(core, /function togglePassEye\(/, 'admin-core 须定义顶层 togglePassEye');
   assert.match(css, /\.eye-btn\.on/, '后台眼睛两态图标齐全');
   // 回归：#loginMask button 通栏规则会把眼睛按钮拉成整行宽、绝对定位盖死密码框导致无法输入
@@ -66,5 +67,5 @@ test('改密入口三端齐备（含首次登录强制引导）', () => {
   assert.match(loginJs, /mustChangePassword/, '首次登录（初始密码）须引导改密');
   // H5：我的页子页入口
   const pages = read(path.join(PUB, 'js/merchant-pages.js'));
-  assert.match(pages, /openSub\('password'\)/, 'H5 我的页须有改密入口');
+  assert.match(pages, /data-act="openSub" data-args='\["password"\]'/, 'H5 我的页须有改密入口');
 });

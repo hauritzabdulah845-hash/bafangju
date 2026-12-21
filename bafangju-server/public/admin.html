@@ -20,10 +20,10 @@
     <p class="muted">共享平台 · 运营控制台 ｜ 请使用管理员账号登录</p>
     <input id="loginUser" placeholder="管理员账号">
     <div class="pwd-field">
-      <input id="loginPass" type="password" placeholder="密码" onkeydown="if(event.key==='Enter')doLogin()">
-      <button type="button" class="eye-btn" onclick="togglePassEye(this)" aria-label="显示密码"></button>
+      <input id="loginPass" type="password" placeholder="密码" data-enter="doLogin">
+      <button type="button" class="eye-btn" data-act="togglePassEye" data-args='["$el"]' aria-label="显示密码"></button>
     </div>
-    <button onclick="doLogin()">登 录</button>
+    <button data-act="doLogin">登 录</button>
     <p id="loginErr" class="warn" style="margin:10px 0 0;min-height:18px;"></p>
   </div>
 </div>
@@ -42,13 +42,13 @@
   </div>
   <div class="t-right">
     <span class="who" id="whoami"></span>
-    <a onclick="openChangePwd()">修改密码</a>
-    <a onclick="doLogout()">退出登录</a>
+    <a data-act="openChangePwd">修改密码</a>
+    <a data-act="doLogout">退出登录</a>
   </div>
 </header>
 
 <!-- 窄屏侧栏遮罩 -->
-<div id="navMask" class="nav-mask" onclick="toggleNav(false)"></div>
+<div id="navMask" class="nav-mask" data-act="toggleNav" data-args='[false]'></div>
 
 <!-- 侧边导航 -->
 <aside class="sidebar">
@@ -91,7 +91,7 @@
     <svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M2.6 3.4h10.8M2.6 8h10.8M2.6 12.6h7"/><circle cx="13" cy="12.6" r="1.6"/></svg>
     分红排队
   </div>
-  <div class="nav-group nav-fold" id="advNavGroup" onclick="toggleAdvNav()" aria-expanded="false" title="展开低频配置菜单">高级配置<span class="nf-arrow">▾</span></div>
+  <div class="nav-group nav-fold" id="advNavGroup" data-act="toggleAdvNav" aria-expanded="false" title="展开低频配置菜单">高级配置<span class="nf-arrow">▾</span></div>
   <div class="tab" data-adv="1" data-pane="reserve" data-title="储备金账户" data-sub="只存平台真实利润（交易服务费 / 广告收益）">
     <svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><rect x="2" y="6.8" width="12" height="7.4" rx="1.6"/><path d="M4.4 6.8V4.6a3.6 3.6 0 0 1 7.2 0v2.2"/><circle cx="8" cy="10.5" r="1.3"/></svg>
     储备金账户
@@ -146,9 +146,9 @@
     <div class="promotion-search">
       <label for="promotionQuery">查找用户</label>
       <div class="promotion-search-controls">
-        <input id="promotionQuery" placeholder="输入用户 ID、展示名或邀请码" onkeydown="if(event.key==='Enter') searchPromotion()">
-        <button onclick="searchPromotion()">搜索用户</button>
-        <button class="ghost" onclick="showAllPromotion()">全部用户</button>
+        <input id="promotionQuery" placeholder="输入用户 ID、展示名或邀请码" data-enter="searchPromotion">
+        <button data-act="searchPromotion">搜索用户</button>
+        <button class="ghost" data-act="showAllPromotion">全部用户</button>
       </div>
       <p>搜索范围为全部用户；实名姓名脱敏，仅显示已成功绑定的关系。</p>
     </div>
@@ -156,7 +156,7 @@
     <div id="promotionParent" class="promotion-parent" hidden></div>
     <div class="promotion-list-heading"><div><h4 id="promotionListTitle">全部用户</h4><p id="promotionListHint">选择一位用户，查看其直属分享人员</p></div><span id="promotionTotal" class="promotion-total"></span></div>
     <div id="promotionList" class="promotion-list" aria-live="polite"></div>
-    <div class="promotion-pagination"><span id="promotionPageInfo"></span><div><button class="sm ghost" id="promotionPrev" onclick="promotionPage(-1)">上一页</button><button class="sm ghost" id="promotionNext" onclick="promotionPage(1)">下一页</button></div></div>
+    <div class="promotion-pagination"><span id="promotionPageInfo"></span><div><button class="sm ghost" id="promotionPrev" data-act="promotionPage" data-args='[-1]'>上一页</button><button class="sm ghost" id="promotionNext" data-act="promotionPage" data-args='[1]'>下一页</button></div></div>
     <p class="promotion-footnote">仅展示已成功绑定的直属关系，转发但未绑定不会显示；历史记录缺少绑定时间时显示未知。关系不可在此修改。</p>
   </div>
 </div>
@@ -204,18 +204,18 @@
       <select id="orderTestFilter"><option value="all">全部订单</option><option value="test">仅测试标记</option><option value="normal">未标记测试</option></select>
       <select id="orderFilter"><option value="">全部类型</option><option value="WX_PAY">微信支付</option><option value="FREE">免单订单（历史）</option></select>
       <input id="orderKeyword" placeholder="商品名 / 订单号" style="width:170px">
-      <button class="sm" onclick="loadOrders()">查询</button>
+      <button class="sm" data-act="loadOrders">查询</button>
     </div>
   </div>
   <div class="card" style="padding:10px 14px;margin-bottom:10px">
     仅总账号可整理：勾选后归档、恢复或标记测试。归档不删除记录、不影响用户订单和财务；仅已结束且无待处理售后或退款异常的订单可归档，后续出现问题会重新出现在日常订单中。测试标记仅供筛选，不改变统计或资金。
     <div class="drawer-acts" style="margin-top:8px">
-      <button class="sm" onclick="selectVisibleOrders(true)">全选本页</button>
-      <button class="sm plain" onclick="selectVisibleOrders(false)">取消选择</button>
-      <button class="sm" onclick="organizeOrders('archive')">批量归档</button>
-      <button class="sm plain" onclick="organizeOrders('restore')">恢复归档</button>
-      <button class="sm plain" onclick="organizeOrders('mark_test')">标记测试</button>
-      <button class="sm plain" onclick="organizeOrders('unmark_test')">取消测试标记</button>
+      <button class="sm" data-act="selectVisibleOrders" data-args='[true]'>全选本页</button>
+      <button class="sm plain" data-act="selectVisibleOrders" data-args='[false]'>取消选择</button>
+      <button class="sm" data-act="organizeOrders" data-args='["archive"]'>批量归档</button>
+      <button class="sm plain" data-act="organizeOrders" data-args='["restore"]'>恢复归档</button>
+      <button class="sm plain" data-act="organizeOrders" data-args='["mark_test"]'>标记测试</button>
+      <button class="sm plain" data-act="organizeOrders" data-args='["unmark_test"]'>取消测试标记</button>
     </div>
   </div>
   <div id="refundAlertBar" class="card" style="display:none;border-left:4px solid var(--danger);padding:10px 14px;margin-bottom:10px;font-size:13px"></div>
@@ -230,9 +230,9 @@
     <div class="tr-item on" data-f="on_sale">在售中<b id="pc-on"></b></div>
     <div class="tr-item" data-f="off_sale">已下架<b id="pc-off"></b></div>
     <div class="tr-tools">
-      <button class="sm" onclick="openCreateProduct()">＋新增商品</button>
+      <button class="sm" data-act="openCreateProduct">＋新增商品</button>
       <input id="prodKeyword" placeholder="商品名称" style="width:170px">
-      <button class="sm" onclick="loadCatalog()">查询</button>
+      <button class="sm" data-act="loadCatalog">查询</button>
     </div>
   </div>
   <div class="card">
@@ -241,14 +241,14 @@
       <div class="field"><div class="f-label">类目名称</div><input id="catName" placeholder="如 生鲜粮油" style="width:150px"></div>
       <div class="field"><div class="f-label">让利率 r（0.01~0.99）</div><input id="catR" type="number" step="0.01" min="0.01" max="0.99" placeholder="如 0.2" style="width:120px"></div>
       <div class="field"><div class="f-label">图标 emoji（已停用）</div><input id="catIcon" placeholder="留空即可" style="width:150px" title="小程序与官网已统一使用内置线性图标，此字段仅为历史数据兼容，建议留空"></div>
-      <button class="sm" onclick="createCategory()">新增类目</button>
+      <button class="sm" data-act="createCategory">新增类目</button>
       <span id="catResult" class="muted"></span>
     </div>
     <table id="cats" style="margin-top:12px;"><thead><tr><th>ID</th><th>名称</th><th>让利率 r</th><th>原价单数 n</th><th>操作</th></tr></thead><tbody></tbody></table>
   </div>
   <div class="card">
     <h3>商品审核（商家提交） <span class="h3-extra">商家上传/修改的商品在这里审核；通过前务必点「算账」确认平台留存 ≥ 0，驳回须写明原因（商家可见，可改后重提）</span></h3>
-    <button class="sm" onclick="loadCatalog()">刷新</button>
+    <button class="sm" data-act="loadCatalog">刷新</button>
     <table id="prodPending" style="margin-top:10px;"><thead><tr><th>提交时间</th><th>商家</th><th>商品</th><th>类目</th><th>标价</th><th>成本</th><th>配送</th><th>操作</th></tr></thead><tbody></tbody></table>
   </div>
   <div class="card">
@@ -265,23 +265,23 @@
 <div class="pane" id="pane-merchants">
   <div class="card">
     <h3>入驻资质审核 <span class="h3-extra">商家在小程序提交 → 人工审核 → 通过后自动创建账号与初始密码（登录入口：「八方聚」小程序 我的 → 商家服务）</span></h3>
-    <button class="sm" onclick="loadEntryApps()">刷新申请列表</button>
+    <button class="sm" data-act="loadEntryApps">刷新申请列表</button>
     <table id="entryApps" style="margin-top:10px;"><thead><tr><th>时间</th><th>名称/联系人</th><th>类目</th><th>地址</th><th>证照</th><th>状态</th><th style="width:170px">操作</th></tr></thead><tbody></tbody></table>
   </div>
   <div class="card">
     <h3>商家建档 <span class="h3-extra">像商品管理一样弹窗填写完整资料：基础资料 / 门店展示 / 图片证照 / 账号，新增与编辑共用同一窗口</span></h3>
-    <button class="sm" onclick="openMerchantModal()">＋ 新增商家</button>
+    <button class="sm" data-act="openMerchantModal">＋ 新增商家</button>
     <span id="mchCreateResult" class="muted" style="margin-left:10px"></span>
   </div>
   <div class="card">
     <h3>商家列表 <span class="h3-extra">停用后登录与既有 token 立即失效；点「编辑」在弹窗里修改全部资料与图片，收款 / 券数等只读信息也在弹窗内</span></h3>
     <div class="frow">
-      <div class="field"><div class="f-label">搜索（名称/账号/联系人/电话）</div><input id="mchQ" placeholder="输入关键词" style="width:190px" oninput="loadMerchants()"></div>
-      <div class="field"><div class="f-label">状态</div><select id="mchStatus" onchange="loadMerchants()"><option value="">全部</option><option value="active">正常</option><option value="disabled">已停用</option></select></div>
-      <div class="field"><div class="f-label">类目</div><select id="mchCategory" onchange="loadMerchants()"><option value="">全部类目</option></select></div>
-      <label class="muted" style="align-self:flex-end"><input type="checkbox" id="mchUnlocated" onchange="loadMerchants()"> 只看未选点</label>
-      <label class="muted" style="align-self:flex-end"><input type="checkbox" id="mchUnbound" onchange="loadMerchants()"> 只看未绑定</label>
-      <button class="sm" onclick="loadMerchants()">刷新</button>
+      <div class="field"><div class="f-label">搜索（名称/账号/联系人/电话）</div><input id="mchQ" placeholder="输入关键词" style="width:190px" data-input="loadMerchants"></div>
+      <div class="field"><div class="f-label">状态</div><select id="mchStatus" data-change="loadMerchants"><option value="">全部</option><option value="active">正常</option><option value="disabled">已停用</option></select></div>
+      <div class="field"><div class="f-label">类目</div><select id="mchCategory" data-change="loadMerchants"><option value="">全部类目</option></select></div>
+      <label class="muted" style="align-self:flex-end"><input type="checkbox" id="mchUnlocated" data-change="loadMerchants"> 只看未选点</label>
+      <label class="muted" style="align-self:flex-end"><input type="checkbox" id="mchUnbound" data-change="loadMerchants"> 只看未绑定</label>
+      <button class="sm" data-act="loadMerchants">刷新</button>
       <span id="mchCount" class="muted" style="align-self:flex-end"></span>
     </div>
     <table id="merchants" style="margin-top:10px;"><thead><tr><th>名称</th><th>登录账号</th><th>联系人</th><th>状态</th><th>余额</th><th>挂账（欠款）</th><th>绑定用户</th><th style="width:230px">操作</th></tr></thead><tbody></tbody></table>
@@ -290,13 +290,13 @@
     <h3>商家结算 <span class="h3-extra">按商家查看当月已赚 / 冻结 / 广告花费 / 提现（口径见接口说明）</span></h3>
     <div class="frow">
       <div class="field"><div class="f-label">商家 ID</div><input id="settleMerchantId" placeholder="从商家列表复制" style="width:160px"></div>
-      <button class="sm" onclick="loadSettlement()">查询结算</button>
+      <button class="sm" data-act="loadSettlement">查询结算</button>
       <div class="field"><div class="f-label">日流水日期（北京时间）</div><input id="settleDate" type="date"></div>
-      <button class="sm" onclick="loadDailySettlement()">查询日流水</button>
+      <button class="sm" data-act="loadDailySettlement">查询日流水</button>
     </div>
     <div id="settleDailyResult" class="hint-live">日流水仅供人工核对，不代表已付款；挂账、退款及历史数据须逐笔核查。</div>
     <div class="hint-live">已完成但未记商家货款的订单需人工核对；列表不自动补账或付款。
-      <button class="btn" onclick="loadUnsettledOrders()">查询待核对订单</button>
+      <button class="btn" data-act="loadUnsettledOrders">查询待核对订单</button>
       <div id="unsettledOrders">尚未查询</div>
     </div>
     <div id="settleResult" class="hint-live">输入商家 ID 后点「查询结算」，这里显示该商家当月已赚 / 冻结 / 广告花费 / 提现明细</div>
@@ -304,7 +304,7 @@
   <div class="card">
     <h3>联盟商家核销单 <span class="h3-extra">券 / 次卡核销收服务费；联盟业务的收入不进商品分红池</span></h3>
     <p class="muted" style="margin:0 0 8px">券服务费 3%（满减/折扣券）、核销服务费 5%（次卡/服务），按核销金额计提；佣金分配：平台 10% / 团队 10% / 直接邀请人 70% / 间接邀请人 10%。</p>
-    <button class="sm" onclick="loadAlliance()">刷新</button>
+    <button class="sm" data-act="loadAlliance">刷新</button>
     <span id="allianceSummary" class="muted" style="margin-left:10px"></span>
     <table id="alliance" style="margin-top:10px;"><thead><tr><th>时间</th><th>商家</th><th>券</th><th>消费额</th><th>券服务费</th><th>核销服务费</th><th>分佣基数</th></tr></thead><tbody></tbody></table>
   </div>
@@ -314,8 +314,8 @@
     <div class="row" style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;">
       <input id="feeMerchantId" placeholder="商家 ID（留空=全部）" style="width:180px">
       <input id="feeMonth" placeholder="月份 2026-11（留空=全部）" style="width:170px">
-      <button class="sm" onclick="loadFeeBills()">查询账单</button>
-      <button class="sm" onclick="payFeeMonth()">该商家当月全部标记已收</button>
+      <button class="sm" data-act="loadFeeBills">查询账单</button>
+      <button class="sm" data-act="payFeeMonth">该商家当月全部标记已收</button>
     </div>
     <span id="feeSummary" class="muted" style="display:block;margin:10px 0"></span>
     <table id="feeBills"><thead><tr><th>挂账时间</th><th>商家</th><th>券</th><th>消费总额</th><th>应缴服务费</th><th>状态</th><th>操作</th></tr></thead><tbody></tbody></table>
@@ -338,13 +338,13 @@
       <div class="field"><div class="f-label">商家</div><select id="advMerchant" style="width:170px"></select></div>
       <div class="field"><div class="f-label">广告标题</div><input id="advTitle" placeholder="如：鲜稻之家 · 新米上市" style="width:190px"></div>
       <div class="field"><div class="f-label">广告视频（MP4 · ≤24MB）</div>
-        <button class="sm plain" onclick="pickAdvVideo()">选择视频上传</button>
-        <input type="file" id="advVideoFile" accept="video/mp4,video/quicktime,.mp4,.mov" style="display:none" onchange="uploadAdvVideo(this)">
+        <button class="sm plain" data-act="pickAdvVideo">选择视频上传</button>
+        <input type="file" id="advVideoFile" accept="video/mp4,video/quicktime,.mp4,.mov" style="display:none" data-change="uploadAdvVideo" data-args='["$el"]'>
       </div>
       <div class="field"><div class="f-label">视频路径</div><input id="advVideo" placeholder="上传后自动填入" style="width:200px"></div>
       <div class="field"><div class="f-label">封面图</div>
-        <button class="sm plain" onclick="pickAdvCover()">上传封面</button>
-        <input type="file" id="advCoverFile" accept="image/png,image/jpeg,image/webp" style="display:none" onchange="uploadAdvCover(this)">
+        <button class="sm plain" data-act="pickAdvCover">上传封面</button>
+        <input type="file" id="advCoverFile" accept="image/png,image/jpeg,image/webp" style="display:none" data-change="uploadAdvCover" data-args='["$el"]'>
       </div>
       <div class="field"><div class="f-label">封面路径</div><input id="advCover" placeholder="选填，上传后自动填入" style="width:200px"></div>
       <div class="field"><div class="f-label">时长（秒）</div><input id="advDur" type="number" min="5" max="600" value="30" style="width:80px"></div>
@@ -352,7 +352,7 @@
       <div class="field"><div class="f-label">总预算（元）</div><input id="advBudget" type="number" min="1" step="0.01" style="width:110px"></div>
       <div class="field"><div class="f-label">单 IP 费用（元）</div><input id="advCharge" type="number" min="0.1" step="0.01" style="width:110px"></div>
       <div class="field"><div class="f-label">每日上限（份）</div><input id="advCap" type="number" min="1" value="500" style="width:90px"></div>
-      <button class="sm" onclick="createAdVideo()">创建计划（待审核）</button>
+      <button class="sm" data-act="createAdVideo">创建计划（待审核）</button>
     </div>
     <div id="advMediaPreview" class="hint-live">上传视频后自动读取时长并生成预览；封面建议 16:9，未上传时用户端显示默认占位</div>
     <div id="advPricing" class="hint-live">填写总预算与单 IP 费用后，这里实时显示：所需 IP 数 / 用户单次奖励 / 预计奖励支出 / 平台留存</div>
@@ -365,21 +365,21 @@
       <div class="field"><div class="f-label">封面路径</div><input id="edCover" style="width:200px"></div>
       <div class="field"><div class="f-label">时长（秒）</div><input id="edDur" type="number" min="5" max="600" style="width:80px"></div>
       <div class="field"><div class="f-label">跳转商品</div><select id="edProduct" style="width:190px"></select></div>
-      <button class="sm" onclick="saveAdvMaterial()">保存并重提审</button>
-      <button class="sm ghost" onclick="closeAdvEdit()">取消</button>
+      <button class="sm" data-act="saveAdvMaterial">保存并重提审</button>
+      <button class="sm ghost" data-act="closeAdvEdit">取消</button>
     </div>
   </div>
   <div class="card">
     <h3>广告计划列表 <span class="h3-extra">已完成 IP 数点满即自动「已抢完」；点满 = 预算消耗完，平台零垫资</span></h3>
-    <button class="sm" onclick="loadAdVideos()">刷新</button>
+    <button class="sm" data-act="loadAdVideos">刷新</button>
     <table id="adVideos" style="margin-top:10px;"><thead><tr><th>广告</th><th>商家/跳转</th><th>投放参数</th><th>进度 · 预算</th><th>状态</th><th style="width:200px">操作</th></tr></thead><tbody></tbody></table>
   </div>
   <div class="card">
     <h3>广告效果看板 <span class="h3-extra">曝光 → 点击 → 完播 → 跳商品 → 下单；用户端自动埋点，可按商家筛选并导出对账单</span></h3>
     <div class="frow">
-      <div class="field"><div class="f-label">商家筛选</div><select id="advStatMerchant" onchange="loadAdStats()" style="width:170px"><option value="">全部商家</option></select></div>
-      <button class="sm" onclick="loadAdStats()">刷新</button>
-      <button class="sm ghost" onclick="exportAdStats()">导出 CSV</button>
+      <div class="field"><div class="f-label">商家筛选</div><select id="advStatMerchant" data-change="loadAdStats" style="width:170px"><option value="">全部商家</option></select></div>
+      <button class="sm" data-act="loadAdStats">刷新</button>
+      <button class="sm ghost" data-act="exportAdStats">导出 CSV</button>
     </div>
     <div id="advStatTotal" class="stat-strip">加载中…</div>
     <table id="advStatTable" style="margin-top:10px;"><thead><tr><th>广告 / 商家</th><th>曝光</th><th>点击</th><th>点击率</th><th>完播</th><th>完播率</th><th>跳商品</th><th>下单</th><th>下单金额</th><th>预算消耗</th></tr></thead><tbody></tbody></table>
@@ -390,15 +390,15 @@
       <div class="field"><div class="f-label">商家</div><select id="quotaMerchant" style="width:170px"></select></div>
       <div class="field"><div class="f-label">发放额度（元）</div><input id="quotaYuan" type="number" min="1" step="0.01" style="width:110px"></div>
       <div class="field"><div class="f-label">备注（收款凭证）</div><input id="quotaNote" placeholder="如：转账流水号" style="width:200px"></div>
-      <button class="sm" onclick="grantAdQuota()">发放额度</button>
-      <button class="sm plain" onclick="loadAdQuotas()">刷新</button>
+      <button class="sm" data-act="grantAdQuota">发放额度</button>
+      <button class="sm plain" data-act="loadAdQuotas">刷新</button>
       <span id="quotaResult" class="muted"></span>
     </div>
     <table id="adQuotas" style="margin-top:10px;"><thead><tr><th>商家</th><th>累计发放</th><th>已消耗</th><th>冻结中</th><th>可用额度</th><th>计划数</th></tr></thead><tbody></tbody></table>
   </div>
   <div class="card">
     <h3>广告结算单 <span class="h3-extra">结算后未消耗预算自动退回商家可用额度；线下退款完成后点「标记已退」</span></h3>
-    <button class="sm" onclick="loadAdSettlements()">刷新</button>
+    <button class="sm" data-act="loadAdSettlements">刷新</button>
     <table id="adSettlements" style="margin-top:10px;"><thead><tr><th>计划</th><th>商家</th><th>预算</th><th>已消耗</th><th>应退</th><th>结算时间</th><th>状态</th><th>操作</th></tr></thead><tbody></tbody></table>
   </div>
 
@@ -413,7 +413,7 @@
       <div class="field"><div class="f-label">展示位置</div><select id="slotPos"></select></div>
       <div class="field"><div class="f-label">最短投放天数</div><input id="slotMinDays" type="number" placeholder="7" value="7" style="width:120px"></div>
       <div class="field"><div class="f-label">每期价格（元）</div><input id="slotFee" type="number" placeholder="如 300" style="width:130px"></div>
-      <button class="sm" onclick="createSlot()">创建</button>
+      <button class="sm" data-act="createSlot">创建</button>
       <span id="slotResult" class="muted"></span>
     </div>
     <table id="adSlotList" style="margin-top:12px;"><thead><tr><th>ID</th><th>名称</th><th>位置</th><th>最短投放</th><th>每期价格</th><th>状态</th><th>当前投放</th></tr></thead><tbody></tbody></table>
@@ -421,15 +421,15 @@
   <div class="card" id="slotBookCard">
     <h3>代商家投放 <span class="h3-extra">商家线下打款后，先在「视频广告激励」页发放额度，再由此代上广告；创建即上线并冻结额度</span></h3>
     <div class="frow">
-      <div class="field"><div class="f-label">商家</div><select id="slotBookMerchant" onchange="slotBookMerchantChanged()" style="width:160px"></select></div>
-      <div class="field"><div class="f-label">可投广告位</div><select id="slotBookSlot" onchange="slotBookSlotChanged()" style="width:180px"></select></div>
-      <div class="field"><div class="f-label">投放天数</div><input id="slotBookDays" type="number" min="1" step="1" oninput="previewSlotBooking()" style="width:90px"></div>
+      <div class="field"><div class="f-label">商家</div><select id="slotBookMerchant" data-change="slotBookMerchantChanged" style="width:160px"></select></div>
+      <div class="field"><div class="f-label">可投广告位</div><select id="slotBookSlot" data-change="slotBookSlotChanged" style="width:180px"></select></div>
+      <div class="field"><div class="f-label">投放天数</div><input id="slotBookDays" type="number" min="1" step="1" data-input="previewSlotBooking" style="width:90px"></div>
       <div class="field"><div class="f-label">广告标题</div><input id="slotBookTitle" placeholder="至少 2 字" style="width:180px"></div>
-      <div class="field"><div class="f-label">广告图片</div><button class="sm plain" onclick="pickSlotBookImage()">上传素材</button><input id="slotBookImageFile" type="file" accept="image/png,image/jpeg,image/webp" style="display:none" onchange="uploadSlotBookImage(this)"></div>
+      <div class="field"><div class="f-label">广告图片</div><button class="sm plain" data-act="pickSlotBookImage">上传素材</button><input id="slotBookImageFile" type="file" accept="image/png,image/jpeg,image/webp" style="display:none" data-change="uploadSlotBookImage" data-args='["$el"]'></div>
       <div class="field"><div class="f-label">图片路径</div><input id="slotBookImage" placeholder="上传后自动填入" readonly style="width:180px"></div>
-      <div class="field"><div class="f-label">跳转类型</div><select id="slotBookTargetType" onchange="slotBookTargetChanged()"><option value="none">不跳转</option><option value="merchant">商家主页</option><option value="product">商家商品</option></select></div>
+      <div class="field"><div class="f-label">跳转类型</div><select id="slotBookTargetType" data-change="slotBookTargetChanged"><option value="none">不跳转</option><option value="merchant">商家主页</option><option value="product">商家商品</option></select></div>
       <div class="field" id="slotBookProductField" style="display:none"><div class="f-label">跳转商品</div><select id="slotBookProduct" style="width:180px"></select></div>
-      <button class="sm" id="slotBookSubmit" onclick="submitSlotBooking()" disabled>确认代投并上线</button>
+      <button class="sm" id="slotBookSubmit" data-act="submitSlotBooking" disabled>确认代投并上线</button>
     </div>
     <div id="slotBookQuota" class="hint-live">正在读取商家额度…</div>
     <div id="slotBookPricing" class="hint-live">选择广告位与天数后预览费用；实际费用由服务端计算，提交时不传费用。</div>
@@ -458,7 +458,7 @@
       <div class="field"><div class="f-label">连击天数</div><input id="trDays" type="number" min="1" max="365" style="width:90px"></div>
       <div class="field"><div class="f-label">连击奖励</div><input id="trBonus" type="number" min="0" style="width:90px"></div>
       <label class="switch-item" style="align-self:flex-end;padding-bottom:7px"><input id="trAdEnabled" type="checkbox"> 开启广告任务（微信广告功能开通后）</label>
-      <button class="sm" onclick="saveTaskConfig()">保存</button>
+      <button class="sm" data-act="saveTaskConfig">保存</button>
       <span id="trResult" class="muted"></span>
     </div>
   </div>
@@ -469,13 +469,13 @@
 <div class="pane" id="pane-withdraw">
   <div class="card">
     <h3>提现审核 <span class="h3-extra">审核通过后按单笔/单日限额分多笔发放；收款人没绑定微信（openid）的转账会失败，补登记后重试</span></h3>
-    <button class="sm" onclick="loadWithdraws()">刷新</button>
+    <button class="sm" data-act="loadWithdraws">刷新</button>
     <table id="withdraws" style="margin-top:10px;"><thead><tr><th>ID</th><th>用户/商家</th><th>金额</th><th>状态</th><th>还没发完</th><th>申请时间</th><th>收款微信</th><th>操作</th></tr></thead><tbody></tbody></table>
   </div>
   <div class="card">
     <h3>转账明细（逐笔） <span class="h3-extra">含失败笔；补登记收款人后可重试</span></h3>
-    <button class="sm" onclick="loadTransfers()">刷新明细</button>
-    <button class="sm ghost" onclick="retryTransfers()">重试全部失败笔</button>
+    <button class="sm" data-act="loadTransfers">刷新明细</button>
+    <button class="sm ghost" data-act="retryTransfers">重试全部失败笔</button>
     <table id="transfers" style="margin-top:10px;"><thead><tr><th>ID</th><th>提现单</th><th>用户/商家</th><th>金额</th><th>状态</th><th>收款人</th><th>发放日</th><th>失败原因</th><th>操作</th></tr></thead><tbody></tbody></table>
   </div>
   <div class="card">
@@ -484,14 +484,14 @@
       <div class="field"><div class="f-label">用户 / 商家 ID</div><input id="bindUser" placeholder="从提现单复制" style="width:160px"></div>
       <div class="field"><div class="f-label">openid（微信标识）</div><input id="bindOpenid" placeholder="o 开头的字符串" style="width:260px"></div>
       <div class="field"><div class="f-label">收款人姓名（选填）</div><input id="bindName" placeholder="用于转账核名校验" style="width:160px"></div>
-      <button class="sm" onclick="bindReceiver()">绑定 / 换绑</button>
+      <button class="sm" data-act="bindReceiver">绑定 / 换绑</button>
       <span id="bindResult" class="muted"></span>
     </div>
   </div>
   <div class="card">
     <h3>历史奖励提现（已停止新增发放） <span class="h3-extra">存量余额兑付；满 ¥100 才可申请 / 已实名。线上流程分两步：初审通过（不动资金）→ 具备「财务复核」权限的第二位管理员复核打款；未挂接真实通道时拒绝打款。存量单可走「登记线下打款 → 第二位管理员复核」。</span></h3>
     <div id="rwSwitchNotice" class="muted" style="display:none;margin-bottom:10px;padding:8px 10px;border:1px solid #E6C9A8;background:#FFF8EE;border-radius:6px;color:#8A5A2B"></div>
-    <button class="sm" onclick="loadRewardWithdrawals()">刷新</button>
+    <button class="sm" data-act="loadRewardWithdrawals">刷新</button>
     <table id="rewardWithdrawals" style="margin-top:10px;"><thead><tr><th>ID</th><th>用户</th><th>实名</th><th>税前金额</th><th>代扣个税</th><th>实付</th><th>状态</th><th>申请时间</th><th>操作</th></tr></thead><tbody></tbody></table>
   </div>
 </div>
@@ -516,8 +516,8 @@
           <option value="other_approved">其他（经审核批准）</option>
         </select></div>
       <div class="field"><div class="f-label">金额（元）</div><input id="resFen" type="number" placeholder="如 1000" style="width:140px"></div>
-      <button class="sm" onclick="deposit()">划入</button>
-      <button class="sm plain" onclick="loadReserve()">刷新</button>
+      <button class="sm" data-act="deposit">划入</button>
+      <button class="sm plain" data-act="loadReserve">刷新</button>
       <span id="resBalance" class="muted"></span>
     </div>
     <p class="muted" style="margin:10px 0 0">储备金只接受平台真实利润划入（交易服务费 / 广告收益 / 经审核批准），季度分红从这里出账。</p>
@@ -534,11 +534,11 @@
     <h3>每日自动任务 <span class="h3-extra">服务器每天自动执行，这里可以手动补执行</span></h3>
     <div class="frow">
       <div class="field"><div class="f-label">执行日期</div><input id="jobDate" type="date"></div>
-      <button class="sm" onclick="runActivity()">① 统计昨日活跃用户</button>
-      <button class="sm" onclick="runDividend()">② 每日排队分红</button>
-      <button class="sm" onclick="runExpire()">③ 转账超时退回重发</button>
-      <button class="sm" onclick="runIssueQueued()">④ 补发推迟的提现</button>
-      <button class="sm" onclick="runSettle()">⑤ 到期佣金解冻（转余额）</button>
+      <button class="sm" data-act="runActivity">① 统计昨日活跃用户</button>
+      <button class="sm" data-act="runDividend">② 每日排队分红</button>
+      <button class="sm" data-act="runExpire">③ 转账超时退回重发</button>
+      <button class="sm" data-act="runIssueQueued">④ 补发推迟的提现</button>
+      <button class="sm" data-act="runSettle">⑤ 到期佣金解冻（转余额）</button>
       <span id="jobResult" class="muted"></span>
     </div>
     <p class="muted">每天自动顺序：① 统计昨日活跃 → ② 排队分红（一次事务完成，按昨日活跃数据）→ ③ 超时转账退回 → ④ 补发推迟的提现。</p>
@@ -548,21 +548,21 @@
     <p class="muted" style="margin:0 0 8px">资格核算与发放是敏感操作，全程留痕；同一季度重复点不会重复发。建议财务与法务共同在场操作。</p>
     <div class="frow">
       <div class="field"><div class="f-label">季度标识</div><input id="quarterLabel" placeholder="如 2026Q4" style="width:160px"></div>
-      <button class="sm" onclick="runQuarterAssess()">① 资格核算</button>
-      <button class="sm" onclick="runQuarterPayoutAuto()">② 自动口径发放</button>
-      <button class="sm plain" onclick="fillCurrentQuarter()">填当前季度</button>
+      <button class="sm" data-act="runQuarterAssess">① 资格核算</button>
+      <button class="sm" data-act="runQuarterPayoutAuto">② 自动口径发放</button>
+      <button class="sm plain" data-act="fillCurrentQuarter">填当前季度</button>
       <span id="quarterResult" class="muted"></span>
     </div>
     <div id="quarterDetail" class="muted" style="margin-top:8px"></div>
   </div>
   <div class="card">
     <h3>团队长辅导分红池 <span class="h3-extra">按辅导贡献分配；池余额来自平台留存划入</span></h3>
-    <button class="sm plain" onclick="loadLeaderPool()">刷新</button>
+    <button class="sm plain" data-act="loadLeaderPool">刷新</button>
     <div id="leaderPoolSummary" class="muted" style="margin:8px 0"></div>
     <table id="leaderPoolTable"><thead><tr><th>团队长</th><th>辅导贡献</th></tr></thead><tbody></tbody></table>
     <div class="frow">
       <div class="field"><div class="f-label">批次标识（重复执行不重复发）</div><input id="leaderBatchKey" placeholder="默认取今天日期" style="width:220px"></div>
-      <button class="sm" onclick="runLeaderDividend()">执行分配</button>
+      <button class="sm" data-act="runLeaderDividend">执行分配</button>
       <span id="leaderResult" class="muted"></span>
     </div>
   </div>
@@ -573,7 +573,7 @@
   <div class="card">
     <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:8px">
       <h3 style="margin:0">核心功能开关 <span class="h3-extra">切换立即生效，所有改动自动记入操作日志</span></h3>
-      <button class="sm plain" onclick="loadSwitches()">刷新状态</button>
+      <button class="sm plain" data-act="loadSwitches">刷新状态</button>
     </div>
     <div id="switches" class="sw-list"></div>
   </div>
@@ -588,7 +588,7 @@
         </div>
         <div class="sw-ctrl">
           <span id="swWithdrawPill" class="sw-pill">关闭</span>
-          <label class="tog"><input type="checkbox" id="swWithdraw" onchange="setWithdraw(this.checked)"><span class="tog-slider"></span></label>
+          <label class="tog"><input type="checkbox" id="swWithdraw" data-change="setWithdraw" data-args='["$checked"]'><span class="tog-slider"></span></label>
         </div>
       </div>
       <div class="sw-row">
@@ -598,7 +598,7 @@
         </div>
         <div class="sw-ctrl">
           <span id="swAdRewardPill" class="sw-pill">关闭</span>
-          <label class="tog"><input type="checkbox" id="swAdReward" onchange="setSwitch('adRewardEnabled', this.checked)"><span class="tog-slider"></span></label>
+          <label class="tog"><input type="checkbox" id="swAdReward" data-change="setSwitch" data-args='["adRewardEnabled","$checked"]'><span class="tog-slider"></span></label>
         </div>
       </div>
     </div>
@@ -622,7 +622,7 @@
       </div>
     </div>
     <div class="sw-param-actions">
-      <button class="sm" onclick="saveWithdrawParams()">保存提现参数</button>
+      <button class="sm" data-act="saveWithdrawParams">保存提现参数</button>
       <span id="swParamMsg" class="muted">修改后立即同步至小程序「我的奖励」提现页</span>
     </div>
   </div>
@@ -635,20 +635,20 @@
     <div class="frow">
       <div class="field"><div class="f-label">用户 ID</div><input id="blUser" placeholder="要拉黑的 ID" style="width:130px"></div>
       <div class="field"><div class="f-label">拉黑原因</div><input id="blReason" placeholder="将进入操作日志" style="width:160px"></div>
-      <button class="sm" onclick="addBlacklist()">拉黑</button>
-      <button class="sm ghost" onclick="removeBlacklist()">解封</button>
-      <button class="sm plain" onclick="loadRisk()">刷新</button>
+      <button class="sm" data-act="addBlacklist">拉黑</button>
+      <button class="sm ghost" data-act="removeBlacklist">解封</button>
+      <button class="sm plain" data-act="loadRisk">刷新</button>
     </div>
     <table id="blacklist"><thead><tr><th>用户ID</th><th>原因</th><th>时间</th></tr></thead><tbody></tbody></table>
   </div>
   <div class="card">
     <h3>用户申诉</h3>
-    <button class="sm plain" onclick="loadAppeals()">刷新</button>
+    <button class="sm plain" data-act="loadAppeals">刷新</button>
     <table id="appeals" style="margin-top:10px;"><thead><tr><th>ID</th><th>用户</th><th>类型</th><th>内容</th><th>状态</th><th>操作</th></tr></thead><tbody></tbody></table>
   </div>
   <div class="card">
     <h3>风险预警 <span class="h3-extra">重复免单识别（针对历史老免单订单，新规则下已不再产生），只标记不自动处理</span></h3>
-    <button class="sm" onclick="runRiskScan()">扫描（近30天≥3单历史免单）</button>
+    <button class="sm" data-act="runRiskScan">扫描（近30天≥3单历史免单）</button>
     <table id="alerts" style="margin-top:10px;"><thead><tr><th>时间</th><th>用户</th><th>免单数</th><th>类型</th></tr></thead><tbody></tbody></table>
   </div>
 </div>
@@ -658,8 +658,8 @@
   <div class="card">
     <h3>首页轮播 · 平台运营帧 <span class="h3-extra">商家付费广告在前，这些帧兜底；改这里不用发版</span></h3>
     <p class="muted" style="margin:0 0 8px">运营帧显示在用户端首页轮播。排序靠上的先播；停用后不展示。图片可上传，也可直接填站内路径（如 /img/products/p_oil.png）。</p>
-    <button class="sm" onclick="openOpsEditor()">+ 新增运营帧</button>
-    <button class="sm plain" onclick="loadContent()" style="margin-left:8px">刷新</button>
+    <button class="sm" data-act="openOpsEditor">+ 新增运营帧</button>
+    <button class="sm plain" data-act="loadContent" style="margin-left:8px">刷新</button>
     <span id="opsHint" class="muted" style="margin-left:8px"></span>
     <table id="opsTable" style="margin-top:10px"><thead><tr><th style="width:52px">#</th><th>标题</th><th>配置</th><th>视觉</th><th>状态</th><th style="width:260px">操作</th></tr></thead><tbody></tbody></table>
   </div>
@@ -681,13 +681,13 @@
       <div class="field" style="flex:2"><div class="f-label">配图（/img/ 或 /uploads/ 站内路径）</div>
         <input id="opsImage" placeholder="/img/products/p_oil.png" style="width:320px">
       </div>
-      <button class="sm plain" onclick="openOpsFile()">上传图片</button>
-      <input type="file" id="opsFile" accept="image/png,image/jpeg,image/webp" style="display:none" onchange="uploadOpsImage(this)">
+      <button class="sm plain" data-act="openOpsFile">上传图片</button>
+      <input type="file" id="opsFile" accept="image/png,image/jpeg,image/webp" style="display:none" data-change="uploadOpsImage" data-args='["$el"]'>
     </div>
     <div id="opsPreview" class="hint-live">填写后这里实时预览用户端首页轮播效果</div>
     <div class="frow" style="margin-top:10px">
-      <button class="sm" onclick="saveOpsSlide()">保存</button>
-      <button class="sm ghost" onclick="closeOpsEditor()">取消</button>
+      <button class="sm" data-act="saveOpsSlide">保存</button>
+      <button class="sm ghost" data-act="closeOpsEditor">取消</button>
       <span id="opsResult" class="muted"></span>
     </div>
   </div>
@@ -695,7 +695,7 @@
   <div class="card">
     <h3>文案配置 <span class="h3-extra">规则 / 协议 / 合规声明；留空即用小程序内置文案</span></h3>
     <p class="muted" style="margin:0 0 8px">此前这些文案写死在小程序包里，改一个字就要发版。在这里改完，用户端下次进入即生效；「恢复内置」可随时回退到包内原文。</p>
-    <button class="sm plain" onclick="loadContent()">刷新</button>
+    <button class="sm plain" data-act="loadContent">刷新</button>
     <span id="ctHint" class="muted" style="margin-left:8px"></span>
     <div id="ctList" style="margin-top:12px"></div>
   </div>
@@ -703,10 +703,10 @@
   <div class="card" id="ctEditorCard" style="display:none">
     <h3 id="ctEditorTitle">编辑文案</h3>
     <div class="muted" id="ctKeyHint" style="margin-bottom:6px"></div>
-    <textarea id="ctBody" style="width:100%;height:240px" oninput="updateCtCount()"></textarea>
+    <textarea id="ctBody" style="width:100%;height:240px" data-input="updateCtCount"></textarea>
     <div class="muted" id="ctCount" style="margin:6px 0"></div>
-    <button class="sm" onclick="saveContentText()">保存</button>
-    <button class="sm ghost" onclick="closeCtEditor()" style="margin-left:8px">取消</button>
+    <button class="sm" data-act="saveContentText">保存</button>
+    <button class="sm ghost" data-act="closeCtEditor" style="margin-left:8px">取消</button>
     <span id="ctResult" class="muted" style="margin-left:8px"></span>
   </div>
 
@@ -714,8 +714,8 @@
     <h3>内容安全复核 <span class="h3-extra">微信检测异常 / 视频等需人工复核的素材；通过前不会公开展示</span></h3>
     <p class="muted" style="margin:0 0 8px">文本、图片优先走微信安全接口；接口异常或视频进入此队列。驳回会联动下架已关联的商品、广告计划或投放。</p>
     <p class="muted" style="margin:0 0 8px">说明：图片超过微信检测上限（≤1MB、≤750×1334 像素）时系统会自动压缩出「检测副本」再送检，原图不降质；若仍失败会直接提示原因而不再进入本队列。「清理无效记录」只删除素材文件已不存在的历史记录（早期版本失败上传遗留），不影响正常待审素材。</p>
-    <button class="sm plain" onclick="loadContentSecurity()">刷新</button>
-    <button class="sm plain" onclick="purgeContentSecurity()" style="margin-left:8px">清理无效记录</button>
+    <button class="sm plain" data-act="loadContentSecurity">刷新</button>
+    <button class="sm plain" data-act="purgeContentSecurity" style="margin-left:8px">清理无效记录</button>
     <span id="csHint" class="muted" style="margin-left:8px"></span>
     <table id="csTable" style="margin-top:10px"><thead><tr><th>时间</th><th>类型</th><th>状态</th><th>对象</th><th>内容/素材</th><th>说明</th><th style="width:150px">操作</th></tr></thead><tbody></tbody></table>
   </div>
@@ -732,13 +732,13 @@
     <div class="field" style="margin-top:10px"><div class="f-label">公告正文（≤500 字）</div><textarea id="msgBody" placeholder="正文内容，发送后用户端「消息中心」可见" style="width:100%;height:90px"></textarea></div>
     <div class="field" style="margin-top:10px"><div class="f-label">指定用户 ID（逗号分隔，留空 = 全量发送）</div><input id="msgUsers" placeholder="如 1001,1002,1003" style="width:100%"></div>
     <div class="frow" style="margin-top:12px">
-      <button class="sm" onclick="sendBroadcast()">发送公告</button>
+      <button class="sm" data-act="sendBroadcast">发送公告</button>
       <span id="msgResult" class="muted"></span>
     </div>
   </div>
   <div class="card">
     <h3>最近站内消息 <span class="h3-extra">最近 100 条</span></h3>
-    <button class="sm plain" onclick="loadMessages()">刷新</button>
+    <button class="sm plain" data-act="loadMessages">刷新</button>
     <table id="msgTable" style="margin-top:10px;"><thead><tr><th>时间</th><th>用户</th><th>类型</th><th>标题</th><th>状态</th></tr></thead><tbody></tbody></table>
   </div>
 </div>
@@ -749,7 +749,7 @@
     <h3>等级门槛配置 <span class="h3-extra">有效人数；等级只作权益资格，不计酬、不进分红公式</span></h3>
     <p class="muted" style="margin:0 0 8px">门槛须逐级递增。有效人数 = 团队（直接邀请+间接邀请）中「真实买过且过了退货期、无退款、非黑名单、近 30 天活跃」的去重用户。</p>
     <table id="levelTable"><thead><tr><th>等级</th><th>名称</th><th>有效人数门槛</th><th>权益</th></tr></thead><tbody></tbody></table>
-    <button class="sm" onclick="saveLevelConfig()" style="margin-top:8px">保存等级门槛</button>
+    <button class="sm" data-act="saveLevelConfig" style="margin-top:8px">保存等级门槛</button>
     <span id="levelResult" class="muted"></span>
   </div>
   <div class="card">
@@ -757,7 +757,7 @@
     <p class="muted" style="margin:0 0 8px">当前版本：<b id="rulesVersionNow">-</b> ｜ 更新时间：<span id="rulesUpdatedAt">-</span> ｜ 已确认用户数：<b id="rulesConfirmations">0</b></p>
     <div class="frow">
       <div class="field"><div class="f-label">新版本号（YYYY-MM-DD）</div><input id="rulesNewVersion" placeholder="如 2026-11-09" style="width:200px"></div>
-      <button class="sm" onclick="saveRulesVersion()">切换版本</button>
+      <button class="sm" data-act="saveRulesVersion">切换版本</button>
       <span id="rulesResult" class="muted"></span>
     </div>
   </div>
@@ -767,8 +767,8 @@
     <div class="frow">
       <div class="field"><div class="f-label">AppID（wx 开头）</div><input id="wxmpAppid" placeholder="wxa8811b4cc88f9857" style="width:260px"></div>
       <div class="field"><div class="f-label">AppSecret（仅展示一次，注意保存）</div><input id="wxmpSecret" type="password" placeholder="微信公众平台获取" style="width:300px"></div>
-      <button class="sm" onclick="saveWxmpConfig()">保存配置</button>
-      <button class="sm plain" onclick="testWxmpConfig()">测试生成</button>
+      <button class="sm" data-act="saveWxmpConfig">保存配置</button>
+      <button class="sm plain" data-act="testWxmpConfig">测试生成</button>
     </div>
     <p class="muted" style="margin:8px 0 0">当前状态：<b id="wxmpStatus">-</b> ｜ 来源：<span id="wxmpSource">-</span></p>
     <div id="wxmpPreview" style="margin-top:10px"></div>
@@ -798,7 +798,7 @@
         </select>
         <input id="auditActor" placeholder="操作者" style="width:100px">
         <input id="auditKeyword" placeholder="关键词 / 订单号" style="width:150px">
-        <button class="sm" onclick="renderAudit()">查询</button>
+        <button class="sm" data-act="renderAudit">查询</button>
       </div>
     </div>
     <table id="audit"><thead><tr><th style="width:110px">时间</th><th style="width:120px">操作者</th><th style="width:76px">级别</th><th style="width:170px">动作</th><th>详情</th></tr></thead><tbody></tbody></table>
@@ -818,7 +818,7 @@
       <div class="field"><div class="f-label">登录账号</div><input id="auName" placeholder="字母开头，3~20 位，如 yunying01" style="width:220px"></div>
       <div class="field"><div class="f-label">初始密码</div><input id="auPass" type="password" placeholder="至少 8 位，含字母与数字" style="width:240px"></div>
       <div class="field"><div class="f-label">备注（谁在用）</div><input id="auNote" placeholder="如：平台方运营 张三" style="width:200px"></div>
-      <button class="sm" onclick="createAdminUser()">创建账号</button>
+      <button class="sm" data-act="createAdminUser">创建账号</button>
       <span id="auCreateResult" class="muted"></span>
     </div>
     <div style="margin-top:14px">
@@ -828,7 +828,7 @@
   </div>
   <div class="card">
     <h3>管理员列表 <span class="h3-extra">点权限标签可即时增减授权；停用后该账号下一次请求立即失效</span></h3>
-    <button class="sm" onclick="loadAdminUsers()">刷新</button>
+    <button class="sm" data-act="loadAdminUsers">刷新</button>
     <table id="adminUsers" style="margin-top:10px;"><thead><tr><th>账号</th><th>权限</th><th>状态</th><th>最近登录</th><th>创建</th><th style="width:240px">操作</th></tr></thead><tbody></tbody></table>
   </div>
 </div>
@@ -845,8 +845,8 @@
     <input id="pwdNew2" type="password" placeholder="确认新密码">
     <p class="m-err" id="pwdErr"></p>
     <div class="m-btns">
-      <button class="plain" onclick="closeChangePwd()">取消</button>
-      <button onclick="doChangePwd()">确认修改</button>
+      <button class="plain" data-act="closeChangePwd">取消</button>
+      <button data-act="doChangePwd">确认修改</button>
     </div>
     <p class="muted" style="margin:12px 0 0">修改成功后所有会话失效，需重新登录。</p>
   </div>
@@ -859,32 +859,32 @@
     <p class="muted" style="margin:-8px 0 14px;">以下内容仅本次展示，请及时复制并通过安全渠道转交，关闭后无法再次查看。</p>
     <div id="secretBody"></div>
     <div class="m-btns">
-      <button class="plain" onclick="closeSecretModal()">关闭</button>
-      <button onclick="copySecret()">复制全部</button>
+      <button class="plain" data-act="closeSecretModal">关闭</button>
+      <button data-act="copySecret">复制全部</button>
     </div>
   </div>
 </div>
 
 <!-- 商家新增/编辑居中宽弹窗（对齐商品管理 prod-modal）：左分组表单 + 右门店预览；不再用右侧抽屉 -->
-<div id="merchantModal" class="drawer-mask prod-modal-mask" onclick="closeMerchantModal(event)">
-  <div class="prod-modal" onclick="stopPropagation(event)">
+<div id="merchantModal" class="drawer-mask prod-modal-mask" data-act="closeMerchantModal" data-args='["$event"]'>
+  <div class="prod-modal">
     <div class="prod-modal-h">
       <div>
         <h3 id="mmTitle">新增商家</h3>
         <div class="prod-modal-sub">基础资料 / 门店展示 / 图片证照 / 账号状态分组填写；证照存私有目录、仅后台可看，门头照在小程序门店页展示</div>
       </div>
-      <button class="prod-modal-close" onclick="closeMerchantModal()" title="关闭">×</button>
+      <button class="prod-modal-close" data-act="closeMerchantModal" title="关闭">×</button>
     </div>
     <div class="prod-modal-body">
       <div class="prod-form-col">
         <div class="prod-section">
           <div class="prod-sec-title"><span class="prod-sec-num">1</span>基础资料</div>
           <div class="prod-grid-2">
-            <div class="prod-field"><label>商家名称<span class="req">*</span></label><input id="mmName" placeholder="营业执照全称" oninput="renderMerchantPreview()"></div>
+            <div class="prod-field"><label>商家名称<span class="req">*</span></label><input id="mmName" placeholder="营业执照全称" data-input="renderMerchantPreview"></div>
             <div class="prod-field"><label>联系人</label><input id="mmContact" placeholder="如 张三"></div>
-            <div class="prod-field"><label>经营类目</label><input id="mmCategory" placeholder="如 餐饮 / 粮油食品" oninput="renderMerchantPreview()"></div>
-            <div class="prod-field"><label>联系电话</label><input id="mmPhone" placeholder="门店展示电话" oninput="renderMerchantPreview()"></div>
-            <div class="prod-field full"><label>门店地址</label><input id="mmAddress" placeholder="省市区 + 街道门牌" oninput="renderMerchantPreview()"></div>
+            <div class="prod-field"><label>经营类目</label><input id="mmCategory" placeholder="如 餐饮 / 粮油食品" data-input="renderMerchantPreview"></div>
+            <div class="prod-field"><label>联系电话</label><input id="mmPhone" placeholder="门店展示电话" data-input="renderMerchantPreview"></div>
+            <div class="prod-field full"><label>门店地址</label><input id="mmAddress" placeholder="省市区 + 街道门牌" data-input="renderMerchantPreview"></div>
             <div class="prod-field"><label>纬度 lat（选点）</label><input id="mmLat" placeholder="如 30.5728，两者留空=未选点"></div>
             <div class="prod-field"><label>经度 lng（选点）</label><input id="mmLng" placeholder="如 104.0668"></div>
           </div>
@@ -893,8 +893,8 @@
         <div class="prod-section">
           <div class="prod-sec-title"><span class="prod-sec-num">2</span>门店展示</div>
           <div class="prod-grid-2">
-            <div class="prod-field"><label>营业时间</label><input id="mmBusinessHours" placeholder="09:00-21:00" oninput="renderMerchantPreview()"></div>
-            <div class="prod-field full"><label>门店简介（最多 120 字）</label><textarea id="mmIntro" rows="2" maxlength="120" placeholder="一句话介绍门店" oninput="renderMerchantPreview()"></textarea></div>
+            <div class="prod-field"><label>营业时间</label><input id="mmBusinessHours" placeholder="09:00-21:00" data-input="renderMerchantPreview"></div>
+            <div class="prod-field full"><label>门店简介（最多 120 字）</label><textarea id="mmIntro" rows="2" maxlength="120" placeholder="一句话介绍门店" data-input="renderMerchantPreview"></textarea></div>
           </div>
         </div>
         <div class="prod-section">
@@ -905,29 +905,29 @@
                 <img class="thumb" id="mmCoverThumb" alt="" style="display:none">
                 <div class="prod-upload-meta">
                   <div class="prod-upload-actions">
-                    <button class="sm plain" onclick="pickMerchantFile('mmCoverFile')">上传门头照</button>
-                    <button class="sm ghost" onclick="clearMerchantImage('mmCoverUrl','mmCoverThumb')">移除</button>
-                    <input type="file" id="mmCoverFile" accept="image/png,image/jpeg,image/webp" style="display:none" onchange="uploadMerchantImage(this,'cover')">
+                    <button class="sm plain" data-act="pickMerchantFile" data-args='["mmCoverFile"]'>上传门头照</button>
+                    <button class="sm ghost" data-act="clearMerchantImage" data-args='["mmCoverUrl","mmCoverThumb"]'>移除</button>
+                    <input type="file" id="mmCoverFile" accept="image/png,image/jpeg,image/webp" style="display:none" data-change="uploadMerchantImage" data-args='["$el","cover"]'>
                   </div>
-                  <input id="mmCoverUrl" class="prod-path-input" placeholder="上传后自动填入 /uploads/…" oninput="syncMerchantThumb()">
+                  <input id="mmCoverUrl" class="prod-path-input" placeholder="上传后自动填入 /uploads/…" data-input="syncMerchantThumb">
                 </div>
               </div>
             </div>
             <div class="prod-field"><label>营业执照（私有，仅后台看）</label>
               <div class="prod-upload-actions">
-                <button class="sm plain" onclick="pickMerchantFile('mmLicenseFile')">上传营业执照</button>
-                <button class="sm ghost" onclick="viewMerchantImage('mmLicenseUrl')">查看</button>
-                <button class="sm ghost" onclick="clearMerchantImage('mmLicenseUrl')">移除</button>
-                <input type="file" id="mmLicenseFile" accept="image/png,image/jpeg,image/webp" style="display:none" onchange="uploadMerchantImage(this,'license')">
+                <button class="sm plain" data-act="pickMerchantFile" data-args='["mmLicenseFile"]'>上传营业执照</button>
+                <button class="sm ghost" data-act="viewMerchantImage" data-args='["mmLicenseUrl"]'>查看</button>
+                <button class="sm ghost" data-act="clearMerchantImage" data-args='["mmLicenseUrl"]'>移除</button>
+                <input type="file" id="mmLicenseFile" accept="image/png,image/jpeg,image/webp" style="display:none" data-change="uploadMerchantImage" data-args='["$el","license"]'>
               </div>
               <input id="mmLicenseUrl" class="prod-path-input" placeholder="上传后自动填入 /uploads-private/…">
             </div>
             <div class="prod-field"><label>门店照片（私有，仅后台看）</label>
               <div class="prod-upload-actions">
-                <button class="sm plain" onclick="pickMerchantFile('mmShopImgFile')">上传门店照片</button>
-                <button class="sm ghost" onclick="viewMerchantImage('mmShopImgUrl')">查看</button>
-                <button class="sm ghost" onclick="clearMerchantImage('mmShopImgUrl')">移除</button>
-                <input type="file" id="mmShopImgFile" accept="image/png,image/jpeg,image/webp" style="display:none" onchange="uploadMerchantImage(this,'shopImg')">
+                <button class="sm plain" data-act="pickMerchantFile" data-args='["mmShopImgFile"]'>上传门店照片</button>
+                <button class="sm ghost" data-act="viewMerchantImage" data-args='["mmShopImgUrl"]'>查看</button>
+                <button class="sm ghost" data-act="clearMerchantImage" data-args='["mmShopImgUrl"]'>移除</button>
+                <input type="file" id="mmShopImgFile" accept="image/png,image/jpeg,image/webp" style="display:none" data-change="uploadMerchantImage" data-args='["$el","shopImg"]'>
               </div>
               <input id="mmShopImgUrl" class="prod-path-input" placeholder="上传后自动填入 /uploads-private/…">
             </div>
@@ -960,22 +960,22 @@
     <div class="prod-modal-f">
       <span class="muted" id="mmSaveHint" style="font-size:12px"></span>
       <div class="prod-modal-f-btns">
-        <button class="plain" onclick="closeMerchantModal()">取消</button>
-        <button id="mmSaveBtn" onclick="saveMerchantModal()">保存商家</button>
+        <button class="plain" data-act="closeMerchantModal">取消</button>
+        <button id="mmSaveBtn" data-act="saveMerchantModal">保存商家</button>
       </div>
     </div>
   </div>
 </div>
 
 <!-- 新增商品居中宽弹窗：左表单分组 + 右小程序实时预览；关闭时保留未提交内容，成功上架后清空 -->
-<div id="createProductDrawer" class="drawer-mask prod-modal-mask" onclick="closeCreateProduct(event)">
+<div id="createProductDrawer" class="drawer-mask prod-modal-mask" data-act="closeCreateProduct" data-args='["$event"]'>
   <div class="prod-modal">
     <div class="prod-modal-h">
       <div>
         <h3>发布新商品</h3>
         <div class="prod-modal-sub">填写商品信息并上传图文，提交后直接上架；右侧实时预览小程序端展示效果</div>
       </div>
-      <button class="prod-modal-close" onclick="closeCreateProduct()" title="关闭">×</button>
+      <button class="prod-modal-close" data-act="closeCreateProduct" title="关闭">×</button>
     </div>
 
     <div class="prod-modal-body">
@@ -996,7 +996,7 @@
           <div class="prod-grid-2">
             <div class="prod-field">
               <label><span>所属类目<span class="req">*</span></span></label>
-              <select id="prodCat" onchange="syncCreateLivePreview()"></select>
+              <select id="prodCat" data-change="syncCreateLivePreview"></select>
             </div>
             <div class="prod-field">
               <label><span>归属商家</span></label>
@@ -1004,15 +1004,15 @@
             </div>
             <div class="prod-field full">
               <label><span>商品名称<span class="req">*</span></span></label>
-              <input id="prodName" placeholder="如：五常稻花香大米 5kg 当季新米" oninput="syncCreateLivePreview()">
+              <input id="prodName" placeholder="如：五常稻花香大米 5kg 当季新米" data-input="syncCreateLivePreview">
             </div>
             <div class="prod-field full">
               <label><span>商品卖点（选填）</span><span class="muted">最多 60 字</span></label>
-              <input id="prodSellingPoint" maxlength="60" placeholder="一句话概括核心亮点，如：产地直发、现碾新米、坏果包赔" oninput="syncCreateLivePreview()">
+              <input id="prodSellingPoint" maxlength="60" placeholder="一句话概括核心亮点，如：产地直发、现碾新米、坏果包赔" data-input="syncCreateLivePreview">
             </div>
             <div class="prod-field full">
               <label><span>配送方式</span></label>
-              <select id="prodDelivery" onchange="syncCreateLivePreview()">
+              <select id="prodDelivery" data-change="syncCreateLivePreview">
                 <option value="express">快递到家（需用户填写收货地址）</option>
                 <option value="store">到店自提 / 凭码核销</option>
               </select>
@@ -1048,11 +1048,11 @@
           <div class="prod-grid-2">
             <div class="prod-field">
               <label><span>标价（元）<span class="req">*</span></span><span class="muted">最多两位小数</span></label>
-              <input id="prodPrice" type="text" inputmode="decimal" placeholder="如：99.00" oninput="syncCreateLivePreview()">
+              <input id="prodPrice" type="text" inputmode="decimal" placeholder="如：99.00" data-input="syncCreateLivePreview">
             </div>
             <div class="prod-field">
               <label><span>成本（元）<span class="req">*</span></span><span class="muted">须低于标价</span></label>
-              <input id="prodCost" type="text" inputmode="decimal" placeholder="进货+包装+物流，如：45.00" oninput="syncCreateLivePreview()">
+              <input id="prodCost" type="text" inputmode="decimal" placeholder="进货+包装+物流，如：45.00" data-input="syncCreateLivePreview">
             </div>
           </div>
           <div id="prodMarginPill" class="prod-margin-pill empty">填写标价与成本后，自动测算毛利与毛利率</div>
@@ -1081,22 +1081,22 @@
                 <img id="prodImgPreview" class="thumb" alt="" style="display:none">
                 <div class="prod-upload-meta">
                   <div class="prod-upload-actions">
-                    <button type="button" class="sm plain" onclick="pickProductImage('prodImg','prodImgPreview')">＋ 上传主图</button>
-                    <input type="file" id="prodImgFile" accept="image/png,image/jpeg,image/webp" style="display:none" onchange="uploadProductImage(this,'prodImg','prodImgPreview')">
+                    <button type="button" class="sm plain" data-act="pickProductImage" data-args='["prodImg","prodImgPreview"]'>＋ 上传主图</button>
+                    <input type="file" id="prodImgFile" accept="image/png,image/jpeg,image/webp" style="display:none" data-change="uploadProductImage" data-args='["$el","prodImg","prodImgPreview"]'>
                   </div>
-                  <input id="prodImg" class="prod-path-input" placeholder="或直接填站内路径 /uploads/xxx.png" oninput="syncCreateLivePreview()">
+                  <input id="prodImg" class="prod-path-input" placeholder="或直接填站内路径 /uploads/xxx.png" data-input="syncCreateLivePreview">
                 </div>
               </div>
             </div>
 
             <div class="prod-field full">
               <label><span>商品详情文字（选填）</span><span id="prodDescCount" class="muted">0 / 2000</span></label>
-              <textarea id="prodDesc" rows="5" maxlength="2000" placeholder="支持换行分段，可写明产地、规格、材质/成分、食用/使用方法、配送与售后说明等" oninput="syncCreateLivePreview()"></textarea>
+              <textarea id="prodDesc" rows="5" maxlength="2000" placeholder="支持换行分段，可写明产地、规格、材质/成分、食用/使用方法、配送与售后说明等" data-input="syncCreateLivePreview"></textarea>
             </div>
 
             <div class="prod-field full product-detail-field">
               <label><span>商品详情图（选填，最多 10 张）</span><span class="muted">按展示顺序上传，可调序或移除</span></label>
-              <input type="file" id="createDetailFiles" accept="image/png,image/jpeg,image/webp" multiple onchange="uploadDetailImages(this,'create')">
+              <input type="file" id="createDetailFiles" accept="image/png,image/jpeg,image/webp" multiple data-change="uploadDetailImages" data-args='["$el","create"]'>
               <div id="createDetailList" class="detail-image-list"></div>
             </div>
           </div>
@@ -1116,22 +1116,22 @@
     <div class="prod-modal-f">
       <span id="prodResult" class="muted"></span>
       <div class="prod-modal-f-btns">
-        <button type="button" class="sm plain" onclick="closeCreateProduct()">取消</button>
-        <button type="button" id="createProductSubmit" class="sm" onclick="createProduct()">创建并上架</button>
+        <button type="button" class="sm plain" data-act="closeCreateProduct">取消</button>
+        <button type="button" id="createProductSubmit" class="sm" data-act="createProduct">创建并上架</button>
       </div>
     </div>
   </div>
 </div>
 
 <!-- 编辑商品居中宽弹窗：与新增商品同款布局（左分组表单 + 右小程序实时预览） -->
-<div id="editProductDrawer" class="drawer-mask prod-modal-mask" onclick="closeEditProduct(event)">
-  <div class="prod-modal" onclick="stopPropagation(event)">
+<div id="editProductDrawer" class="drawer-mask prod-modal-mask" data-act="closeEditProduct" data-args='["$event"]'>
+  <div class="prod-modal">
     <div class="prod-modal-h">
       <div>
         <h3 id="epModalTitle">编辑商品</h3>
         <div class="prod-modal-sub">改价/改类目只影响后续订单，已成交订单按下单快照结算；右侧实时预览小程序端展示效果</div>
       </div>
-      <button class="prod-modal-close" onclick="closeEditProduct()" title="关闭">×</button>
+      <button class="prod-modal-close" data-act="closeEditProduct" title="关闭">×</button>
     </div>
 
     <div class="prod-modal-body">
@@ -1141,7 +1141,7 @@
           <div class="prod-grid-2">
             <div class="prod-field">
               <label><span>所属类目<span class="req">*</span></span></label>
-              <select id="epCat" onchange="syncProductLivePreview('edit')"></select>
+              <select id="epCat" data-change="syncProductLivePreview" data-args='["edit"]'></select>
             </div>
             <div class="prod-field">
               <label><span>归属商家</span></label>
@@ -1149,15 +1149,15 @@
             </div>
             <div class="prod-field full">
               <label><span>商品名称<span class="req">*</span></span></label>
-              <input id="epName" placeholder="商品名称" oninput="syncProductLivePreview('edit')">
+              <input id="epName" placeholder="商品名称" data-input="syncProductLivePreview" data-args='["edit"]'>
             </div>
             <div class="prod-field full">
               <label><span>商品卖点（选填）</span><span class="muted">最多 60 字</span></label>
-              <input id="epSellingPoint" maxlength="60" placeholder="一句话概括核心亮点" oninput="syncProductLivePreview('edit')">
+              <input id="epSellingPoint" maxlength="60" placeholder="一句话概括核心亮点" data-input="syncProductLivePreview" data-args='["edit"]'>
             </div>
             <div class="prod-field full">
               <label><span>配送方式</span></label>
-              <select id="epDelivery" onchange="syncProductLivePreview('edit')">
+              <select id="epDelivery" data-change="syncProductLivePreview" data-args='["edit"]'>
                 <option value="express">快递到家（需用户填写收货地址）</option>
                 <option value="store">到店自提 / 凭码核销</option>
               </select>
@@ -1192,11 +1192,11 @@
           <div class="prod-grid-2">
             <div class="prod-field">
               <label><span>标价（元）<span class="req">*</span></span><span class="muted">最多两位小数</span></label>
-              <input id="epPrice" type="text" inputmode="decimal" placeholder="如：99.00" oninput="syncProductLivePreview('edit')">
+              <input id="epPrice" type="text" inputmode="decimal" placeholder="如：99.00" data-input="syncProductLivePreview" data-args='["edit"]'>
             </div>
             <div class="prod-field">
               <label><span>成本（元）<span class="req">*</span></span><span class="muted">须低于标价</span></label>
-              <input id="epCost" type="text" inputmode="decimal" placeholder="如：45.00" oninput="syncProductLivePreview('edit')">
+              <input id="epCost" type="text" inputmode="decimal" placeholder="如：45.00" data-input="syncProductLivePreview" data-args='["edit"]'>
             </div>
           </div>
           <div id="epMarginPill" class="prod-margin-pill empty">填写标价与成本后，自动测算毛利与毛利率</div>
@@ -1224,22 +1224,22 @@
                 <img id="epImgPreview" class="thumb" alt="" style="display:none">
                 <div class="prod-upload-meta">
                   <div class="prod-upload-actions">
-                    <button type="button" class="sm plain" onclick="pickProductImage('epImg','epImgPreview')">＋ 更换主图</button>
-                    <input type="file" id="epImgFile" accept="image/png,image/jpeg,image/webp" style="display:none" onchange="uploadProductImage(this,'epImg','epImgPreview')">
+                    <button type="button" class="sm plain" data-act="pickProductImage" data-args='["epImg","epImgPreview"]'>＋ 更换主图</button>
+                    <input type="file" id="epImgFile" accept="image/png,image/jpeg,image/webp" style="display:none" data-change="uploadProductImage" data-args='["$el","epImg","epImgPreview"]'>
                   </div>
-                  <input id="epImg" class="prod-path-input" placeholder="/uploads/xxx.png" oninput="syncProductLivePreview('edit')">
+                  <input id="epImg" class="prod-path-input" placeholder="/uploads/xxx.png" data-input="syncProductLivePreview" data-args='["edit"]'>
                 </div>
               </div>
             </div>
 
             <div class="prod-field full">
               <label><span>商品详情文字（选填）</span><span id="epDescCount" class="muted">0 / 2000</span></label>
-              <textarea id="epDesc" rows="5" maxlength="2000" placeholder="产地、规格、材质/成分、使用方法及配送说明等" oninput="syncProductLivePreview('edit')"></textarea>
+              <textarea id="epDesc" rows="5" maxlength="2000" placeholder="产地、规格、材质/成分、使用方法及配送说明等" data-input="syncProductLivePreview" data-args='["edit"]'></textarea>
             </div>
 
             <div class="prod-field full product-detail-field">
               <label><span>商品详情图（选填，最多 10 张）</span><span class="muted">按展示顺序上传，可调序或移除</span></label>
-              <input type="file" id="editDetailFiles" accept="image/png,image/jpeg,image/webp" multiple onchange="uploadDetailImages(this,'edit')">
+              <input type="file" id="editDetailFiles" accept="image/png,image/jpeg,image/webp" multiple data-change="uploadDetailImages" data-args='["$el","edit"]'>
               <div id="editDetailList" class="detail-image-list"></div>
             </div>
           </div>
@@ -1258,26 +1258,26 @@
     <div class="prod-modal-f">
       <span class="muted">保存后可点击“算账”检查平台留存</span>
       <div class="prod-modal-f-btns">
-        <button type="button" class="sm plain" onclick="closeEditProduct()">取消</button>
-        <button type="button" class="sm" onclick="saveProductEdit()">保存修改</button>
+        <button type="button" class="sm plain" data-act="closeEditProduct">取消</button>
+        <button type="button" class="sm" data-act="saveProductEdit">保存修改</button>
       </div>
     </div>
   </div>
 </div>
 
 <!-- 商品内容预览：展示未保存的表单，不触发上架或审核 -->
-<div id="productPreviewDrawer" class="drawer-mask product-preview-mask" onclick="closeDrawer('productPreviewDrawer',event)">
-  <div class="drawer"><div class="drawer-h"><h3>商品内容预览</h3><button class="sm plain" onclick="closeDrawer('productPreviewDrawer')">关闭预览</button></div>
+<div id="productPreviewDrawer" class="drawer-mask product-preview-mask" data-act="closeDrawer" data-args='["productPreviewDrawer","$event"]'>
+  <div class="drawer"><div class="drawer-h"><h3>商品内容预览</h3><button class="sm plain" data-act="closeDrawer" data-args='["productPreviewDrawer"]'>关闭预览</button></div>
     <div class="drawer-body"><p class="muted">仅预览当前填写的商品内容；实际售价会按用户购买进度计算。</p><div id="productPreviewBody"></div></div>
   </div>
 </div>
 
 <!-- 商品详情抽屉（商品表瘦身后承接改价/归属等低频操作） -->
-<div id="productDrawer" class="drawer-mask" onclick="closeDrawer('productDrawer',event)">
+<div id="productDrawer" class="drawer-mask" data-act="closeDrawer" data-args='["productDrawer","$event"]'>
   <div class="drawer">
     <div class="drawer-h">
       <h3 id="pdTitle">商品详情</h3>
-      <button class="sm plain" onclick="closeDrawer('productDrawer')">关闭</button>
+      <button class="sm plain" data-act="closeDrawer" data-args='["productDrawer"]'>关闭</button>
     </div>
     <div class="drawer-body" id="pdBody"></div>
   </div>
