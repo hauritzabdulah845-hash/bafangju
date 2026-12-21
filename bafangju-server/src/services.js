@@ -42,7 +42,8 @@ function productPricingReview(db, userId, product) {
     const opCostFen = Number.isInteger(product.opCostFen) ? product.opCostFen : Number(db.switches.get('defaultOpCostFen') || 0);
     if (JSON.stringify(p.cycleTerms) !== JSON.stringify({ priceFen: product.priceFen, costFen: product.costFen || 0, taxFeeRate, opCostFen })) return true;
   }
-  return db.orders.where((o) => String(o.userId) === String(userId) && String(o.categoryId) === String(product.categoryId)
+  return db.orders.where((o) => !o.adminTestOrder
+    && String(o.userId) === String(userId) && String(o.categoryId) === String(product.categoryId)
     && (o.productCycleVersion !== 1 || String(o.productId) === String(product.id))
     && ((o.progressReview && o.status !== 'refunded') || o.progressRefundNeedsReview || o.dividendRefundNeedsReview)).length > 0;
 }
