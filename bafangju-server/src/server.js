@@ -36,10 +36,13 @@ app.set('trust proxy', process.env.TRUST_PROXY === '1' ? 1 : false);
 app.disable('x-powered-by');
 // ---------- 安全响应头（H1）----------
 // 全局基线：nosniff + frame-deny + strict-origin referer。HTML 按路径叠加 CSP：
-// - admin.html / merchant.html：严格 CSP，仅加载本站脚本/样式（脚本不允许内联）；
+// - admin.html / merchant.html：严格 CSP，仅加载本站脚本/样式；
+//   ⚠️ script-src 必须保留 'unsafe-inline'：这两个页面的交互全部依赖内联事件处理器
+//   （onclick/onkeydown 等，admin.html 167 处），去掉会把登录按钮等全部点死（2026-12 事故）；
+//   数据渲染的 XSS 防护由 js/html-escape.js 的 escHtml 统一转义兜底；
 // - site/index.html / 根路径：中位 CSP，保留内联导航脚本（营销页），但仍封禁外部脚本；
 // - API：不下发 CSP（返回 JSON），但 nosniff 必须保留。
-const CSP_STRICT = "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self'; font-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'";
+const CSP_STRICT = "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self'; font-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'";
 const CSP_SITE = "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self'; font-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'";
 const CSP_LIST = [
   { match: (p) => p === '/admin.html' || p.startsWith('/admin.html?'), csp: CSP_STRICT },
