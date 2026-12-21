@@ -268,7 +268,7 @@ function renderOpsPreview() {
       + '</div>'
     : '';
   const img = o.image
-    ? `<img src="${escAttr(o.image)}" alt="配图" style="position:absolute;inset:0;width:100%;height:100%;object-fit:cover" onerror="this.style.display='none';this.parentNode.dataset.broken='1'" onload="opsPreviewImgLoaded(this)">`
+    ? `<img src="${escAttr(o.image)}" alt="配图" style="position:absolute;inset:0;width:100%;height:100%;object-fit:cover" data-img-error="previewImgBroken" data-img-load="opsPreviewImgLoaded" data-args='["$el"]'>`
     : '';
   box.innerHTML = `<div style="display:flex;align-items:center;gap:14px;flex-wrap:wrap">
     <div style="position:relative;width:375px;height:150px;overflow:hidden;border-radius:6px;background:${bg};display:flex;flex-direction:column;justify-content:center;${o.enabled ? '' : 'filter:grayscale(1) opacity(.55)'}">${img}${shade ? `<div style="${shade}"></div>` : ''}${emoji}${body}</div>
@@ -281,6 +281,12 @@ function renderOpsPreview() {
   </div>`;
 }
 
+/** 配图加载失败：隐藏坏图并在父容器标记 broken（原内联 onerror 表达式外置，CSP 禁止内联） */
+function previewImgBroken(img) {
+  if (!img) return;
+  img.style.display = 'none';
+  if (img.parentNode) img.parentNode.dataset.broken = '1';
+}
 /** 配图比例自检：首帧通栏 5:2，方图会被 aspectFill 裁掉大半（历史踩过 p_oil.png 1024×1024 的坑） */
 function opsPreviewImgLoaded(img) {
   const el = document.getElementById('opsPreviewImgInfo');

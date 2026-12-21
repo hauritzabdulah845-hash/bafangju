@@ -141,7 +141,8 @@ function openMerchantModal(id) {
   document.getElementById('merchantModal').classList.add('on');
 }
 function closeMerchantModal(e) {
-  if (e && e.target !== e.currentTarget) return; // 点弹窗内部不关闭
+  // 委托模式下 currentTarget 是 document，须与遮罩元素本身比对；点弹窗内部不关闭
+  if (e && e.target !== document.getElementById('merchantModal')) return;
   document.getElementById('merchantModal').classList.remove('on');
   MD_CURRENT_ID = '';
 }
@@ -328,7 +329,7 @@ async function loadFeeBills() {
       <td>${paid ? '<span class="tag green">已收</span>' : '<span class="tag orange">待收</span>'}</td>
       <td>${paid
         ? `<span class="muted">${escHtml(String(b.paidAt || '').slice(0, 10))}</span>`
-        : `<button class="sm" onclick="payFeeBill('${escHtml(String(b.id))}')">标记已收</button>`}</td>
+        : `<button class="sm" data-act="payFeeBill" data-args="${escHtml(JSON.stringify([String(b.id)]))}">标记已收</button>`}</td>
     </tr>`;
   }).join('') || '<tr><td colspan="7"><div class="empty"><div class="e-icon">🧾</div>暂无应收账单（平台默认不向商家收取服务费，如需计费请在「参数设置」调整联盟费率）</div></td></tr>';
 }

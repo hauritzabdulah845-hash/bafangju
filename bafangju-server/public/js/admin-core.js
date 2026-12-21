@@ -133,7 +133,7 @@ function showSecret(title, rows, note) {
     (note ? `<p class="secret-note">${escHtml(note)}</p>` : '') +
     rows.map((r, i) => `<div class="secret-row"><div class="s-label">${escHtml(r.label)}</div>
       <div class="secret-line"><input type="text" readonly value="${escHtml(r.value)}" id="secretIn${i}">
-      <button class="sm plain" onclick="copyOne(${i})">复制</button></div></div>`).join('');
+      <button class="sm plain" data-act="copyOne" data-args="${escHtml(JSON.stringify([i]))}">复制</button></div></div>`).join('');
   document.getElementById('secretModal').style.display = 'flex';
 }
 function closeSecretModal() {
@@ -181,19 +181,72 @@ const ICON_FALLBACK = [['餐饮', '🍜'], ['甜品|茶|饮|奶茶', '🧋'], ['
 const matchIcon = (name) => { for (const [kw, ic] of ICON_FALLBACK) if (kw.split('|').some((k) => (name || '').includes(k))) return ic; return '🎁'; };
 const thumbHtml = (url, name) => url ? `<img class="thumb" src="${escHtml(url)}" alt="">` : `<span class="thumb-ph">${matchIcon(name)}</span>`;
 
-// ==================== 操作事件委托（P3-8） ====================
-// 列表里的操作按钮不再把 id 直接拼进 onclick 属性字符串，改为 data-act + data-id，
-// 由下面这一个监听器统一分发：id 不进入 HTML 属性里的 JS 字面量，天然规避引号注入。
-// 额外参数用 data-p1 / data-p2 承载；'true'/'false' 字符串自动转布尔。
-document.addEventListener('click', (e) => {
-  const el = e.target.closest('[data-act]');
+// ==================== 操作事件委托（P3-8 → CSP 安全版：数据属性 + 外部监听） ====================
+// 页面禁止内联事件处理器（admin.html 严格 CSP：script-src 无 unsafe-inline，2026-12 登录事故），
+// 所有 on* 内联属性已改为数据属性，由下面这组 document 级监听统一分发：
+//   data-act    点击        → fn(...args)
+//   data-input  input 事件  → fn(...args)
+//   data-change change 事件 → fn(...args)
+//   data-enter  按下回车     → fn(...args)
+//   data-img-load / data-img-error  图片 load/error（捕获阶段，替代内联 onload/onerror）
+//   data-args   JSON 数组，精确还原实参类型；token：$el=元素 $event=事件 $checked=元素.checked
+//   兼容旧约定：无 data-args 时按 data-id/data-p1/data-p2 传参（字符串，'true'/'false' 转布尔）
+// id 不进入 HTML 属性里的 JS 字面量，天然规避引号注入；目标必须是顶层 function（window[act] 可达）。
+const castArg = (v) => (v === 'true' ? true : v === 'false' ? false : v);
+/** 解析委托实参：优先 data-XXX-args（按事件专属），其次 data-args（JSON 精确类型 + token），否则 data-id/p1/p2 旧约定 */
+function actArgs(el, event, attr) {
+  const own = el.getAttribute(attr + '-args');
+  const raw = own !== null ? own : el.dataset.args;
+  if (raw !== undefined && raw !== null) {
+    try {
+      return JSON.parse(raw).map((a) => (
+        a === '$el' ? el : a === '$event' ? event : a === '$checked' ? el.checked : a
+      ));
+    } catch (err) {
+      console.error('data-args 解析失败：', raw, err);
+      return null;
+    }
+  }
+  const out = [];
+  if (el.dataset.id !== undefined) out.push(castArg(el.dataset.id));
+  if (el.dataset.p1 !== undefined) out.push(castArg(el.dataset.p1));
+  if (el.dataset.p2 !== undefined) out.push(castArg(el.dataset.p2));
+  return out;
+}
+/** 按属性名取顶层函数并分发；函数不存在时留控制台错误（便于排查漏改） */
+function dispatchAct(el, event, attr) {
+  const name = el.getAttribute(attr);
+  const fn = window[name];
+  if (typeof fn !== 'function') { console.error('事件委托目标不是顶层 function：', name); return; }
+  const args = actArgs(el, event, attr);
+  if (args === null) return;
+  fn(...args);
+}
+/** 为某类事件挂 document 级委托（closest 找最近的 data-* 持有者） */
+function bindDelegate(attr, eventName) {
+  document.addEventListener(eventName, (e) => {
+    const el = e.target && e.target.closest ? e.target.closest('[' + attr + ']') : null;
+    if (!el) return;
+    if (attr === 'data-act') e.preventDefault(); // 与原内联 onclick 委托口径一致（a 标签等不跳转）
+    dispatchAct(el, e, attr);
+  });
+}
+bindDelegate('data-act', 'click');
+bindDelegate('data-input', 'input');
+bindDelegate('data-change', 'change');
+document.addEventListener('keydown', (e) => {
+  if (e.key !== 'Enter') return;
+  const el = e.target && e.target.closest ? e.target.closest('[data-enter]') : null;
   if (!el) return;
-  const fn = window[el.dataset.act];
-  if (typeof fn !== 'function') return;
-  e.preventDefault();
-  const cast = (v) => (v === 'true' ? true : v === 'false' ? false : v);
-  fn(el.dataset.id, cast(el.dataset.p1), cast(el.dataset.p2));
+  dispatchAct(el, e, 'data-enter');
 });
+// 图片 load/error 不冒泡 → 捕获阶段统一分发（替代内联 onload/onerror）
+for (const pair of [['load', 'data-img-load'], ['error', 'data-img-error']]) {
+  document.addEventListener(pair[0], (e) => {
+    const el = e.target;
+    if (el && el.nodeType === 1 && el.hasAttribute(pair[1])) dispatchAct(el, e, pair[1]);
+  }, true);
+}
 
 // 侧栏版本号：读 /api/rules/version 的规则版本（不再写死在 HTML 里，避免每次发版忘记改）
 (async function showVersion() {

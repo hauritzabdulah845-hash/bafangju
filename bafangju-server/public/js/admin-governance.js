@@ -35,7 +35,7 @@ async function loadSwitches() {
         </div>
         <div class="sw-ctrl">
           <span class="sw-pill ${on ? 'on' : ''}">${on ? '已开启' : '已关闭'}</span>
-          <label class="tog"><input type="checkbox" ${on ? 'checked' : ''} onchange="setSwitch('${escHtml(k)}', this.checked)"><span class="tog-slider"></span></label>
+          <label class="tog"><input type="checkbox" ${on ? 'checked' : ''} data-change="setSwitch" data-args="${escHtml(JSON.stringify([String(k), '$checked']))}"><span class="tog-slider"></span></label>
         </div>
       </div>`;
     }).join('');

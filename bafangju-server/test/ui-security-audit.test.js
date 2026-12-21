@@ -112,7 +112,7 @@ test('图片兜底：商家 H5 的商品图 / 封面图 404 时替换为占位�
   assert.match(core, /function imgFallback\(/, '缺少 imgFallback');
   const pages = read(path.join(PUB, 'js/merchant-pages.js'));
   const imgs = [...pages.matchAll(/<img /g)].length;
-  const fallbacks = [...pages.matchAll(/onerror="imgFallback\(/g)].length;
+  const fallbacks = [...pages.matchAll(/data-img-error="imgFallback"/g)].length;
   assert.strictEqual(imgs, fallbacks, `merchant-pages.js 有 ${imgs} 个 img，仅 ${fallbacks} 个有兜底`);
 });
 

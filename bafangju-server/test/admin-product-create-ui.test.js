@@ -10,14 +10,14 @@ const escapeScript = fs.readFileSync(path.join(root, 'js/html-escape.js'), 'utf8
 test('新增商品入口和独立抽屉保留填写指引、上传及提交控件', () => {
   const html = fs.readFileSync(path.join(root, 'admin.html'), 'utf8');
   const pane = html.slice(html.indexOf('<div class="pane" id="pane-catalog">'), html.indexOf('<!-- ============ 商家管理'));
-  assert.match(pane, /onclick="openCreateProduct\(\)"[^>]*>＋新增商品/);
+  assert.match(pane, /data-act="openCreateProduct"[^>]*>＋新增商品/);
   assert.doesNotMatch(pane, /id="prodName"/);
   const drawer = html.slice(html.indexOf('<div id="createProductDrawer"'), html.indexOf('<!-- 商品详情抽屉'));
   for (const id of ['prodName', 'prodCat', 'prodPrice', 'prodCost', 'prodImgFile', 'prodSellingPoint', 'prodDesc', 'createProductSubmit']) {
     assert.match(drawer, new RegExp(`id="${id}"`));
   }
   assert.match(drawer, /新手填写指引/);
-  assert.match(drawer, /onclick="createProduct\(\)"/);
+  assert.match(drawer, /data-act="createProduct"/);
 });
 
 test('新增抽屉保留草稿、阻止重复提交，失败可重试，成功清空并关闭', async () => {

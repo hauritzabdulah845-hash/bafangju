@@ -20,13 +20,13 @@ function promotionDetails(u) {
 }
 function renderPromotionPath() {
   const root = promotionPath.length
-    ? '<button type="button" onclick="promotionCrumb(-1)">全部用户</button>'
+    ? '<button type="button" data-act="promotionCrumb" data-args=\'[-1]\'>全部用户</button>'
     : '<span class="current" aria-current="page">全部用户</span>';
   document.getElementById('promotionBreadcrumb').innerHTML = root + promotionPath.map((u, i) => {
     const label = `${escHtml(u.name)}（${escHtml(u.id)}）`;
     return ` <span aria-hidden="true">/</span> ${i === promotionPath.length - 1
       ? `<span class="current" aria-current="page">${label}</span>`
-      : `<button type="button" onclick="promotionCrumb(${i})">${label}</button>`}`;
+      : `<button type="button" data-act="promotionCrumb" data-args="${escHtml(JSON.stringify([i]))}">${label}</button>`}`;
   }).join('');
 }
 async function loadPromotion() {
@@ -64,7 +64,7 @@ async function loadPromotion() {
     document.getElementById('promotionPageInfo').textContent = `第 ${data.page} / ${data.totalPages} 页`;
     document.getElementById('promotionPrev').disabled = data.page <= 1;
     document.getElementById('promotionNext').disabled = data.page >= data.totalPages;
-    list.innerHTML = promotionItems.map((u, i) => `<div class="promotion-item"><div class="promotion-item-main"><div class="promotion-avatar" aria-hidden="true">${promotionAvatar(u.displayName)}</div><div class="promotion-person"><div class="promotion-person-name">${escHtml(u.displayName)}</div><div class="promotion-person-id">用户 ID：${escHtml(u.id)}</div></div><span class="promotion-count">直属 ${Number(u.directCount) || 0} 人</span><button type="button" class="sm ghost" onclick="promotionOpen(${i})">查看直属</button></div>${promotionDetails(u)}</div>`).join('')
+    list.innerHTML = promotionItems.map((u, i) => `<div class="promotion-item"><div class="promotion-item-main"><div class="promotion-avatar" aria-hidden="true">${promotionAvatar(u.displayName)}</div><div class="promotion-person"><div class="promotion-person-name">${escHtml(u.displayName)}</div><div class="promotion-person-id">用户 ID：${escHtml(u.id)}</div></div><span class="promotion-count">直属 ${Number(u.directCount) || 0} 人</span><button type="button" class="sm ghost" data-act="promotionOpen" data-args="${escHtml(JSON.stringify([i]))}">查看直属</button></div>${promotionDetails(u)}</div>`).join('')
       || `<div class="promotion-empty">${selected ? '该用户暂无已绑定的直属分享人员' : '没有匹配的用户，请尝试其他搜索条件'}</div>`;
   } catch (error) {
     if (seq !== promotionRequest) return;

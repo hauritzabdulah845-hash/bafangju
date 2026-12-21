@@ -1,19 +1,22 @@
 'use strict';
 /**
- * CSP 与内联事件处理器一致性回归用例（2026-12 后台登录事故防回归）。
+ * CSP 与页面写法一致性回归用例（2026-12 后台登录事故防回归）。
  *
- * 事故背景：server.js 给 /admin.html、/merchant.html 下发严格 CSP
- * `script-src 'self'`（无 'unsafe-inline'），而这两个页面的交互全部依赖
- * 内联事件处理器（onclick="doLogin()" 等，admin.html 167 处）。
- * 浏览器按 CSP 规范拦截全部内联处理器 → 点「登录」毫无反应、请求根本不发出，
- * 表现为「后台登不上、点了没反应」。
+ * 事故回顾：server.js 曾给 /admin.html、/merchant.html 下发严格 CSP
+ * `script-src 'self'`（无 'unsafe-inline'），而当时页面交互全部依赖内联
+ * 事件处理器（onclick="doLogin()" 等 167 处）。浏览器按 CSP 规范拦截全部
+ * 内联处理器 → 点「登录」毫无反应、请求根本不发出。
  *
- * 本用例锁定的不变量：**页面里存在内联事件处理器 ⇒ CSP_STRICT 的 script-src
- * 必须包含 'unsafe-inline'**。二者只允许成对出现，防止后续安全加固时
- * 再次只改 CSP 不改页面（或反之），把整个后台点死。
+ * 此后页面已彻底改造：内联 on* 与 javascript: 链接清零，交互统一走
+ * 「数据属性 + document 级事件委托」（admin-core.js / merchant-core.js 分发）：
+ *   data-act / data-input / data-change / data-enter / data-img-load / data-img-error
+ *   实参放 data-args（JSON 精确类型；$el/$event/$checked token）
  *
- * 将来若把全部内联 on* 改为外部监听/事件委托（彻底修复方向），
- * 本用例会自动放行（无内联处理器时不再要求 unsafe-inline）。
+ * 本文件锁定三个不变量（成对演进，防止再次只改一边）：
+ *   ① 页面与脚本中不存在任何内联 on* 事件属性与 javascript: 链接；
+ *   ② CSP_STRICT 的 script-src 不含 'unsafe-inline'（严格姿态不回退）；
+ *   ③ 所有 data-* 委托目标均为顶层 function 声明（window[act] 分发可达，
+ *      const/let 箭头函数挂不到 window 上，会静默失效）。
  */
 const { test } = require('node:test');
 const assert = require('node:assert');
@@ -23,60 +26,77 @@ const path = require('path');
 const ROOT = path.resolve(__dirname, '..');
 const SERVER_SRC = fs.readFileSync(path.join(ROOT, 'src/server.js'), 'utf8');
 
-/** 后台 HTML 页面（均走 CSP_STRICT） */
-const HTML_PAGES = ['public/admin.html', 'public/merchant.html'];
-/** 外置 JS 里动态拼 HTML 时同样会生成内联 on* 处理器 */
-const JS_DIR = path.join(ROOT, 'public/js');
+/** 两个走 CSP_STRICT 的后台页面，及各自加载的外置 JS（以 HTML 中 script 顺序为准） */
+const PAGES = ['public/admin.html', 'public/merchant.html'];
 
-/** 内联事件处理器：标签/字符串里「空格 + onxxx =」（onclick / onkeydown / oninput / onchange …） */
+function scriptsOf(pageRel) {
+  const html = fs.readFileSync(path.join(ROOT, pageRel), 'utf8');
+  return [...html.matchAll(/<script[^>]+src="([^"]+)"/g)]
+    .map((m) => path.posix.join(path.posix.dirname(pageRel), m[1]))
+    .map((rel) => rel.replace(/^public\//, 'public/'));
+}
+
+/** 读取页面 + 其脚本的全部源码 */
+function pageSources(pageRel) {
+  const out = [[pageRel, fs.readFileSync(path.join(ROOT, pageRel), 'utf8')]];
+  for (const rel of scriptsOf(pageRel)) out.push([rel, fs.readFileSync(path.join(ROOT, rel), 'utf8')]);
+  return out;
+}
+
+/** 内联事件属性：空格 + onxxx =（属性赋值 el.onx = 不会命中，因为前面是点号） */
 const INLINE_HANDLER = /\son[a-z]+\s*=/i;
 
-/** 收集所有存在内联事件处理器的文件（相对路径列表） */
-function findInlineHandlerFiles() {
-  const hits = [];
-  for (const rel of HTML_PAGES) {
-    const src = fs.readFileSync(path.join(ROOT, rel), 'utf8');
-    if (INLINE_HANDLER.test(src)) hits.push(rel);
+test('① 后台页面/脚本零内联 on* 与零 javascript: 链接（严格 CSP 前提）', () => {
+  const problems = [];
+  for (const page of PAGES) {
+    for (const [rel, src] of pageSources(page)) {
+      const handlers = [...src.matchAll(new RegExp(INLINE_HANDLER.source, 'gi'))].map((m) => m[0].trim());
+      if (handlers.length) problems.push(`${rel} 存在内联事件属性：${[...new Set(handlers)].join('、')}`);
+      if (/javascript:/i.test(src)) problems.push(`${rel} 存在 javascript: 链接（CSP 同样拦截）`);
+    }
   }
-  for (const name of fs.readdirSync(JS_DIR).filter((f) => f.endsWith('.js'))) {
-    const src = fs.readFileSync(path.join(JS_DIR, name), 'utf8');
-    if (INLINE_HANDLER.test(src)) hits.push('public/js/' + name);
-  }
-  return hits;
-}
-
-/** 取 CSP_STRICT 的 script-src 值；取不到直接失败（防有人删掉常量绕过本用例） */
-function strictScriptSrc() {
-  const m = /const CSP_STRICT = "([^"]+)"/.exec(SERVER_SRC);
-  assert.ok(m, 'src/server.js 中未找到 CSP_STRICT 定义，CSP 口径被改动，请同步检查本用例');
-  const sm = /script-src\s+([^;"]+)/.exec(m[1]);
-  assert.ok(sm, 'CSP_STRICT 中未找到 script-src 指令');
-  return sm[1];
-}
-
-test('后台页面/脚本含内联事件处理器时，CSP_STRICT 的 script-src 必须允许 unsafe-inline', () => {
-  const hits = findInlineHandlerFiles();
-  const scriptSrc = strictScriptSrc();
-  if (hits.length === 0) {
-    // 已彻底去除内联处理器：此时可以（且应当）保持严格 script-src
-    return;
-  }
-  assert.ok(
-    scriptSrc.includes("'unsafe-inline'"),
-    `检测到内联事件处理器（${hits.join('、')}），但 CSP_STRICT 的 script-src 为「${scriptSrc}」，` +
-    "缺少 'unsafe-inline'。浏览器会拦截全部 onclick/onkeydown 等内联处理器，" +
-    '后台「登录」等所有按钮点击将毫无反应（2026-12 事故）。' +
-    '要么给 script-src 加回 \'unsafe-inline\'，要么先移除上述文件中的全部内联 on* 属性。'
-  );
+  assert.deepStrictEqual(problems, [],
+    '严格 CSP（script-src 无 unsafe-inline）会把内联 on* 全部点死（2026-12 登录事故）。' +
+    '请改为 data-act/data-input/data-change/data-enter + 委托分发（见 admin-core.js / merchant-core.js 头注释）。');
 });
 
-test('CSP_STRICT 仍覆盖 admin.html 与 merchant.html 两个页面', () => {
+test('② CSP_STRICT 的 script-src 不含 unsafe-inline（严格姿态不回退）', () => {
+  const m = /const CSP_STRICT = "([^"]+)"/.exec(SERVER_SRC);
+  assert.ok(m, 'src/server.js 中未找到 CSP_STRICT 定义');
+  const sm = /script-src\s+([^;"]+)/.exec(m[1]);
+  assert.ok(sm, 'CSP_STRICT 中未找到 script-src 指令');
+  assert.ok(!sm[1].includes("'unsafe-inline'"),
+    `CSP_STRICT 的 script-src 为「${sm[1]}」，含 'unsafe-inline'。` +
+    '若页面已零内联（①通过）则不应再放开；若想放开，必须先让①失败并给出充分理由——二者必须成对演进。');
+  // 管辖范围：CSP_LIST 必须继续覆盖两个后台页
   const listBlock = /const CSP_LIST = \[([\s\S]*?)\];/.exec(SERVER_SRC);
   assert.ok(listBlock, 'src/server.js 中未找到 CSP_LIST 定义');
   for (const page of ['/admin.html', '/merchant.html']) {
-    assert.ok(
-      listBlock[1].includes(page),
-      `CSP_LIST 不再覆盖 ${page}：若该页改由其它 CSP 管辖，请同步更新本用例的管辖页面清单`
-    );
+    assert.ok(listBlock[1].includes(page), `CSP_LIST 不再覆盖 ${page}，严格 CSP 会漏防`);
   }
+});
+
+test('③ 所有 data-* 委托目标均为顶层 function 声明（window[act] 分发可达）', () => {
+  const ATTRS = ['data-act', 'data-input', 'data-change', 'data-enter', 'data-img-load', 'data-img-error'];
+  const attrRe = new RegExp(`(?:${ATTRS.join('|')})="([A-Za-z_$][\\w$]*)"`, 'g');
+  const problems = [];
+  for (const page of PAGES) {
+    // 顶层 function 声明（含 async）；const/let 箭头函数挂不到 window，委托会静默失效
+    const fns = new Set();
+    for (const [, src] of pageSources(page)) {
+      for (const line of src.split('\n')) {
+        const m = /^(?:async\s+)?function\s+([A-Za-z_$][\w$]*)/.exec(line);
+        if (m) fns.add(m[1]);
+      }
+    }
+    const targets = new Set();
+    for (const [, src] of pageSources(page)) {
+      for (const m of src.matchAll(attrRe)) targets.add(m[1]);
+    }
+    assert.ok(targets.size >= 30, `${page} 委托目标解析异常：${targets.size}（属性扫描可能失效）`);
+    const missing = [...targets].filter((t) => !fns.has(t)).sort();
+    if (missing.length) problems.push(`${page}：${missing.join('、')}`);
+  }
+  assert.deepStrictEqual(problems, [],
+    '以下委托目标不是顶层 function 声明（const/let 箭头函数无法经 window[act] 分发，点击将静默失效）：');
 });
