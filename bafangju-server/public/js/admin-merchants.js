@@ -101,7 +101,7 @@ async function loadMerchants() {
       <td class="money">${m.financialReview ? '待核对' : yuan(m.balanceFen)}</td>
       <td>${m.debtFen ? `<span class="warn">${yuan(m.debtFen)}</span>` : '-'}</td>
       <td>${m.boundUserId ? `<span class="tag green">已绑定</span> ${escHtml(m.boundUserName || '')}` : '<span class="tag orange">未绑定</span>'}</td>
-      <td><button class="sm plain" data-act="openMerchantModal" data-id="${escHtml(m.id)}">编辑</button>
+      <td><button class="sm plain" data-act="openMerchantModal" data-id="${escHtml(m.id)}">资料/上传</button>
           <button class="sm ghost" data-act="toggleMerchant" data-id="${escHtml(m.id)}" data-p1="${escHtml(m.status)}">${m.status === 'active' ? '停用' : '启用'}</button>
           <button class="sm ghost" data-act="resetPassword" data-id="${escHtml(m.id)}">重置密码</button></td></tr>`).join('')
     || '<tr><td colspan="8"><div class="empty"><div class="e-icon">🏪</div>暂无符合条件的商家</div></td></tr>';

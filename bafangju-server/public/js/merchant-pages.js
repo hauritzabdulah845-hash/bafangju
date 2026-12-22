@@ -389,7 +389,7 @@ async function loadMe() {
       <div class="menu-item" data-act="openSub" data-args='["coupons"]'><span>优惠券</span><span class="menu-arrow">›</span></div>
       <div class="menu-item" data-act="openSub" data-args='["ads"]'><span>轮播广告</span><span class="menu-arrow">›</span></div>
       <div class="menu-item" data-act="openSub" data-args='["adVideos"]'><span>视频广告</span><span class="menu-arrow">›</span></div>
-      <div class="menu-item" data-act="openSub" data-args='["shop"]'><span>门店资料</span><span class="menu-arrow">›</span></div>
+      <div class="menu-item" data-act="openSub" data-args='["shop"]'><span>门店资料 · 上传门头照/相册</span><span class="menu-arrow">›</span></div>
       <div class="menu-item" data-act="openSub" data-args='["password"]'><span>修改密码</span><span class="menu-arrow">›</span></div>
       <div class="menu-item" data-act="logout" style="color:#C5221F"><span>退出登录</span><span class="menu-arrow">›</span></div>
     </div>

@@ -27,6 +27,16 @@
     </view>
   </view>
 
+  <!-- 突出门店资料上传入口 -->
+  <view class="card shop-profile-entry" bindtap="goShopProfile">
+    <view class="shop-entry-icon">🏪</view>
+    <view class="shop-entry-copy">
+      <view class="shop-entry-title">门店主页管理</view>
+      <view class="shop-entry-sub">上传门头照、相册照片，维护门店展示信息</view>
+    </view>
+    <text class="shop-entry-arrow">›</text>
+  </view>
+
   <!-- 快捷入口 -->
   <view class="card quick-card first">
     <view class="quick-grid">

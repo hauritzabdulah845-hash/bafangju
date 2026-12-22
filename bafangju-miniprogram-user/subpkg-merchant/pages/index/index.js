@@ -39,6 +39,7 @@ Page({
       .catch(() => {});
   },
   go(e) { wx.navigateTo({ url: e.currentTarget.dataset.url }); },
+  goShopProfile() { wx.navigateTo({ url: '/subpkg-merchant/pages/shop/shop' }); },
   // 分包页非 tabBar 页：底栏级切换用 redirectTo，保持页面栈深度
   switchTab(e) { wx.redirectTo({ url: e.currentTarget.dataset.url }); },
 });
