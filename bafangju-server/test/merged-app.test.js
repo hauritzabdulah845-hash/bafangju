@@ -87,6 +87,12 @@ test('角色并存：用户「我的」有商家工作台入口，按登录态�
   assert.match(js, /\/subpkg-merchant\/pages\/login\/login/, '未登录应去商家登录页');
   // 商家身份存独立 storage key，与用户 token 互不覆盖
   assert.match(js, /merchant_token/, '商家登录态应读 merchant_token');
+  const dashboardWxml = read(path.join(SUBPKG, 'pages/index/index.wxml'));
+  assert.match(dashboardWxml, /门店主页管理/ , '商家工作台首页应提供明显的门店图片上传入口');
+  assert.match(dashboardWxml, /上传门头照、相册照片/ , '入口应说明可上传的内容');
+  const dashboardJs = read(path.join(SUBPKG, 'pages/index/index.js'));
+  assert.match(dashboardJs, /goShopProfile/);
+  assert.match(dashboardJs, /\/subpkg-merchant\/pages\/shop\/shop/);
   const appjs = read(path.join(USER, 'app.js'));
   assert.match(appjs, /merchantId/, 'app.js 应恢复商家 globalData');
 });
