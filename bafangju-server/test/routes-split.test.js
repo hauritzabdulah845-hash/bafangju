@@ -103,6 +103,8 @@ GET /api/user/cash
 GET /api/orders/:id
 GET /api/orders/list
 GET /api/payment/config
+GET /api/partners
+GET /api/partners/member-pass
 GET /api/products
 GET /api/products/:id
 GET /api/return-plans

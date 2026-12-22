@@ -110,7 +110,7 @@ async function loadMerchants() {
 }
 // ---------- 商家新增/编辑居中宽弹窗（对齐商品管理 prod-modal，新增与编辑共用一套表单） ----------
 const MM_FIELDS = ['mmName', 'mmContact', 'mmCategory', 'mmPhone', 'mmAddress', 'mmLat', 'mmLng',
-  'mmBusinessHours', 'mmIntro', 'mmCoverUrl', 'mmLicenseUrl', 'mmShopImgUrl'];
+  'mmBusinessHours', 'mmIntro', 'mmMemberOffer', 'mmCoverUrl', 'mmLicenseUrl', 'mmShopImgUrl'];
 let MM_UPLOADING = 0;
 function mmVal(id) { return document.getElementById(id).value.trim(); }
 function mmSet(id, v) { document.getElementById(id).value = v == null ? '' : String(v); }
@@ -128,6 +128,7 @@ function openMerchantModal(id) {
   mmSet('mmAddress', m && m.address);
   mmSet('mmLat', m && m.lat != null ? m.lat : ''); mmSet('mmLng', m && m.lng != null ? m.lng : '');
   mmSet('mmBusinessHours', m && m.businessHours); mmSet('mmIntro', m && m.intro);
+  mmSet('mmMemberOffer', m && m.memberOffer);
   mmSet('mmCoverUrl', m && m.coverUrl); mmSet('mmLicenseUrl', m && m.licenseImgUrl);
   mmSet('mmShopImgUrl', m && m.shopImgUrl);
   mmSet('mmUsername', ''); mmSet('mmPassword', ''); mmSet('mmBoundUserRef', '');
@@ -196,6 +197,7 @@ function renderMerchantPreview() {
     (cover ? `<img class="phone-hero" src="${escHtml(cover)}" alt="">` : '<div class="phone-hero-empty">暂无门头照</div>') +
     `<div class="phone-card"><div class="phone-name">${escHtml(mmVal('mmName') || '商家名称')}</div>` +
     (tags ? `<div class="phone-tags">${tags}</div>` : '') +
+    (mmVal('mmMemberOffer') ? `<div class="phone-desc" style="margin-top:8px;color:#8F1F26">会员优惠：${escHtml(mmVal('mmMemberOffer'))}</div>` : '') +
     (mmVal('mmIntro') ? `<div class="phone-desc" style="margin-top:8px">${escHtml(mmVal('mmIntro'))}</div>` : '') +
     (mmVal('mmAddress') ? `<div class="phone-desc" style="margin-top:8px">📍 ${escHtml(mmVal('mmAddress'))}</div>` : '') +
     (mmVal('mmPhone') ? `<div class="phone-desc">📞 ${escHtml(mmVal('mmPhone'))}</div>` : '') +
@@ -233,7 +235,7 @@ async function saveMerchantModal() {
     phone: mmVal('mmPhone'), address: mmVal('mmAddress'),
     lat: mmVal('mmLat') === '' ? null : Number(mmVal('mmLat')),
     lng: mmVal('mmLng') === '' ? null : Number(mmVal('mmLng')),
-    businessHours: mmVal('mmBusinessHours'), intro: mmVal('mmIntro'),
+    businessHours: mmVal('mmBusinessHours'), intro: mmVal('mmIntro'), memberOffer: mmVal('mmMemberOffer'),
     coverUrl: mmVal('mmCoverUrl'), licenseImgUrl: mmVal('mmLicenseUrl'), shopImgUrl: mmVal('mmShopImgUrl'),
   };
   if (!payload.name) return toast('商家名称必填', 'err');

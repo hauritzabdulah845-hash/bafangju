@@ -1,0 +1,35 @@
+.partners-page { min-height: 100vh; background: #F6F7F9; padding-bottom: 150rpx; color: #282828; }
+.hero { padding: 38rpx 30rpx 56rpx; background: linear-gradient(135deg, #C9525A, #9F2028); color: #fff; }
+.hero-title { font-size: 40rpx; font-weight: 700; }
+.hero-sub { margin-top: 10rpx; font-size: 25rpx; line-height: 1.55; opacity: .9; }
+.search-wrap { margin: -24rpx 24rpx 20rpx; padding: 0 22rpx; height: 84rpx; border-radius: 18rpx; background: #fff; display: flex; align-items: center; box-shadow: 0 8rpx 28rpx rgba(40,40,40,.08); }
+.search { flex: 1; font-size: 27rpx; }
+.clear { margin-left: 16rpx; color: #8F1F26; font-size: 24rpx; }
+.state { padding: 100rpx 36rpx; text-align: center; color: #666; font-size: 28rpx; }
+.state-sub { margin-top: 12rpx; color: #999; font-size: 24rpx; }
+.retry { display: inline-block; margin-top: 24rpx; padding: 0 30rpx; border-radius: 32rpx; background: #B02A30; color: #fff; font-size: 25rpx; line-height: 64rpx; }
+.merchant-card { margin: 20rpx 24rpx; padding: 20rpx; border-radius: 20rpx; background: #fff; box-shadow: 0 4rpx 18rpx rgba(0,0,0,.04); }
+.cover { display: block; width: 100%; height: 300rpx; border-radius: 14rpx; background: #F7F1F1; }
+.placeholder { display: flex; align-items: center; justify-content: center; color: #B02A30; font-size: 72rpx; }
+.merchant-main { padding: 18rpx 4rpx 2rpx; }
+.title-row { display: flex; align-items: center; justify-content: space-between; gap: 14rpx; }
+.name { min-width: 0; font-size: 33rpx; font-weight: 700; }
+.category { flex-shrink: 0; padding: 6rpx 14rpx; border-radius: 18rpx; background: #F8EEEE; color: #8F1F26; font-size: 21rpx; }
+.offer-label { margin-top: 20rpx; color: #9F2028; font-size: 23rpx; font-weight: 600; }
+.offer { margin-top: 8rpx; font-size: 29rpx; line-height: 1.55; font-weight: 600; white-space: pre-wrap; }
+.intro { margin-top: 12rpx; color: #666; font-size: 25rpx; line-height: 1.55; }
+.meta { margin-top: 12rpx; color: #777; font-size: 23rpx; line-height: 1.5; }
+.call { margin: 18rpx 0 0; padding: 0 26rpx; border: 1rpx solid #B02A30; border-radius: 30rpx; color: #8F1F26; background: #fff; font-size: 24rpx; }
+.disclaimer { margin: 26rpx 34rpx 36rpx; padding: 20rpx; border-radius: 14rpx; background: #F1F2F4; color: #777; font-size: 22rpx; line-height: 1.65; }
+.show-pass { display: inline-block; margin: 14rpx 0 0; padding: 0 22rpx; border-radius: 28rpx; background: #9F2028; color: #fff; font-size: 23rpx; line-height: 58rpx; }
+.pass-mask { position: fixed; inset: 0; z-index: 1000; display: flex; align-items: center; justify-content: center; padding: 40rpx; background: rgba(20,18,18,.68); box-sizing: border-box; }
+.pass-card { position: relative; width: 100%; padding: 44rpx 34rpx 32rpx; box-sizing: border-box; border-radius: 28rpx; background: #fff; text-align: center; box-shadow: 0 18rpx 70rpx rgba(0,0,0,.2); }
+.pass-close { position: absolute; top: 14rpx; right: 22rpx; color: #999; font-size: 42rpx; line-height: 1; }
+.pass-brand { color: #9F2028; font-size: 31rpx; font-weight: 800; letter-spacing: 4rpx; }
+.pass-title { margin-top: 8rpx; color: #333; font-size: 25rpx; }
+.pass-status { display: inline-block; margin-top: 24rpx; padding: 8rpx 20rpx; border-radius: 24rpx; background: #EEF8F0; color: #26753B; font-size: 23rpx; }
+.pass-user { margin-top: 20rpx; color: #222; font-size: 38rpx; font-weight: 700; }
+.pass-code { margin-top: 8rpx; color: #777; font-size: 23rpx; letter-spacing: 2rpx; }
+.pass-merchant { margin-top: 26rpx; padding-top: 20rpx; border-top: 1rpx solid #EEE; color: #444; font-size: 25rpx; }
+.pass-offer { margin-top: 14rpx; padding: 18rpx; border-radius: 14rpx; background: #FAF1F1; color: #8F1F26; font-size: 27rpx; line-height: 1.55; font-weight: 600; }
+.pass-note { margin-top: 18rpx; color: #888; font-size: 21rpx; line-height: 1.55; text-align: left; }

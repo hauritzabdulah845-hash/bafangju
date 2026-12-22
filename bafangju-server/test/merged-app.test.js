@@ -36,17 +36,18 @@ function walk(dir, exts) {
   return out;
 }
 
-test('app.json：商家 17 页注册为分包 subpkg-merchant，主包 tabBar 保持 5 个用户 tab 不变', () => {
+test('app.json：商家 17 页注册为分包 subpkg-merchant，主包注册只读合作商户页并保持 5 个用户 tab', () => {
   const app = JSON.parse(read(path.join(USER, 'app.json')));
-  assert.strictEqual(app.pages.length, 20, '主包页面数应为 20（自营模式下已移除商家入驻/附近商家路由）');
+  assert.strictEqual(app.pages.length, 21, '主包页面应包含只读合作商户名录');
   const subs = app.subPackages || [];
   assert.strictEqual(subs.length, 1, '应只有一个商家分包');
   assert.strictEqual(subs[0].root, 'subpkg-merchant');
   assert.deepStrictEqual(subs[0].pages.slice().sort(), MERCHANT_PAGES.slice().sort(), '商家页面清单应完整迁移');
   const tabs = app.tabBar.list.map((t) => t.pagePath);
   assert.deepStrictEqual(tabs, [
-    'pages/index/index', 'pages/orders/orders', 'pages/ads/ads', 'pages/returns/returns', 'pages/profile/profile',
-  ], '用户端 5 tab 结构不得被合并影响');
+    'pages/index/index', 'pages/orders/orders', 'pages/partners/partners', 'pages/returns/returns', 'pages/profile/profile',
+  ], '用户端底栏应以只读商户名录替换赚实惠入口');
+  assert.ok(app.pages.includes('pages/ads/ads'), '广告/任务页仍可保留为普通页面，不占底栏入口');
   // 分包页与主包页无同名冲突路径（subpkg 根前缀天然隔离）
   for (const p of subs[0].pages) assert.ok(!app.pages.includes('subpkg-merchant/' + p));
 });

@@ -3,7 +3,7 @@ const content = require('../utils/content');
 const DEFAULT_LIST = [
   { pagePath: 'pages/index/index', text: '首页', icon: 'home' },
   { pagePath: 'pages/orders/orders', text: '订单', icon: 'order' },
-  { pagePath: 'pages/ads/ads', text: '赚实惠', icon: 'ad' },
+  { pagePath: 'pages/partners/partners', text: '商户', icon: 'shop' },
   { pagePath: 'pages/returns/returns', text: '阶梯优惠', icon: 'ladder' },
   { pagePath: 'pages/profile/profile', text: '我的', icon: 'me' },
 ];

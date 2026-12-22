@@ -14,6 +14,7 @@ Page({
     coverPreview: '',    // 本地临时图（预览用，上传成功前也能看到）
     gallery: [],         // 门店相册 [{url, preview}]，最多 9 张，顺序即展示顺序
     intro: '',
+    memberOffer: '',
     businessHours: '',
     startTime: '09:00',
     endTime: '21:00',
@@ -59,6 +60,7 @@ Page({
           coverPreview: m.coverUrl ? api.BASE_URL + m.coverUrl : '',
           gallery: (m.galleryUrls || []).map((u) => ({ url: u, preview: api.BASE_URL + u })),
           intro: m.intro || '',
+          memberOffer: m.memberOffer || '',
           businessHours: m.businessHours || '',
           startTime: start,
           endTime: end,

@@ -193,7 +193,7 @@ function inspectTabbarPng(file) {
   return { width, height, counts };
 }
 
-test('tabBar PNG 与 SVG 同色同语义，且「赚实惠」图标语义正确', () => {
+test('tabBar PNG 与 SVG 同色同语义，且「商户」入口图标语义正确', () => {
   // 若设计稿源目录在本地存在，同步校验生成脚本常量；纯源码交付仓库未携带 redesign-20261102 时直接校验产物 PNG
   const genScript = path.join(ROOT, 'redesign-20261102/tools/gen_tabbar_icons.py');
   if (fs.existsSync(genScript)) {
@@ -237,10 +237,11 @@ test('tabBar PNG 与 SVG 同色同语义，且「赚实惠」图标语义正确'
     }
   }
 
-  // custom-tab-bar 的赚实惠图标必须是购物袋路径
+  // 底栏中的商户入口需用门店图标；赚实惠页面虽不再占 tab，旧页面资源仍保留以兼容直达链接。
   const tab = read(path.join(USER, 'custom-tab-bar/index.wxss'));
   const svgs = [...tab.matchAll(B64_RE)]
     .map((m) => Buffer.from(m[1], 'base64').toString('utf8'));
-  assert.ok(svgs.some((s) => s.includes('M4.6 8.4h14.8')), '导航缺少购物袋图标');
+  assert.ok(svgs.some((s) => s.includes('M4 10h16v10.5')), '导航缺少门店图标');
+  assert.ok(svgs.some((s) => s.includes('M4.6 8.4h14.8')), '保留的赚实惠页面缺少购物袋图标');
   assert.ok(!svgs.some((s) => s.includes('M10 9.5l5 2.5-5 2.5z')), '旧播放器图标仍在');
 });
