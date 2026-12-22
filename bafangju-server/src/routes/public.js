@@ -10,7 +10,7 @@
  * - 已拼件数等销量类数据取自真实订单聚合索引，不允许出现虚构销量。
  */
 module.exports = function register(app, ctx) {
-  const { db, svc, ad, ladder, coupon, nearby, quarter, orderIndex, catalog, merchant, fenToYuan, ops, content, contentSecurity, config } = ctx;
+  const { db, svc, ad, ladder, coupon, nearby, quarter, orderIndex, catalog, merchant, fenToYuan, ops, content, contentSecurity, config, requireUser } = ctx;
   const { publicCache } = ctx;
   // TTL 对齐各接口 Cache-Control 的 max-age（30s/30s/60s）
   const poolCache = publicCache(30 * 1000);
@@ -114,6 +114,39 @@ module.exports = function register(app, ctx) {
       nextPayFen: pricingReview ? null : (ladderEnabled ? ladder.priceAtStep(p.priceFen, n, step) : p.priceFen),
       ladderExampleFen: pricingReview || !ladderEnabled ? [] : ladder.ladderTable(p.priceFen, n), // 示例阶梯；不参加复购时为空表，前端不展示阶梯
     });
+  });
+
+  // ---------- 只读合作商户名录：不含商品、券、订单、核销、支付或平台返利 ----------
+  // 仅商家确认的 memberOffer 后才出现在名录；目录公开浏览，享受优惠须登录并展示服务端校验的会员凭证。
+  app.get('/api/partners/member-pass', requireUser, (req, res) => {
+    const user = db.users.get(String(req.user.id)) || {};
+    res.set('Cache-Control', 'no-store');
+    res.json({
+      authenticated: true,
+      memberCode: String(req.user.id).slice(-8).toUpperCase(),
+      nickname: String(user.nickname || '').trim() || '八方聚用户',
+      issuedAt: new Date().toISOString(),
+    });
+  });
+
+  app.get('/api/partners', (req, res) => {
+    res.set('Cache-Control', 'public, max-age=60');
+    const items = db.merchants.where((m) => m.status === 'active' && String(m.memberOffer || '').trim())
+      .map((m) => ({
+        id: m.id,
+        name: m.name || '',
+        category: m.category || '',
+        address: m.address || '',
+        phone: m.phone || '',
+        coverUrl: m.coverUrl || '',
+        intro: m.intro || '',
+        businessHours: m.businessHours || '',
+        memberOffer: String(m.memberOffer || '').trim(),
+        updatedAt: m.profileUpdatedAt || null,
+      }))
+      .sort((a, b) => a.category.localeCompare(b.category, 'zh-Hans') || a.name.localeCompare(b.name, 'zh-Hans'))
+      .slice(0, 300);
+    res.json({ items });
   });
 
   // ---------- 附近商家（异业联盟 · 本地生活，公开接口；登录态仅用于券领取状态） ----------

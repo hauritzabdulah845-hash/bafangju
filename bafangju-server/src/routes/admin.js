@@ -674,9 +674,11 @@ module.exports = function register(app, ctx) {
     } catch (e) { res.status(400).json({ error: e.message }); }
   });
 
-  app.post('/api/admin/merchants/create', (req, res) => {
+  app.post('/api/admin/merchants/create', async (req, res) => {
     try {
-      const { merchant: m, initialPassword } = merchant.adminCreateMerchant(db, { ...(req.body || {}), operator: req.admin.username });
+      const body = req.body || {};
+      await contentSecurity.assertTexts(db, [{ content: body.memberOffer, scene: 2, targetType: 'merchant' }]);
+      const { merchant: m, initialPassword } = merchant.adminCreateMerchant(db, { ...body, operator: req.admin.username });
       res.json({
         ok: true,
         merchant: merchant.adminMerchantDetail(db, m.id),
@@ -687,9 +689,13 @@ module.exports = function register(app, ctx) {
   });
 
   // 商家完整编辑（PR1）：白名单资料字段，账户/资金字段走各自专用接口；审计在域层留痕
-  app.post('/api/admin/merchants/update', (req, res) => {
+  app.post('/api/admin/merchants/update', async (req, res) => {
     try {
-      const r = merchant.adminUpdateMerchant(db, { ...(req.body || {}), operator: req.admin.username });
+      const body = req.body || {};
+      if (body.memberOffer !== undefined) {
+        await contentSecurity.assertTexts(db, [{ content: body.memberOffer, scene: 2, targetType: 'merchant', targetId: body.merchantId || body.id }]);
+      }
+      const r = merchant.adminUpdateMerchant(db, { ...body, operator: req.admin.username });
       res.json({ ok: true, changed: r.changed, merchant: merchant.adminMerchantDetail(db, r.merchant.id) });
     } catch (e) { res.status(400).json({ error: e.message }); }
   });

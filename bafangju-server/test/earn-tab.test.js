@@ -15,12 +15,14 @@ const path = require('node:path');
 const MP = path.join(__dirname, '../../bafangju-miniprogram-user');
 const read = (p) => fs.readFileSync(path.join(MP, p), 'utf8');
 
-test('底部激励 tab 四处命名统一为「赚实惠」', () => {
+test('赚实惠仍是普通页面，但不再出现在底部 tab；商户名录占据该位置', () => {
   const appJson = JSON.parse(read('app.json'));
-  const tab = (appJson.tabBar.list || []).find((i) => i.pagePath === 'pages/ads/ads');
-  assert.ok(tab, 'app.json 缺少 ads tab');
-  assert.strictEqual(tab.text, '赚实惠');
-  assert.match(read('custom-tab-bar/index.js'), /pages\/ads\/ads',\s*text:\s*'赚实惠'/);
+  const tabs = appJson.tabBar.list || [];
+  assert.ok(!tabs.some((i) => i.pagePath === 'pages/ads/ads'), '广告/任务页面不应出现在底部导航');
+  const partnerTab = tabs.find((i) => i.pagePath === 'pages/partners/partners');
+  assert.ok(partnerTab, 'app.json 缺少商户 tab');
+  assert.strictEqual(partnerTab.text, '商户');
+  assert.match(read('custom-tab-bar/index.js'), /pages\/partners\/partners',\s*text:\s*'商户'/);
   assert.strictEqual(JSON.parse(read('pages/ads/ads.json')).navigationBarTitleText, '赚实惠');
 });
 

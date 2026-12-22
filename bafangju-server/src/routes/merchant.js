@@ -104,7 +104,7 @@ module.exports = function register(app, ctx) {
       lat: m.lat == null ? null : m.lat, lng: m.lng == null ? null : m.lng,
       // 门店主页展示信息（V4.5 商家自助维护）
       coverUrl: m.coverUrl || '', galleryUrls: merchant.galleryOf(m),
-      intro: m.intro || '', businessHours: m.businessHours || '',
+      intro: m.intro || '', memberOffer: m.memberOffer || '', businessHours: m.businessHours || '',
       phone: m.phone || '', profileUpdatedAt: m.profileUpdatedAt || null,
       // 证照是否已提交（商家档案优先，历史商家回退入驻申请）；原图不下发
       licenseSubmitted: !!(m.licenseImgUrl || (a && a.licenseImgUrl)),
@@ -182,7 +182,7 @@ module.exports = function register(app, ctx) {
         profileChange,
         shop: {
           id: m.id, name: m.name, coverUrl: m.coverUrl || '', galleryUrls: merchant.galleryOf(m),
-          intro: m.intro || '',
+          intro: m.intro || '', memberOffer: m.memberOffer || '',
           businessHours: m.businessHours || '', phone: m.phone || '',
           address: m.address || '', lat: m.lat == null ? null : m.lat, lng: m.lng == null ? null : m.lng,
           profileUpdatedAt: m.profileUpdatedAt || null,

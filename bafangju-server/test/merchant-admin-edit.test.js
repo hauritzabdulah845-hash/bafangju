@@ -45,7 +45,8 @@ test('后台编辑商家：各项参数可改、加图片、审计留痕、改�
   const r = merchant.adminUpdateMerchant(db, {
     merchantId: m.id, name: '新店名粮油', contact: '李四', category: '餐饮',
     address: '解放路 2 号', lat: 31.1, lng: 121.2, phone: '13900000000',
-    intro: '新简介', businessHours: '08:30-22:00', coverUrl: '/uploads/new-cover.jpg',
+    intro: '新简介', memberOffer: '八方聚会员到店消费享专属优惠，详情以门店确认为准。',
+    businessHours: '08:30-22:00', coverUrl: '/uploads/new-cover.jpg',
     licenseImgUrl: '/uploads-private/new-lic.jpg', operator: 'boss',
   });
   assert.ok(r.changed.includes('name') && r.changed.includes('coverUrl') && r.changed.includes('licenseImgUrl'));
@@ -53,6 +54,7 @@ test('后台编辑商家：各项参数可改、加图片、审计留痕、改�
   assert.strictEqual(row.name, '新店名粮油');
   assert.strictEqual(row.category, '餐饮');
   assert.strictEqual(row.coverUrl, '/uploads/new-cover.jpg');
+  assert.strictEqual(row.memberOffer, '八方聚会员到店消费享专属优惠，详情以门店确认为准。');
   assert.strictEqual(db.merchantApplications.get(app.id).name, '新店名粮油'); // 申请表同步改名
   const log = db.auditLogs.items.filter((x) => x.action === 'merchant.update').pop();
   assert.ok(log, '应有 merchant.update 审计');
@@ -93,6 +95,7 @@ test('后台编辑白名单：账号/状态/绑定/资金字段传入一律忽�
   assert.throws(() => merchant.adminUpdateMerchant(db, { merchantId: a.id, lat: 30.5 }), /坐标/);
   assert.throws(() => merchant.adminUpdateMerchant(db, { merchantId: a.id, businessHours: '9点到9点' }), /营业时间/);
   assert.throws(() => merchant.adminUpdateMerchant(db, { merchantId: a.id, intro: 'x'.repeat(121) }), /120/);
+  assert.throws(() => merchant.adminUpdateMerchant(db, { merchantId: a.id, memberOffer: 'x'.repeat(201) }), /200/);
   assert.throws(() => merchant.adminUpdateMerchant(db, { merchantId: '不存在', intro: 'x' }), /商家不存在/);
 });
 

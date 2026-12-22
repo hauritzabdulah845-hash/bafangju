@@ -269,7 +269,7 @@ function resolveInitialPassword(password) {
 /** 后台可编辑白名单：普通资料 + 资质字段。账户/资金字段（username/password/token/status/
  * boundUserId/收款微信/余额）不在此列，继续走各自专用接口与权限分级，update 传入一律忽略。 */
 const ADMIN_MERCHANT_EDITABLE = ['name', 'contact', 'category', 'address', 'lat', 'lng',
-  'phone', 'intro', 'businessHours', 'coverUrl', 'galleryUrls', 'licenseImgUrl', 'shopImgUrl'];
+  'phone', 'intro', 'memberOffer', 'businessHours', 'coverUrl', 'galleryUrls', 'licenseImgUrl', 'shopImgUrl'];
 
 /** 门店相册归一化：最多 9 张、只接受站内公开上传路径、去重保序（顺序即展示顺序，可排序移除） */
 const GALLERY_MAX = 9;
@@ -328,6 +328,11 @@ function sanitizeAdminMerchantFields(input) {
     const v = String(input.intro || '').trim();
     if (v.length > 120) throw new Error('门店简介最多 120 字');
     patch.intro = v;
+  }
+  if (has('memberOffer')) {
+    const v = String(input.memberOffer || '').trim();
+    if (v.length > 200) throw new Error('会员到店优惠最多 200 字');
+    patch.memberOffer = v;
   }
   if (has('businessHours')) {
     const v = String(input.businessHours || '').trim();
@@ -402,9 +407,9 @@ function adminUpdateMerchant(db, input = {}) {
  * lat/lng：门店坐标（附近商家功能数据源），缺省不写。
  * @returns {{merchant:object, initialPassword:string}}
  */
-function adminCreateMerchant(db, { name, contact, username, password, category, address, lat, lng, phone, intro, businessHours, coverUrl, galleryUrls, licenseImgUrl, shopImgUrl, boundUserRef, operator = 'admin' }) {
-  // 完整资料与编辑共用同一套校验（类目/地址坐标/电话/简介/营业时间/门头照/证照）
-  const fields = sanitizeAdminMerchantFields({ name, contact, category, address, lat, lng, phone, intro, businessHours, coverUrl, galleryUrls, licenseImgUrl, shopImgUrl });
+function adminCreateMerchant(db, { name, contact, username, password, category, address, lat, lng, phone, intro, memberOffer, businessHours, coverUrl, galleryUrls, licenseImgUrl, shopImgUrl, boundUserRef, operator = 'admin' }) {
+  // 完整资料与编辑共用同一套校验（含平台维护的已确认会员优惠）
+  const fields = sanitizeAdminMerchantFields({ name, contact, category, address, lat, lng, phone, intro, memberOffer, businessHours, coverUrl, galleryUrls, licenseImgUrl, shopImgUrl });
   name = fields.name;
   if (db.merchants.where((m) => m.name === name).length > 0) throw new Error('商家名称已存在');
   const uname = String(username || name).trim();
@@ -431,6 +436,7 @@ function adminCreateMerchant(db, { name, contact, username, password, category, 
     lng: fields.lng == null ? null : fields.lng,
     phone: fields.phone || '',
     intro: fields.intro || '',
+    memberOffer: fields.memberOffer || '',
     businessHours: fields.businessHours || '',
     coverUrl: fields.coverUrl || '',
     galleryUrls: fields.galleryUrls || [],
@@ -706,7 +712,7 @@ function adminListMerchants(db, filters = {}) {
       mustChangePassword: !!m.mustChangePassword,
       category: m.category || '', address: m.address || '',
       lat: m.lat == null ? null : m.lat, lng: m.lng == null ? null : m.lng,
-      phone: m.phone || '', intro: m.intro || '', businessHours: m.businessHours || '',
+      phone: m.phone || '', intro: m.intro || '', memberOffer: m.memberOffer || '', businessHours: m.businessHours || '',
       coverUrl: m.coverUrl || '', galleryUrls: galleryOf(m), licenseImgUrl: m.licenseImgUrl || '', shopImgUrl: m.shopImgUrl || '',
       profileUpdatedAt: m.profileUpdatedAt || null,
       createdAt: m.createdAt, lastLoginAt: m.lastLoginAt || null,

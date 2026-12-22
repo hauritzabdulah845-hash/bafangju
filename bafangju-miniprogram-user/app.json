@@ -1,6 +1,7 @@
 {
   "pages": [
     "pages/index/index",
+    "pages/partners/partners",
     "pages/ads/ads",
     "pages/product/product",
     "pages/pay-result/pay-result",
@@ -69,10 +70,10 @@
         "selectedIconPath": "assets/tabbar/orders-on.png"
       },
       {
-        "pagePath": "pages/ads/ads",
-        "text": "赚实惠",
-        "iconPath": "assets/tabbar/ads-off.png",
-        "selectedIconPath": "assets/tabbar/ads-on.png"
+        "pagePath": "pages/partners/partners",
+        "text": "商户",
+        "iconPath": "assets/tabbar/partners-off.png",
+        "selectedIconPath": "assets/tabbar/partners-on.png"
       },
       {
         "pagePath": "pages/returns/returns",
