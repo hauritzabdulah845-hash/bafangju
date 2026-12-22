@@ -26,8 +26,9 @@ const path = require('path');
 const ROOT = path.resolve(__dirname, '..');
 const SERVER_SRC = fs.readFileSync(path.join(ROOT, 'src/server.js'), 'utf8');
 
-/** 两个走 CSP_STRICT 的后台页面，及各自加载的外置 JS（以 HTML 中 script 顺序为准） */
+/** 严格 CSP 页面；PAGES 为使用 data-* 委托的大型后台，LOCAL_PAGE 使用标准 addEventListener。 */
 const PAGES = ['public/admin.html', 'public/merchant.html'];
+const STRICT_PAGES = [...PAGES, 'public/local-merchant.html'];
 
 function scriptsOf(pageRel) {
   const html = fs.readFileSync(path.join(ROOT, pageRel), 'utf8');
@@ -48,7 +49,7 @@ const INLINE_HANDLER = /\son[a-z]+\s*=/i;
 
 test('① 后台页面/脚本零内联 on* 与零 javascript: 链接（严格 CSP 前提）', () => {
   const problems = [];
-  for (const page of PAGES) {
+  for (const page of STRICT_PAGES) {
     for (const [rel, src] of pageSources(page)) {
       const handlers = [...src.matchAll(new RegExp(INLINE_HANDLER.source, 'gi'))].map((m) => m[0].trim());
       if (handlers.length) problems.push(`${rel} 存在内联事件属性：${[...new Set(handlers)].join('、')}`);
@@ -71,7 +72,7 @@ test('② CSP_STRICT 的 script-src 不含 unsafe-inline（严格姿态不回退
   // 管辖范围：CSP_LIST 必须继续覆盖两个后台页
   const listBlock = /const CSP_LIST = \[([\s\S]*?)\];/.exec(SERVER_SRC);
   assert.ok(listBlock, 'src/server.js 中未找到 CSP_LIST 定义');
-  for (const page of ['/admin.html', '/merchant.html']) {
+  for (const page of ['/admin.html', '/merchant.html', '/local-merchant.html']) {
     assert.ok(listBlock[1].includes(page), `CSP_LIST 不再覆盖 ${page}，严格 CSP 会漏防`);
   }
 });

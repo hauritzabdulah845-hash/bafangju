@@ -399,7 +399,7 @@ const TABLE_DEFS = [
   ['commissionRecords'], ['earnings'], ['earningFlows'], ['dividendPoolFlows'], ['platformFlows'], ['queueSlots'],
   ['dividendPayouts'], ['activitySnapshots'], ['reserveFlows'], ['quarterEligibility'],
   ['quarterAssessments'], ['contributions'], ['contributionFlows'], ['messages'], ['taskRecords'],
-  ['withdrawRequests'], ['withdrawTransfers'], ['merchants'], ['coupons'], ['couponClaims'], ['allianceOrders'], ['couponRedemptions'],
+  ['withdrawRequests'], ['withdrawTransfers'], ['merchants'], ['localMerchants'], ['coupons'], ['couponClaims'], ['allianceOrders'], ['couponRedemptions'],
   ['adSlots'], ['adBookings'], ['adEvents'], ['leaderPoolFlows'], ['quarterPayouts'],
   ['merchantApplications'], // 商家入驻申请（资质审核：pending_review -> approved/rejected）
   ['adminAccounts'], ['adminSessions'], // 管理后台账号（scrypt 摘要）与登录会话
@@ -452,7 +452,8 @@ function createStore(options = {}) {
     taskRecords: mk('taskRecords'),
     withdrawRequests: mk('withdrawRequests'),  // 提现申请（审核→拆笔发放）
     withdrawTransfers: mk('withdrawTransfers'), // 商家转账批次（单笔≤500、日≤2000、待确认收款/超时退回）
-    merchants: mk('merchants'),                // 商家（异业联盟）
+    merchants: mk('merchants'),                // 电商商家（商品/订单/联盟经营）
+    localMerchants: mk('localMerchants'),      // 本地生活商户（门店资料/到店优惠；独立账号，不参与电商交易）
     coupons: mk('coupons'),                    // 商家券模板（满减/折扣/次卡）
     couponClaims: mk('couponClaims'),          // 用户领取的券（一券一码，核销码）
     allianceOrders: mk('allianceOrders'),      // 联盟服务单（券核销/次卡核销，计服务费 + 方案 B 分佣）

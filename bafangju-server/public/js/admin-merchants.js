@@ -64,7 +64,7 @@ async function reviewEntry(id, approved, isChange) {
       { label: '商家 ID', value: r.merchant.id },
       { label: '登录账号', value: r.merchant.username },
       { label: '初始密码', value: r.initialPassword },
-    ], '请把「登录账号 + 初始密码」通过安全渠道转交商家，并提醒首次登录后立即改密。\n商家登录入口：微信打开「八方聚」小程序 → 底部「我的」→「商家服务」→「商家登录」；商家也可在申请进度查询页看到已通过状态。');
+    ], '请把「登录账号 + 初始密码」通过安全渠道转交商家，并提醒首次登录后立即改密。\n电商商家登录入口：微信打开「八方聚」小程序 → 底部「我的」→「电商商家工作台」；商家也可在申请进度查询页看到已通过状态。');
   } else if (r.error) { toast('失败：' + r.error, 'err'); }
   else toast(isChange ? (approved ? '资料变更已通过并生效' : '资料变更已驳回') : '已处理');
   loadEntryApps(); loadMerchants(); loadOverview();
@@ -101,7 +101,7 @@ async function loadMerchants() {
       <td class="money">${m.financialReview ? '待核对' : yuan(m.balanceFen)}</td>
       <td>${m.debtFen ? `<span class="warn">${yuan(m.debtFen)}</span>` : '-'}</td>
       <td>${m.boundUserId ? `<span class="tag green">已绑定</span> ${escHtml(m.boundUserName || '')}` : '<span class="tag orange">未绑定</span>'}</td>
-      <td><button class="sm plain" data-act="openMerchantModal" data-id="${escHtml(m.id)}">资料/上传</button>
+      <td><button class="sm plain" data-act="openMerchantModal" data-id="${escHtml(m.id)}">电商资料/上传</button>
           <button class="sm ghost" data-act="toggleMerchant" data-id="${escHtml(m.id)}" data-p1="${escHtml(m.status)}">${m.status === 'active' ? '停用' : '启用'}</button>
           <button class="sm ghost" data-act="resetPassword" data-id="${escHtml(m.id)}">重置密码</button></td></tr>`).join('')
     || '<tr><td colspan="8"><div class="empty"><div class="e-icon">🏪</div>暂无符合条件的商家</div></td></tr>';
@@ -110,7 +110,7 @@ async function loadMerchants() {
 }
 // ---------- 商家新增/编辑居中宽弹窗（对齐商品管理 prod-modal，新增与编辑共用一套表单） ----------
 const MM_FIELDS = ['mmName', 'mmContact', 'mmCategory', 'mmPhone', 'mmAddress', 'mmLat', 'mmLng',
-  'mmBusinessHours', 'mmIntro', 'mmMemberOffer', 'mmCoverUrl', 'mmLicenseUrl', 'mmShopImgUrl'];
+  'mmBusinessHours', 'mmIntro', 'mmCoverUrl', 'mmLicenseUrl', 'mmShopImgUrl'];
 let MM_UPLOADING = 0;
 function mmVal(id) { return document.getElementById(id).value.trim(); }
 function mmSet(id, v) { document.getElementById(id).value = v == null ? '' : String(v); }
@@ -128,7 +128,6 @@ function openMerchantModal(id) {
   mmSet('mmAddress', m && m.address);
   mmSet('mmLat', m && m.lat != null ? m.lat : ''); mmSet('mmLng', m && m.lng != null ? m.lng : '');
   mmSet('mmBusinessHours', m && m.businessHours); mmSet('mmIntro', m && m.intro);
-  mmSet('mmMemberOffer', m && m.memberOffer);
   mmSet('mmCoverUrl', m && m.coverUrl); mmSet('mmLicenseUrl', m && m.licenseImgUrl);
   mmSet('mmShopImgUrl', m && m.shopImgUrl);
   mmSet('mmUsername', ''); mmSet('mmPassword', ''); mmSet('mmBoundUserRef', '');
@@ -197,7 +196,6 @@ function renderMerchantPreview() {
     (cover ? `<img class="phone-hero" src="${escHtml(cover)}" alt="">` : '<div class="phone-hero-empty">暂无门头照</div>') +
     `<div class="phone-card"><div class="phone-name">${escHtml(mmVal('mmName') || '商家名称')}</div>` +
     (tags ? `<div class="phone-tags">${tags}</div>` : '') +
-    (mmVal('mmMemberOffer') ? `<div class="phone-desc" style="margin-top:8px;color:#8F1F26">会员优惠：${escHtml(mmVal('mmMemberOffer'))}</div>` : '') +
     (mmVal('mmIntro') ? `<div class="phone-desc" style="margin-top:8px">${escHtml(mmVal('mmIntro'))}</div>` : '') +
     (mmVal('mmAddress') ? `<div class="phone-desc" style="margin-top:8px">📍 ${escHtml(mmVal('mmAddress'))}</div>` : '') +
     (mmVal('mmPhone') ? `<div class="phone-desc">📞 ${escHtml(mmVal('mmPhone'))}</div>` : '') +
@@ -235,7 +233,7 @@ async function saveMerchantModal() {
     phone: mmVal('mmPhone'), address: mmVal('mmAddress'),
     lat: mmVal('mmLat') === '' ? null : Number(mmVal('mmLat')),
     lng: mmVal('mmLng') === '' ? null : Number(mmVal('mmLng')),
-    businessHours: mmVal('mmBusinessHours'), intro: mmVal('mmIntro'), memberOffer: mmVal('mmMemberOffer'),
+    businessHours: mmVal('mmBusinessHours'), intro: mmVal('mmIntro'),
     coverUrl: mmVal('mmCoverUrl'), licenseImgUrl: mmVal('mmLicenseUrl'), shopImgUrl: mmVal('mmShopImgUrl'),
   };
   if (!payload.name) return toast('商家名称必填', 'err');
@@ -260,7 +258,7 @@ async function saveMerchantModal() {
         { label: '商家 ID', value: r.merchant.id },
         { label: '登录账号', value: r.merchant.username },
         { label: '初始密码', value: r.initialPassword },
-      ], '请把「登录账号 + 初始密码」通过安全渠道转交商家，并提醒首次登录后立即改密。\n商家登录入口：微信打开「八方聚」小程序 → 底部「我的」→「商家服务」→「商家登录」；电脑端也可用浏览器打开 /merchant.html 登录。');
+      ], '请把「登录账号 + 初始密码」通过安全渠道转交商家，并提醒首次登录后立即改密。\n电商商家登录入口：微信打开「八方聚」小程序 → 底部「我的」→「电商商家工作台」；电脑端也可用浏览器打开 /merchant.html 登录。');
     }
     loadMerchants();
   } finally { btn.disabled = false; }
@@ -390,7 +388,7 @@ async function resetToken(id) {
   if (!confirm(`确认为商家 ${id} 重置登录 token？该商家的现有会话（小程序端/H5端）将全部失效，需重新登录。`)) return;
   const r = await post('/api/admin/merchants/reset-token', { merchantId: id });
   if (r.error) { toast('失败：' + r.error, 'err'); }
-  else showSecret('商家 token 已重置', [{ label: '新 token', value: r.token }], '该商家其他设备已全部下线，重新登录即可（小程序「我的」→ 商家服务，或浏览器 /merchant.html）。新 token 仅本次展示；仅 API 对接方需要，商家日常用账号密码登录。');
+  else showSecret('商家 token 已重置', [{ label: '新 token', value: r.token }], '该商家其他设备已全部下线，重新登录即可（小程序「我的」→ 电商商家工作台，或浏览器 /merchant.html）。新 token 仅本次展示；仅 API 对接方需要，商家日常用账号密码登录。');
   loadMerchants();
 }
 

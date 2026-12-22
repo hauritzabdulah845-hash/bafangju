@@ -77,6 +77,7 @@ const MIN_FILE_BYTES = 100;
  */
 const LIMITS = {
   merchant: { perMinute: 20, perDay: 200, bytesPerDay: 200 * 1024 * 1024 },
+  localMerchant: { perMinute: 12, perDay: 80, bytesPerDay: 80 * 1024 * 1024 },
   user: { perMinute: 10, perDay: 50, bytesPerDay: 50 * 1024 * 1024 },
   guest: { perMinute: 5, perDay: 20, bytesPerDay: 60 * 1024 * 1024 },
   ip: { perMinute: 30, perDay: 100, bytesPerDay: 200 * 1024 * 1024 },
@@ -159,6 +160,9 @@ function resolveIdentity(req, db) {
       if (m.status === 'disabled') throw new UploadError('商家已被停用，请联系平台管理员', 403);
       return { tier: 'merchant', id: m.id, actor: `merchant:${m.id}`, label: m.name || m.id, token };
     }
+    const localMerchant = require('./localMerchant');
+    const lm = localMerchant.byToken(db, token);
+    if (lm) return { tier: 'localMerchant', id: lm.id, actor: `local_merchant:${lm.id}`, label: lm.name || lm.id, token };
     const userAccount = require('./userAccount');
     const u = userAccount.userByToken(db, token);
     if (u) {

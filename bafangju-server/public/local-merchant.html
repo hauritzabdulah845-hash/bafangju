@@ -1,0 +1,23 @@
+<!doctype html>
+<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>本地生活商户端 · 八方聚</title><link rel="stylesheet" href="/css/local-merchant.css"></head>
+<body><main class="wrap">
+  <header><b>八方聚 · 本地生活商户端</b><span>独立于电商商家系统</span></header>
+  <section id="loginPanel" class="card">
+    <h1>商户登录</h1><p>管理线下门店展示资料与门店照片</p>
+    <label>商户账号<input id="username" autocomplete="username" placeholder="平台提供的本地生活商户账号"></label>
+    <label>密码<input id="password" type="password" autocomplete="current-password" placeholder="登录密码"></label>
+    <button id="loginBtn">登录商户端</button><div id="loginError" class="error"></div>
+  </section>
+  <section id="profilePanel" class="card" hidden>
+    <div class="title-row"><div><h1 id="shopName">门店资料</h1><p>仅维护本地生活门店信息；不包含电商商品、订单或结算</p></div><button id="logoutBtn" class="secondary">退出</button></div>
+    <label>门头照<input id="coverFile" type="file" accept="image/png,image/jpeg,image/webp"></label><img id="coverPreview" class="cover" alt="门头照预览">
+    <label>门店相册（最多 9 张）<input id="galleryFiles" type="file" accept="image/png,image/jpeg,image/webp" multiple></label><div id="galleryPreview" class="gallery"></div>
+    <label>联系电话<input id="phone" maxlength="20"></label>
+    <label>营业时间<input id="businessHours" maxlength="60" placeholder="09:00-21:00"></label>
+    <label>门店地址<input id="address" maxlength="160"></label>
+    <label>门店简介<textarea id="intro" maxlength="120" rows="3"></textarea></label>
+    <label>双方确认的到店优惠<div id="memberOffer" class="offer"></div></label>
+    <p class="note">优惠由商户按双方确认内容现场提供和履行；平台不参与定价、收款、券核销或结算。优惠文案调整请联系平台确认。</p>
+    <button id="saveBtn">保存门店资料</button><div id="profileError" class="error"></div>
+  </section>
+</main><script src="/js/local-merchant.js"></script></body></html>

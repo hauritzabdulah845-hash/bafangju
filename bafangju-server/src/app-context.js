@@ -32,6 +32,7 @@ const wxTradeNo = require('./domain/wxTradeNo');
 const wxShipping = require('./domain/wxShipping');
 const orderArchive = require('./domain/orderArchive');
 const merchant = require('./domain/merchant');
+const localMerchant = require('./domain/localMerchant');
 const userAccount = require('./domain/userAccount');
 const upload = require('./domain/upload');
 const avatarPrivacy = require('./domain/avatarPrivacy');
@@ -290,7 +291,7 @@ function buildContext({ db, UPLOAD_DIR, PRIVATE_UPLOAD_DIR }) {
   return {
     db, UPLOAD_DIR, PRIVATE_UPLOAD_DIR,
     audit, svc, auth, pay, adminAuth, adminUsers, loginLimiter, userLoginLimiter, bizdate, promotion, adminPromotion, wxmp, risk, fulfillment, coupon, ad, publicCache: publicCacheFactory,
-    ladder, quarter, dividend, levelDomain, nearby, orderIndex, orderArchive, wxTradeNo, wxShipping, merchant, userAccount,
+    ladder, quarter, dividend, levelDomain, nearby, orderIndex, orderArchive, wxTradeNo, wxShipping, merchant, localMerchant, userAccount,
     upload, avatarPrivacy, catalog, commission, earningLedger, financialAccounts, transfer, withdraw, ops, content, contentSecurity, adReward, adCenter, refund, config,
     fenToYuan,
     attachUser, requireUser, requireRecentAuth, pub, ensureWxRefund, applyRefundResult, syncRefundOrder, sweepProcessingRefunds, reconcileExpiredWxOrder, sweepExpiredWxOrders,

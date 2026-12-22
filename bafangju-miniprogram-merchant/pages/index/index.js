@@ -39,6 +39,5 @@ Page({
       .catch(() => {});
   },
   go(e) { wx.navigateTo({ url: e.currentTarget.dataset.url }); },
-  goShopProfile() { wx.navigateTo({ url: '/pages/shop/shop' }); },
   switchTab(e) { wx.switchTab({ url: e.currentTarget.dataset.url }); },
 });

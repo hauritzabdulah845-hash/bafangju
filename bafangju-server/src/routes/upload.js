@@ -53,7 +53,7 @@ module.exports = function register(app, ctx) {
         security = await contentSecurity.checkImage(db, {
           buffer: buf, mime: type.mime, mediaUrl: url,
           targetType: `${identity.tier}_upload`,
-          targetId: identity.tier === 'user' ? identity.id : '',
+          targetId: identity.tier === 'user' || identity.tier === 'localMerchant' ? identity.id : '',
           fetchImpl: undefined, recordWhenTechnicalFail: !isAvatar,
         });
         if (security.status === 'risky' || (isAvatar && security.status !== 'pass')) {

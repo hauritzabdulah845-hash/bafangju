@@ -26,6 +26,8 @@ test('根状态页：Host 头必须经白名单过滤后再插入 HTML（防反�
   const rootBlock = src.slice(src.indexOf("app.get('/'"), src.indexOf('// ---------- 存储'));
   assert.ok(!/req\.get\('host'\)/.test(rootBlock), "状态页仍直接使用 req.get('host')");
   assert.match(rootBlock, /safeHost\(req\)/, '状态页应使用 safeHost(req)');
+  assert.match(rootBlock, /本地生活商户登录/, '状态页应指向独立的本地生活商户入口');
+  assert.match(rootBlock, /电商商家工作台/, '状态页应与电商商家入口明确区分');
   // 过滤规则本身要拒绝引号与尖括号
   const re = /\^\[A-Za-z0-9\.:\[\\\]-\]\{1,80\}\$/;
   assert.ok(re.test(src), 'safeHost 正则应只允许字母数字与 . : [ ] -');

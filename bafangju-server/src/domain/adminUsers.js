@@ -19,7 +19,8 @@ const { audit } = require('../store');
 const PERMS = [
   { key: 'orders', label: '订单管理', group: '运营' },
   { key: 'catalog', label: '商品管理', group: '运营' },
-  { key: 'merchants', label: '商家管理', group: '运营' },
+  { key: 'merchants', label: '电商商家管理', group: '运营' },
+  { key: 'localMerchants', label: '本地生活商户', group: '运营' },
   { key: 'adCenter', label: '广告中心', group: '运营' },
   { key: 'content', label: '内容与运营', group: '运营' },
   { key: 'withdraw', label: '提现审核', group: '资金' },
@@ -74,6 +75,7 @@ function permsRequired(method, rawPath) {
   if (p.startsWith('/orders')) return 'orders';
   if (p.startsWith('/refund-anomalies')) return 'orders'; // 退款异常队列与订单同权限
   if (p.startsWith('/catalog')) return 'catalog';
+  if (p.startsWith('/local-merchants')) return 'localMerchants';
   if (p.startsWith('/merchants') || p.startsWith('/merchant-applications')
     || p.startsWith('/alliance-orders') || p.startsWith('/uploads/private')) return 'merchants';
   // 广告中心可读取额度用于代投预览；发放/修改额度仍仅总账号
@@ -82,7 +84,7 @@ function permsRequired(method, rawPath) {
   if (p.startsWith('/advideos') || p.startsWith('/adslots') || p === '/upload/video'
     || p.startsWith('/task-config')) return 'adCenter';
   // 商品图片、运营素材、商家门头照复用安全上传接口；对应模块管理员都需要上传权限。
-  if (p === '/upload') return ['content', 'catalog', 'merchants'];
+  if (p === '/upload') return ['content', 'catalog', 'merchants', 'localMerchants'];
   // 商家证照私有上传仅商家管理权限（落私有目录，后台鉴权查看）
   if (p === '/upload/private') return 'merchants';
   if (p.startsWith('/content') || p.startsWith('/ops-slides')) return 'content';

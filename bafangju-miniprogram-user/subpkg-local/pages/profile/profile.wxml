@@ -1,0 +1,24 @@
+<view class="page" wx:if="{{!loading}}">
+  <view class="identity"><view class="name">{{name}}</view><view class="caption">本地生活商户 · 独立于电商商家</view></view>
+  <view class="card">
+    <view class="section-title">门店照片</view>
+    <view class="cover" bindtap="chooseCover"><image wx:if="{{coverPreview}}" src="{{coverPreview}}" mode="aspectFill"/><view wx:else>＋ 上传门头照</view></view>
+    <view class="section-title">门店相册（{{gallery.length}}/9）</view>
+    <view class="gallery">
+      <view class="gallery-item" wx:for="{{gallery}}" wx:key="url"><image src="{{item.preview}}" mode="aspectFill"/><text data-index="{{index}}" bindtap="removeGallery">移除</text></view>
+      <view class="gallery-add" wx:if="{{gallery.length < 9}}" bindtap="chooseGallery">＋ 添加图片</view>
+    </view>
+  </view>
+  <view class="card">
+    <view class="section-title">门店信息</view>
+    <view class="label">联系电话</view><input class="input" value="{{phone}}" data-key="phone" bindinput="onInput" placeholder="顾客咨询电话" />
+    <view class="label">营业时间</view><input class="input" value="{{businessHours}}" data-key="businessHours" bindinput="onInput" placeholder="例如 09:00-21:00" />
+    <view class="label">门店地址</view><input class="input" value="{{address}}" data-key="address" bindinput="onInput" placeholder="省市区 + 街道门牌" />
+    <view class="label">简介</view><textarea class="input area" maxlength="120" value="{{intro}}" data-key="intro" bindinput="onInput" placeholder="介绍服务内容，最多 120 字" />
+    <view class="label">双方确认的到店优惠</view><view class="offer">{{memberOffer || '尚未发布优惠，请联系平台确认合作内容。'}}</view>
+    <view class="hint">优惠内容由平台按双方确认结果维护；商户负责现场提供和履行。本平台不参与定价、收款、券核销或结算。</view>
+  </view>
+  <button class="save" loading="{{saving}}" bindtap="save">保存门店资料</button>
+  <button class="logout" bindtap="logout">退出本地生活商户端</button>
+</view>
+<view wx:else class="loading">{{error || '加载中…'}}</view>

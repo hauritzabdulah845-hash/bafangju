@@ -63,9 +63,6 @@
     <textarea class="ipt area" maxlength="120" placeholder="例如：本地 15 年老店，现磨粮油，可到店自提" value="{{intro}}" data-key="intro" bindinput="onInput"></textarea>
     <view class="hint" style="text-align:right">{{intro.length}}/120</view>
 
-    <view class="label">已确认的会员到店优惠</view>
-    <view class="offer-readonly">{{memberOffer || '暂无已发布的会员优惠，请联系平台确认合作内容。'}}</view>
-    <view class="hint">优惠由商家在到店消费时直接履行；此处仅查看，不能自行修改。需要调整时请联系平台重新确认。</view>
   </view>
 
   <view class="card">
