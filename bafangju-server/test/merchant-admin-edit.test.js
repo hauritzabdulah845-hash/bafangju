@@ -132,6 +132,8 @@ test('前端：商家管理居中宽弹窗（prod-modal）新增/编辑共用，
     'mmUsername', 'mmPassword', 'mmBoundUserRef']) {
     assert.ok(html.includes(`id="${id}"`), `弹窗缺少字段 ${id}`);
   }
+  assert.ok(html.includes('href="/merchant.html"'), '平台后台应提供清晰的商家自助登录端入口');
+  assert.ok(html.includes('商家登录端 · 门店资料上传'), '后台入口文案应说明商家可自行上传资料');
   assert.ok(js.includes("data-act=\"openMerchantModal\""), '列表应有编辑按钮');
   assert.ok(js.includes('/api/admin/merchants/update'), '编辑应走 update 接口');
   assert.ok(js.includes('/api/admin/merchants/create'), '新增应走 create 接口');
