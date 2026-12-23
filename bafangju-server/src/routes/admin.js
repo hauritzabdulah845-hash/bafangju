@@ -12,6 +12,7 @@
  */
 const fs = require('node:fs');
 const path = require('node:path');
+const { maskAuditEntry } = require('../store'); // 历史审计下发脱敏（新写入已在 audit() 内脱敏）
 
 module.exports = function register(app, ctx) {
   const {
@@ -221,8 +222,9 @@ module.exports = function register(app, ctx) {
   });
   app.post('/api/admin/settings/wxmp', (req, res) => {
     try {
-      const { appid, secret, operator = 'admin' } = req.body || {};
-      res.json(wxmp.saveConfig(db, { appid, secret, operator }));
+      // 仅总账号（permsRequired 已拦截子管理员）；operator 一律取会话，忽略请求体伪造
+      const { appid, secret } = req.body || {};
+      res.json(wxmp.saveConfig(db, { appid, secret, operator: req.admin.username }));
     } catch (e) { res.status(400).json({ error: e.message }); }
   });
   app.post('/api/admin/settings/wxmp/test', async (req, res) => {
@@ -244,26 +246,35 @@ module.exports = function register(app, ctx) {
   });
 
   // ---------- 开关与审计 ----------
-  // 后台读开关走鉴权接口（致命-1：/api/home 已改为白名单下发）；wxmp 密钥永不下发，
-  // 小程序码配置走独立脱敏接口 GET /api/admin/settings/wxmp。
+  // 后台读开关走鉴权接口（致命-1：/api/home 已改为白名单下发）；只下发白名单运营开关，
+  // wxmp 密钥与内部标记键永不下发，小程序码配置走独立脱敏接口 GET /api/admin/settings/wxmp。
   app.get('/api/admin/switches', (req, res) => {
-    const switches = Object.fromEntries([...db.switches].filter(([k]) => k !== 'wxmp' && k !== 'auditDowngrade'));
+    const switches = Object.fromEntries(
+      [...db.switches].filter(([k]) => config.isWritableSwitchKey(k)),
+    );
     res.json({ switches });
   });
 
   app.post('/api/admin/switches', (req, res) => {
-    const { key, value, operator = 'admin' } = req.body || {};
-    if (key === 'auditDowngrade' || !db.switches.has(key)) return res.status(400).json({ error: 'unknown switch: ' + key });
+    const { key, value } = req.body || {};
+    // 白名单（安全批）：仅 DEFAULTS 运营开关可经通用接口写；wxmp（AppSecret）与内部标记键
+    // （如 security.* 迁移标记、contentSecurityBlockWords）一律拒绝，总账号也不例外——
+    // wxmp 走专用接口（仅总账号），内部标记由程序自管。旧实现按 switches 表已有键放行，
+    // 子管理员凭 switches 权限即可覆盖 wxmp 密钥或清掉安全扫描标记。
+    if (!config.isWritableSwitchKey(key)) {
+      return res.status(400).json({ error: '该开关不允许经通用接口修改: ' + key });
+    }
     try {
       config.validateSwitchValue(key, value); // 高-5：误配拦截（比例和/范围/正整数分），校验失败不落库
     } catch (e) { return res.status(400).json({ error: e.message }); }
     const old = db.switches.get(key);
     db.switches.set(key, value);
-    audit(db, operator, 'switch.change', { key, from: old, to: value });
+    audit(db, req.admin.username, 'switch.change', { key, from: old, to: value });
     res.json({ ok: true });
   });
 
-  app.get('/api/admin/audit', (req, res) => res.json(db.auditLogs.slice(-200).reverse()));
+  // 审计下发脱敏（安全批）：新写入已在 audit() 内脱敏；历史明文不改库，下发时再脱敏一遍
+  app.get('/api/admin/audit', (req, res) => res.json(db.auditLogs.slice(-200).reverse().map(maskAuditEntry)));
 
   // 任务配置（V3.15，§8.2-1）：奖励值、连击奖励、广告任务开关，后台可配并留审计
   app.get('/api/admin/task-config', (req, res) => {
@@ -619,7 +630,7 @@ module.exports = function register(app, ctx) {
       const result = commission.distributeLeaderPoolJob(db, {
         batchKey,
         coefficient: db.switches.get('leaderPoolCoefficient'),
-        operator: req.body.operator || 'admin',
+        operator: req.admin.username,
       });
       res.json({ batchKey, ...result });
     } catch (e) { res.status(400).json({ error: e.message }); }
@@ -636,7 +647,7 @@ module.exports = function register(app, ctx) {
   app.post('/api/admin/reserve/deposit', (req, res) => {
     try {
       const flow = quarter.reserveDeposit(db, req.body);
-      audit(db, req.body.operator || 'admin', 'reserve.deposit', req.body);
+      audit(db, req.admin.username, 'reserve.deposit', req.body);
       res.json({ ok: true, flow, balanceFen: quarter.reserveBalanceFen(db) });
     } catch (e) { res.status(400).json({ error: e.message }); }
   });
@@ -946,11 +957,17 @@ module.exports = function register(app, ctx) {
     } catch (e) { res.status(e.status || 400).json({ error: e.message, code: e.code }); }
   });
 
-  // ---------- 提现收款人 openid 绑定（后台补录） ----------
+  // ---------- 提现收款人 openid 绑定/换绑（后台补录；安全批：仅总账号，见 permsRequired） ----------
   app.post('/api/admin/withdraw/bind-receiver', (req, res) => {
     try {
-      const userId = req.body.accountType === 'merchant' ? financialAccounts.assertMerchantReady(db, req.body.userId) : req.body.userId;
-      const r = withdraw.bindReceiver(db, { ...req.body, userId, operator: req.body.operator || 'admin' });
+      // 字段白名单 + operator 一律取会话（忽略请求体伪造）；实际换绑必须填 reason。
+      // 商家账户沿用远程 financialAccounts 口径：accountType=merchant 时先校验商家账户就绪并规范化 ID。
+      const b = req.body || {};
+      const userId = b.accountType === 'merchant' ? financialAccounts.assertMerchantReady(db, b.userId) : b.userId;
+      const r = withdraw.bindReceiver(db, {
+        userId, openid: b.openid, name: b.name, reason: b.reason,
+        operator: req.admin.username, requireReasonOnChange: true,
+      });
       res.json({ ok: true, ...r });
     } catch (e) { res.status(400).json({ error: e.message }); }
   });

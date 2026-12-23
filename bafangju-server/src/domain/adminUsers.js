@@ -91,6 +91,9 @@ function permsRequired(method, rawPath) {
   // 商家证照私有上传仅商家管理权限（落私有目录，后台鉴权查看）
   if (p === '/upload/private') return 'merchants';
   if (p.startsWith('/content') || p.startsWith('/ops-slides')) return 'content';
+  // 提现收款人绑定/换绑（安全批）：改收款 openid 等于改钱的去向，仅总账号；
+  // 子管理员的 withdraw 权限只覆盖提现单查看/审批/驳回，不含换绑。
+  if (p === '/withdraw/bind-receiver') return 'super';
   if (p.startsWith('/withdraw')) return 'withdraw';
   if (p.startsWith('/queue-slots')) return 'queue';
   if (p.startsWith('/reserve')) return 'reserve';
@@ -99,6 +102,9 @@ function permsRequired(method, rawPath) {
   if (p.startsWith('/risk')) return 'risk';
   if (p.startsWith('/switches')) return 'switches';   // GET 已在上面放行，此处命中写操作
   if (p.startsWith('/messages')) return 'messages';
+  // 小程序 AppID/AppSecret 保存与自测（安全批）：密钥写入仅总账号，
+  // 子管理员 settings 权限只可读脱敏状态（GET）与等级门槛等普通设置。
+  if (method !== 'GET' && (p === '/settings/wxmp' || p === '/settings/wxmp/test')) return 'super';
   if (p.startsWith('/settings') || p.startsWith('/level-config')) return 'settings';
   if (p.startsWith('/audit')) return 'audit';
   // 未归类的后台接口：默认仅总账号（宁可误拒，不可误放）

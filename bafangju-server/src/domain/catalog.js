@@ -28,18 +28,59 @@ function sanitizeProductText(value, field) {
   return text;
 }
 
-/** 新增类目：r ∈ (0,1)，n 自动由阶梯引擎推导；icon 为首页金刚区图标（emoji） */
-function createCategory(db, { name, r, icon, operator = 'admin' }) {
-  // 名称会同时出现在后台表格、官网类目区与小程序首页：先做字符与长度约束（前端另有转义，双保险）
+/** 类目名称约束：会同时出现在后台表格、官网类目区与小程序首页（前端另有转义，双保险） */
+function sanitizeCategoryName(name) {
   const nm = String(name == null ? '' : name).trim();
   if (!nm) throw new Error('类目名称必填');
   if (nm.length > 12) throw new Error('类目名称不超过 12 字（官网类目卡为单行展示）');
   if (/[<>\u0000-\u001F]/.test(nm)) throw new Error('类目名称不能包含尖括号或控制字符');
-  name = nm;
+  return nm;
+}
+
+/**
+ * 类目图标（emoji 短文本）约束（安全批）：icon 会被后台列表/官网 innerHTML 直拼，
+ * 旧实现创建时零校验、编辑时仅截断，`<img onerror>` 类载荷可存入后台形成存储型 XSS。
+ * 口径：trim 后 ≤8 个码点（容纳 ZWJ 组合 emoji），拒绝尖括号及 HTML/属性相关字符与控制字符。
+ */
+const CATEGORY_ICON_MAX = 8;
+function sanitizeCategoryIcon(icon) {
+  if (icon == null) return '';
+  const text = String(icon).trim();
+  if (!text) return '';
+  if (Array.from(text).length > CATEGORY_ICON_MAX) throw new Error(`类目图标不能超过 ${CATEGORY_ICON_MAX} 个字符（请使用单个 emoji）`);
+  if (/[<>&"'`\\/=\u0000-\u001F\u007F]/.test(text)) throw new Error('类目图标不能包含尖括号等 HTML 字符（请使用单个 emoji）');
+  return text;
+}
+function isValidCategoryIcon(icon) {
+  try { return sanitizeCategoryIcon(icon) === String(icon || '').trim(); } catch (e) { return false; }
+}
+
+/**
+ * 存量类目图标清洗（安全批）：启动播种与后台类目列表读取时调用（幂等）。
+ * 不合规 icon（尖括号/超长）与不合规 iconImage（非站内路径）一律清空，运营可重新设置；
+ * 仅实际清洗到数据时留一条审计，避免每次读取刷日志。
+ */
+function cleanCategoryIcons(db) {
+  let cleaned = 0;
+  for (const c of db.categories.all()) {
+    if (c.icon && !isValidCategoryIcon(c.icon)) { c.icon = ''; cleaned++; }
+    if (c.iconImage) {
+      let ok = true;
+      try { ok = sanitizeIconImage(c.iconImage) === c.iconImage; } catch (e) { ok = false; }
+      if (!ok) { c.iconImage = ''; cleaned++; }
+    }
+  }
+  if (cleaned > 0) audit(db, 'system', 'catalog.category_icon_legacy_cleanup', { cleaned, reason: '存量类目图标不合规清洗' });
+  return cleaned;
+}
+
+/** 新增类目：r ∈ (0,1)，n 自动由阶梯引擎推导；icon 为首页金刚区图标（emoji） */
+function createCategory(db, { name, r, icon, operator = 'admin' }) {
+  name = sanitizeCategoryName(name);
   const rv = Number(r);
   if (!Number.isFinite(rv) || rv <= 0 || rv >= 1) throw new Error('r 必须为 0 到 1 之间的小数（每周期让利比例）');
   if (db.categories.where((c) => c.name === name).length > 0) throw new Error('类目名称已存在');
-  const c = db.categories.insert({ name, r: rv, icon: icon || '' });
+  const c = db.categories.insert({ name, r: rv, icon: sanitizeCategoryIcon(icon) });
   audit(db, operator, 'catalog.category_create', { categoryId: c.id, name, r: rv, n: ladder.stepCount(rv) });
   return { ...c, n: ladder.stepCount(rv) };
 }
@@ -66,6 +107,7 @@ const DEFAULT_CATEGORIES = [
 /** 启动播种：幂等补齐标准类目（按名称去重）；已存在但缺图标的类目补默认图标。r 修改不自动覆盖，遵循"运营参数不回填"。
  *  同时幂等清除历史种子写入的 /img/icons/* 图标引用（PNG 已下线，留着会造成官网/后台断图）。 */
 function seedDefaultCategories(db) {
+  cleanCategoryIcons(db); // 启动时先清洗存量不合规图标，标准类目随后按缺图标口径补默认 emoji
   const added = [];
   for (const def of DEFAULT_CATEGORIES) {
     const exist = db.categories.where((c) => c.name === def.name)[0];
@@ -102,6 +144,12 @@ function sanitizeIconImage(url) {
 function updateCategory(db, { categoryId, r, icon, iconImage, name, operator = 'admin' }) {
   const c = db.categories.get(categoryId);
   if (!c) throw new Error('类目不存在');
+  // 先全量校验再落字段：图标/名称不合规时不得已把 r 改掉一半
+  const nextIcon = icon !== undefined ? sanitizeCategoryIcon(icon) : undefined;
+  const nextIconImage = iconImage !== undefined ? sanitizeIconImage(iconImage) : undefined;
+  const nextName = (name !== undefined && String(name).trim() && String(name).trim() !== c.name)
+    ? sanitizeCategoryName(name) : undefined;
+  if (nextName && db.categories.where((x) => x.name === nextName).length > 0) throw new Error('类目名称已存在');
   const changed = [];
   // r 可选：只换图标时不强制传定价参数
   if (r != null && r !== '') {
@@ -114,13 +162,9 @@ function updateCategory(db, { categoryId, r, icon, iconImage, name, operator = '
       categoryId, name: c.name, from: old.r, to: rv, oldN: old.n, newN: ladder.stepCount(rv),
     });
   }
-  if (name !== undefined && String(name).trim() && String(name).trim() !== c.name) {
-    if (db.categories.where((x) => x.name === String(name).trim()).length > 0) throw new Error('类目名称已存在');
-    c.name = String(name).trim().slice(0, 20);
-    changed.push('name');
-  }
-  if (icon !== undefined) { c.icon = String(icon || '').slice(0, 8); changed.push('icon'); }
-  if (iconImage !== undefined) { c.iconImage = sanitizeIconImage(iconImage); changed.push('iconImage'); }
+  if (nextName !== undefined) { c.name = nextName; changed.push('name'); }
+  if (nextIcon !== undefined) { c.icon = nextIcon; changed.push('icon'); }
+  if (nextIconImage !== undefined) { c.iconImage = nextIconImage; changed.push('iconImage'); }
   if (!changed.length) throw new Error('没有需要更新的字段');
   if (changed.some((k) => k !== 'r')) {
     audit(db, operator, 'catalog.category_display_change', { categoryId, name: c.name, fields: changed.filter((k) => k !== 'r').join(',') });
@@ -472,13 +516,15 @@ function listPendingProducts(db) {
     });
 }
 
-/** 类目列表（带阶梯参数） */
+/** 类目列表（带阶梯参数）；读取时顺带清洗存量不合规图标（幂等，见 cleanCategoryIcons） */
 function adminListCategories(db) {
+  cleanCategoryIcons(db);
   return db.categories.all().map((c) => ({ ...c, n: ladder.stepCount(c.r) }));
 }
 
 module.exports = {
-  createCategory, updateCategory, sanitizeIconImage, createProduct, updateProduct,
+  createCategory, updateCategory, sanitizeIconImage, sanitizeCategoryIcon, sanitizeCategoryName,
+  cleanCategoryIcons, createProduct, updateProduct,
   adminListProducts, adminListCategories, seedDefaultCategories, DEFAULT_CATEGORIES,
   submitProductByMerchant, merchantUpdateProduct, reviewProductSubmission,
   listMerchantProducts, listPendingProducts, PRODUCT_STATUS_TEXT,

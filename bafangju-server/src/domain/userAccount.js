@@ -200,8 +200,10 @@ function cancelAccount(db, { userId, reasonCode = 'other', now = new Date().toIS
 }
 
 const PHONE_RE = /^1[3-9]\d{9}$/;
+// 单用户地址上限（安全批）：防脚本无限灌地址簿；20 条足够覆盖家庭/公司/亲友等正常场景
+const MAX_ADDRESSES_PER_USER = 20;
 
-/** 新增收货地址（姓名/手机号/地址强校验） */
+/** 新增收货地址（姓名/手机号/地址强校验；userId 必须由会话注入，路由层字段白名单后置覆盖） */
 function saveAddress(db, { userId, name, phone, region, address, isDefault }) {
   if (!db.users.get(userId)) throw new Error('用户不存在');
   const nm = String(name || '').trim();
@@ -212,10 +214,15 @@ function saveAddress(db, { userId, name, phone, region, address, isDefault }) {
   if (nm.length > 20) throw new Error('收货人姓名过长');
   if (!PHONE_RE.test(tel)) throw new Error('手机号格式不正确');
   if (!reg) throw new Error('所在地区必填');
+  if (reg.length > 60) throw new Error('所在地区过长');
   if (!addr || addr.length < 5) throw new Error('详细地址必填（不少于 5 个字）');
   if (addr.length > 120) throw new Error('详细地址过长');
+  const mine = db.addressBook.where((a) => a.userId === String(userId));
+  if (mine.length >= MAX_ADDRESSES_PER_USER) {
+    throw new Error(`收货地址最多保存 ${MAX_ADDRESSES_PER_USER} 条，请先删除不用的地址`);
+  }
   // 首个地址自动设为默认
-  const hasAny = db.addressBook.where((a) => a.userId === String(userId)).length > 0;
+  const hasAny = mine.length > 0;
   const def = isDefault === true || !hasAny;
   if (def) for (const a of db.addressBook.where((x) => x.userId === String(userId))) a.isDefault = false;
   const row = db.addressBook.insert({
@@ -264,4 +271,5 @@ module.exports = {
   USER_SESSION_TTL_MS, RECENT_AUTH_MS,
   cancellationBlockers, cancelAccount,
   saveAddress, listAddresses, getAddress, setDefaultAddress, deleteAddress, resolveReceiver, PHONE_RE,
+  MAX_ADDRESSES_PER_USER,
 };

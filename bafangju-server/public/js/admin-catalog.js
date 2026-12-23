@@ -71,20 +71,20 @@ async function loadCatalog() {
   document.getElementById('pc-off').textContent = prods.filter((p) => p.status === 'off_sale').length ? ' ' + prods.filter((p) => p.status === 'off_sale').length : '';
   renderProducts(prods);
   document.querySelector('#cats tbody').innerHTML = cats.map((c) =>
-    `<tr><td>${c.id}</td>
-      <td>${c.iconImage ? thumbHtml(c.iconImage, c.name) : ''}${c.icon || ''} ${escHtml(c.name)}</td><td>${c.r}</td><td>${c.n}</td>
-      <td><input type="number" step="0.01" min="0.01" max="0.99" style="width:90px;padding:4px;" id="r_${c.id}" value="${c.r}">
+    `<tr><td>${escHtml(c.id)}</td>
+      <td>${c.iconImage ? thumbHtml(c.iconImage, c.name) : ''}${escHtml(c.icon || '')} ${escHtml(c.name)}</td><td>${escHtml(c.r)}</td><td>${escHtml(c.n)}</td>
+      <td><input type="number" step="0.01" min="0.01" max="0.99" style="width:90px;padding:4px;" id="r_${escHtml(c.id)}" value="${escHtml(c.r)}">
           <button class="sm ghost" data-act="updateCategoryR" data-id="${escHtml(c.id)}">修改 r</button>
           <button class="sm plain" data-act="pickCatIcon" data-id="${escHtml(c.id)}">换图标</button>
           <input type="file" id="caticon_${escHtml(c.id)}" accept="image/png,image/jpeg,image/webp" style="display:none" data-change="uploadCatIcon" data-args="${escHtml(JSON.stringify(['$el', String(c.id)]))}"></td></tr>`).join('')
     || '<tr><td colspan="5"><div class="empty"><div class="e-icon">🗂️</div>还没有类目，先在上方新增一个</div></td></tr>';
   const msel = document.getElementById('prodMerchant');
   if (msel && msel.options.length <= 1 && merchants.length) {
-    msel.innerHTML = '<option value="">平台自营</option>' + merchants.map((m) => `<option value="${m.id}">${escHtml(m.name)}</option>`).join('');
+    msel.innerHTML = '<option value="">平台自营</option>' + merchants.map((m) => `<option value="${escHtml(m.id)}">${escHtml(m.name)}</option>`).join('');
   }
   const sel = document.getElementById('prodCat');
   const selectedCat = sel.value;
-  sel.innerHTML = cats.map((c) => `<option value="${escHtml(c.id)}">${escHtml(c.name)}（n=${c.n}）</option>`).join('');
+  sel.innerHTML = cats.map((c) => `<option value="${escHtml(c.id)}">${escHtml(c.name)}（n=${escHtml(c.n)}）</option>`).join('');
   if (cats.some((c) => String(c.id) === selectedCat)) sel.value = selectedCat;
 }
 function renderProducts(list) {
@@ -97,7 +97,7 @@ function renderProducts(list) {
     `<tr><td><div class="prod-cell">${thumbHtml(p.imageUrl, p.name)}<div class="p-name">${escHtml(p.name)}<div class="muted" style="font-size:11px">ID ${escHtml(p.id)}</div></div></div></td>
       <td>${escHtml(p.categoryName || '-')}</td><td>${p.merchantId ? escHtml(p.merchantId) : '<span class="tag">自营</span>'}</td>
       <td class="money">${yuan(p.priceFen)}</td>
-      <td><span class="muted" style="font-size:11px">成本 ${yuan(p.costFen)} · 税率 ${p.taxFeeRate ?? '-'} · 运营 ${p.opCostFen == null ? '-' : yuan(p.opCostFen)} /单 · r=${p.r ?? '-'} · n=${p.n ?? '-'}</span></td>
+      <td><span class="muted" style="font-size:11px">成本 ${yuan(p.costFen)} · 税率 ${escHtml(p.taxFeeRate ?? '-')} · 运营 ${p.opCostFen == null ? '-' : yuan(p.opCostFen)} /单 · r=${escHtml(p.r ?? '-')} · n=${escHtml(p.n ?? '-')}</span></td>
       <td>${p.deliveryType === 'store' ? '<span class="tag blue">到店</span>' : '<span class="tag orange">快递</span>'}</td>
       <td><span class="tag ${p.status === 'on_sale' ? 'green' : 'accent'}">${p.status === 'on_sale' ? '在售' : '已下架'}</span></td>
       <td><button class="sm ghost" data-act="previewEcon" data-id="${escHtml(p.id)}">算账</button>
@@ -121,10 +121,10 @@ function showProductDetail(id) {
     row('归属商家', p.merchantId ? escHtml(p.merchantId) : '<span class="tag green">平台自营</span>') +
     row('标价', `<b class="money">${yuan(p.priceFen)}</b>`) +
     row('成本', yuan(p.costFen)) +
-    row('税率', p.taxFeeRate ?? '-') +
+    row('税率', escHtml(p.taxFeeRate ?? '-')) +
     row('运营成本/单', p.opCostFen == null ? '-' : yuan(p.opCostFen)) +
-    row('让利率 r', p.r ?? '-') +
-    row('原价单数 n', p.n ?? '-') +
+    row('让利率 r', escHtml(p.r ?? '-')) +
+    row('原价单数 n', escHtml(p.n ?? '-')) +
     row('配送方式', p.deliveryType === 'store' ? '到店自提/核销' : '快递到家') +
     row('库存', p.stock == null ? '不限' : p.stock) +
     row('核销有效期', p.verifyValidDays == null ? '长期有效' : p.verifyValidDays + ' 天') +
@@ -429,7 +429,7 @@ function editProduct(id) {
   EDIT_FORM_VERSION++;
   DETAIL_IMAGE_FORMS.edit = Array.isArray(p.detailImages) ? [...p.detailImages] : [];
   const cats = CATALOG_META.cats || [];
-  const catOpts = cats.map((c) => `<option value="${escHtml(c.id)}" ${String(c.id) === String(p.categoryId) ? 'selected' : ''}>${escHtml(c.name)}（n=${c.n ?? '-'}）</option>`).join('');
+  const catOpts = cats.map((c) => `<option value="${escHtml(c.id)}" ${String(c.id) === String(p.categoryId) ? 'selected' : ''}>${escHtml(c.name)}（n=${escHtml(c.n ?? '-')}）</option>`).join('');
   const merchants = CATALOG_META.merchants || [];
   const missingMerchant = p.merchantId && !merchants.some((m) => String(m.id) === String(p.merchantId));
   const merchantOpts = '<option value="">平台自营</option>' + (missingMerchant ? `<option value="${escHtml(p.merchantId)}">${escHtml(p.merchantId)}（当前归属）</option>` : '') + merchants
@@ -561,7 +561,7 @@ function renderPendingProducts(list) {
         ${p.sellingPoint ? `<div class="muted" style="font-size:12px;color:#8F1F26">${escHtml(p.sellingPoint)}</div>` : ''}
         ${p.description ? `<details style="margin-top:4px"><summary class="muted" style="cursor:pointer">查看商品详情文案</summary><div style="white-space:pre-wrap;line-height:1.6;max-width:420px;margin-top:4px">${escHtml(p.description)}</div></details>` : '<div class="muted" style="font-size:12px">未填写详情文案</div>'}
       </div></div></td>
-      <td>${escHtml(p.categoryName || '-')}（n=${p.n ?? '-'}）</td>
+      <td>${escHtml(p.categoryName || '-')}（n=${escHtml(p.n ?? '-')}）</td>
       <td class="money">${yuan(p.priceFen)}</td><td class="money">${yuan(p.costFen)}</td>
       <td>${p.deliveryType === 'store' ? '<span class="tag blue">到店</span>' : '<span class="tag orange">快递</span>'}</td>
       <td><button class="sm ghost" data-act="previewEcon" data-id="${escHtml(p.id)}">算账</button>

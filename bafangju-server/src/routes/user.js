@@ -232,7 +232,14 @@ module.exports = function register(app, ctx) {
   });
   app.post('/api/user/addresses', requireUser, (req, res) => {
     try {
-      const a = userAccount.saveAddress(db, { userId: req.user.id, ...req.body });
+      // 字段白名单 + 会话 userId 后置覆盖（安全批）：旧实现 { userId: 会话, ...req.body }
+      // 请求体 userId 可覆盖会话，把地址写到他人名下（越权）；id/createdAt 等亦不得注入。
+      const b = req.body || {};
+      const a = userAccount.saveAddress(db, {
+        name: b.name, phone: b.phone, region: b.region, address: b.address,
+        isDefault: b.isDefault === true,
+        userId: req.user.id,
+      });
       res.json({ ok: true, address: a });
     } catch (e) { res.status(400).json({ error: e.message }); }
   });

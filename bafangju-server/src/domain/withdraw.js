@@ -25,7 +25,7 @@ function switchVal(db, key) { return db.switches.get(key); }
  * - 同一 openid 允许属不同账户（微信侧允许）；换绑覆盖旧值并留审计；
  * - 绑定信息存收益账户行（一人一收款账户，随账户持久化）。
  */
-function bindReceiver(db, { userId, openid, name, operator = 'self' }) {
+function bindReceiver(db, { userId, openid, name, operator = 'self', reason, requireReasonOnChange = false }) {
   financialAccounts.assertUnambiguous(db, userId);
   const merchantId = financialAccounts.merchantIdOf(userId);
   if (merchantId !== null ? !db.merchants.get(merchantId) : !db.users.get(userId)) throw new Error('收款账户不存在（用户或商家）');
@@ -34,13 +34,21 @@ function bindReceiver(db, { userId, openid, name, operator = 'self' }) {
   }
   const acc = db.earnings.get(userId) || db.earnings.insert({ id: String(userId), userId: String(userId), balanceFen: 0, dividendBalanceFen: 0, frozenFen: 0 });
   const old = { openid: acc.receiverOpenid || null, name: acc.receiverName || null };
+  const changed = !!(old.openid && old.openid !== openid);
+  // 换绑复核（安全批）：后台人工换绑（requireReasonOnChange）必须填原因并留审计；
+  // 登录自动绑定/商家自助绑定不走此口径（openid 由微信服务端换取，非人工改向）。
+  const reasonText = String(reason || '').trim().slice(0, 200);
+  if (requireReasonOnChange && changed && !reasonText) {
+    throw new Error('换绑收款人必须填写原因');
+  }
   acc.receiverOpenid = openid;
   acc.receiverName = name || null;
   acc.receiverBoundAt = new Date().toISOString();
   audit(db, operator, 'withdraw.bind_receiver', {
-    userId, name: name || null, oldOpenid: old.openid, changed: !!(old.openid && old.openid !== openid),
+    userId, name: name || null, oldOpenid: old.openid, newOpenid: openid, changed,
+    ...(reasonText ? { reason: reasonText } : {}),
   });
-  return { userId: String(userId), openid, name: acc.receiverName, boundAt: acc.receiverBoundAt, changed: !!(old.openid && old.openid !== openid) };
+  return { userId: String(userId), openid, name: acc.receiverName, boundAt: acc.receiverBoundAt, changed };
 }
 
 /** 查询收款人绑定状态 */

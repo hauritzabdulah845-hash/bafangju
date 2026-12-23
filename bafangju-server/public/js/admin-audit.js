@@ -165,7 +165,7 @@ const AUDIT_META = {
   'catalog.product_review': ['warn', '商品审核', 'config'],
   'catalog.category_create': ['info', '创建类目', 'config'],
   'catalog.category_seed': ['info', '类目种子数据', 'config'],
-  'catalog.category_icon_legacy_cleanup': ['info', '清理废弃类目图标引用', 'config'],
+  'catalog.category_icon_legacy_cleanup': ['info', '清理废弃/不合规类目图标', 'config'],
   'catalog.category_display_change': ['info', '类目图标/名称调整', 'config'],
   'ops.slide_create': ['info', '首页运营帧新增', 'config'],
   'ops.slide_update': ['info', '首页运营帧修改', 'config'],
@@ -286,9 +286,22 @@ function jumpToOrder(orderId) {
     if (tab) tab.click();
   }, 100);
 }
+// 审计渲染脱敏（安全批，纵深防御）：服务端写入与下发均已脱敏，此处再按敏感键名打码一遍，
+// 防止历史缓存/其他来源的明文 secret、openid、实名、手机号直接渲染到后台页面。
+function maskAuditValue(key, v, action) {
+  if (typeof v !== 'string' || v.includes('*')) return v;
+  const k = String(key || '').toLowerCase().replace(/[^a-z0-9]/g, '');
+  const headTail = (h, t) => (v.length <= h + t ? '***' : v.slice(0, h) + '****' + v.slice(-t));
+  if (/(secret|password|passwd|pwd|token|apikey|privatekey|credential|sessionkey)/.test(k)) return v ? '***' : v;
+  if (/openid|appid/.test(k)) return headTail(4, 4);
+  if (/(idcard|identitycard|certno)/.test(k)) return headTail(2, 2);
+  if (/(realname|receivername|idcardname|legalname)/.test(k)) return v.trim().slice(0, 1) + '**';
+  if (k === 'name' && /realname|bind_receiver/.test(String(action || ''))) return v.trim().slice(0, 1) + '**';
+  return v.replace(/\b1[3-9]\d{9}\b/g, (m) => m.slice(0, 3) + '****' + m.slice(-4));
+}
 function auditDetailHtml(a) {
   let d;
-  try { d = JSON.parse(a.detail); } catch (e) { return '<span class="muted">' + escHtml(a.detail) + '</span>'; }
+  try { d = JSON.parse(a.detail); } catch (e) { return '<span class="muted">' + escHtml(maskAuditValue('', a.detail, a.action)) + '</span>'; }
   if (d == null || typeof d !== 'object') return '<span class="muted">' + escHtml(String(d)) + '</span>';
   const parts = [];
   for (const [k, v] of Object.entries(d)) {
@@ -298,7 +311,10 @@ function auditDetailHtml(a) {
     if (/Fen$/.test(k) && typeof v === 'number') { parts.push(`${AUDIT_KEY[k] || k} ¥${(v / 100).toFixed(2)}`); continue; }
     if (k === 'key' && typeof v === 'string' && S[v]) { parts.push(`开关「${S[v]}」`); continue; }
     const label = AUDIT_KEY[k] || k;
-    parts.push(`${label} ${escHtml(typeof v === 'object' ? JSON.stringify(v) : v)}`);
+    const shown = typeof v === 'object'
+      ? JSON.stringify(v, (kk, vv) => maskAuditValue(kk, vv, a.action))
+      : maskAuditValue(k, v, a.action);
+    parts.push(`${label} ${escHtml(shown)}`);
   }
   return parts.join(' · ') || '<span class="muted">—</span>';
 }

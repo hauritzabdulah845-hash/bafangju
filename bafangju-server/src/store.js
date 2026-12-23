@@ -506,11 +506,88 @@ function createStore(options = {}) {
 }
 
 /**
+ * 审计敏感值脱敏（安全批）：所有 audit() 写入点共用同一函数，调用方无需各自记得脱敏。
+ * 口径：
+ * - 凭据类键（secret/password/token/apiKey/privateKey/credential 等）的字符串值整段打码；
+ *   布尔标记（如 generatedPassword: true 表示"是否生成"）不是凭据本身，保留原值；
+ * - openid/appid 保留首尾各 4 位（便于对账辨认，不可还原）；手机号保留前 3 后 4；
+ *   身份证保留前 2 后 2；实名/收款人姓名只留首字；
+ * - 普通键名 name 不一律打码（商品/类目/商家名是审计必需信息），仅在实名/绑定收款人
+ *   动作上下文中把 name 视为实名打码；已含 * 的预脱敏值（如 realnameMasked）原样保留；
+ * - 字符串值内嵌的手机号/身份证号模式一并打码（防 detail 拼进自由文本时漏网）。
+ * 历史审计不改数据：下发时用 maskAuditEntry 再脱敏一遍（见 GET /api/admin/audit）。
+ */
+const AUDIT_CREDENTIAL_KEY = /(secret|password|passwd|pwd|token|apikey|privatekey|credential|sessionkey)/;
+const AUDIT_OPENID_KEY = /openid/;
+const AUDIT_APPID_KEY = /appid/;
+const AUDIT_PHONE_KEY = /(phone|mobile|tel)/;
+const AUDIT_IDCARD_KEY = /(idcard|identitycard|certno)/;
+const AUDIT_REALNAME_KEY = /(realname|receivername|idcardname|legalname)/;
+
+function maskHeadTail(s, head, tail) {
+  const str = String(s);
+  if (str.length <= head + tail) return '***';
+  return str.slice(0, head) + '****' + str.slice(-tail);
+}
+function maskPersonName(s) {
+  const chars = Array.from(String(s).trim());
+  if (!chars.length) return s;
+  return chars[0] + '*'.repeat(Math.max(1, chars.length - 1));
+}
+function maskAuditStringPatterns(s) {
+  return String(s)
+    .replace(/\b\d{17}[\dXx]\b/g, (m) => maskHeadTail(m, 2, 2))
+    .replace(/\b1[3-9]\d{9}\b/g, (m) => m.slice(0, 3) + '****' + m.slice(-4));
+}
+
+/** 递归脱敏 detail（返回新对象，不改调用方入参）；action 用于判定 name 是否实名上下文 */
+function maskAuditDetail(value, action = '', key = '', seen = new WeakSet()) {
+  const k = String(key || '').toLowerCase().replace(/[^a-z0-9]/g, '');
+  if (typeof value === 'string') {
+    if (value.includes('*')) return value; // 已预脱敏（如 realnameMasked / secretMasked）
+    if (AUDIT_CREDENTIAL_KEY.test(k)) return value ? '***' : value;
+    if (AUDIT_OPENID_KEY.test(k) || AUDIT_APPID_KEY.test(k)) return maskHeadTail(value, 4, 4);
+    if (AUDIT_PHONE_KEY.test(k)) return maskAuditStringPatterns(value);
+    if (AUDIT_IDCARD_KEY.test(k)) return maskHeadTail(value, 2, 2);
+    if (AUDIT_REALNAME_KEY.test(k)) return maskPersonName(value);
+    if (k === 'name' && /realname|bind_receiver/.test(String(action))) return maskPersonName(value);
+    return maskAuditStringPatterns(value);
+  }
+  if (Array.isArray(value)) return value.map((v) => maskAuditDetail(v, action, key, seen));
+  if (value && typeof value === 'object') {
+    if (seen.has(value)) return '[circular]';
+    seen.add(value);
+    const out = {};
+    for (const [kk, vv] of Object.entries(value)) out[kk] = maskAuditDetail(vv, action, kk, seen);
+    seen.delete(value);
+    return out;
+  }
+  return value;
+}
+
+/** 历史审计下发脱敏：detail 是 JSON 字符串时解析后脱敏再序列化；非 JSON 做模式打码。不改库内数据。 */
+function maskAuditEntry(entry) {
+  if (!entry || typeof entry !== 'object') return entry;
+  let detail = entry.detail;
+  if (typeof detail === 'string') {
+    try {
+      detail = JSON.stringify(maskAuditDetail(JSON.parse(detail), entry.action));
+    } catch (e) {
+      detail = maskAuditStringPatterns(detail);
+    }
+  } else if (detail != null) {
+    detail = maskAuditDetail(detail, entry.action);
+  }
+  return { ...entry, detail };
+}
+
+/**
  * 审计日志（append-only，永不覆盖/删除）。
  * actor 支持两种形态：
  * - 字符串：兼容既有调用（actor 即展示名，actorId 留空）；
  * - { id, name }：管理员操作建议传此形态，actor 存用户名、actorId 存不可变账号 ID，
  *   避免「删除后重建同名账号」导致审计无法区分操作人。
+ * detail 写入前统一脱敏（maskAuditDetail）：secret/openid/实名/手机号/身份证不得明文落审计。
  */
 function audit(db, actor, action, detail) {
   const isObj = actor && typeof actor === 'object';
@@ -521,8 +598,8 @@ function audit(db, actor, action, detail) {
     actor: actorName,
     actorId,
     action,
-    detail: JSON.stringify(detail),
+    detail: JSON.stringify(maskAuditDetail(detail, action)),
   });
 }
 
-module.exports = { createStore, Table, Idempotency, audit };
+module.exports = { createStore, Table, Idempotency, audit, maskAuditDetail, maskAuditEntry };

@@ -134,6 +134,19 @@ const NONNEG_INT_KEYS = new Set([
 ]);
 const PLAN_KEYS = new Set(['commissionPlanA', 'commissionPlanB']);
 
+/**
+ * 通用开关接口白名单（安全批）：仅 DEFAULTS 内的运营开关可经 POST /api/admin/switches 写。
+ * switches 表里还有非运营键，一律禁止经通用接口写（总账号也不行，各走专用通道）：
+ * - wxmp：小程序 AppID/AppSecret，走「系统设置 → 小程序码配置」专用接口（且仅总账号）；
+ * - security.publicDefaultMerchantScanV1 等内部标记：迁移程序自管，人工改写会重跑/跳过安全扫描；
+ * - contentSecurityBlockWords：内容安全词表，不在 DEFAULTS 内，未开放后台编辑入口。
+ * GET /api/admin/switches 同样只下发白名单键，内部键不外泄给任何登录者。
+ */
+const WRITABLE_SWITCH_KEYS = new Set(Object.keys(DEFAULTS));
+function isWritableSwitchKey(key) {
+  return typeof key === 'string' && WRITABLE_SWITCH_KEYS.has(key);
+}
+
 function validateSwitchValue(key, value) {
   const fail = (msg) => { throw new Error(`开关 ${key} 校验失败：${msg}`); };
   if (PLAN_KEYS.has(key)) {
@@ -171,6 +184,36 @@ function validateSwitchValue(key, value) {
     if (typeof value !== 'number' || !Number.isFinite(value) || value < 0) fail('系数须为非负数');
     return;
   }
+  // 以下键另有专用配置接口（带各自校验）；通用接口可写，但校验口径与专用接口对齐，
+  // 防止绕过专用接口把等级门槛写成非递增、规则版本写成任意字符串等。
+  if (key === 'levelThresholds') {
+    if (!value || typeof value !== 'object' || Array.isArray(value)) fail('须为 {V1..V6} 对象');
+    let prev = 0;
+    for (const lv of ['V1', 'V2', 'V3', 'V4', 'V5', 'V6']) {
+      const v = value[lv];
+      if (!Number.isInteger(v) || v <= prev || v > 1e9) fail(`${lv} 门槛须为递增正整数`);
+      prev = v;
+    }
+    return;
+  }
+  if (key === 'rulesVersion') {
+    if (typeof value !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(value)) fail('版本号格式应为 YYYY-MM-DD');
+    return;
+  }
+  if (key === 'taskRewards') {
+    if (!value || typeof value !== 'object' || Array.isArray(value)) fail('须为奖励值对象');
+    for (const k of ['sign_in', 'browse', 'ad', 'share']) {
+      if (value[k] === undefined) continue;
+      if (typeof value[k] !== 'number' || !Number.isFinite(value[k]) || value[k] < 0 || value[k] > 10000) fail(`${k} 奖励值需为 0-10000`);
+    }
+    return;
+  }
+  if (key === 'taskStreakBonus') {
+    if (!value || typeof value !== 'object' || Array.isArray(value)) fail('须为 {days,reward} 对象');
+    if (!Number.isInteger(value.days) || value.days < 1 || value.days > 365) fail('连击天数需为 1-365 的整数');
+    if (typeof value.reward !== 'number' || !Number.isFinite(value.reward) || value.reward < 0 || value.reward > 10000) fail('连击奖励需为 0-10000');
+    return;
+  }
   // 其余 key 按默认值的类型做基础校验
   const dft = DEFAULTS[key];
   if (typeof dft === 'boolean' && typeof value !== 'boolean') fail('须为布尔值');
@@ -179,4 +222,4 @@ function validateSwitchValue(key, value) {
   else if (dft && typeof dft === 'object' && (value === null || typeof value !== 'object')) fail('须为对象/数组');
 }
 
-module.exports = { DEFAULTS, validateSwitchValue };
+module.exports = { DEFAULTS, validateSwitchValue, WRITABLE_SWITCH_KEYS, isWritableSwitchKey };
