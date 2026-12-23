@@ -25,6 +25,7 @@ Page({
           discountPercent: Number(item.discountPercent) || 0,
           offerText: [Number(item.discountPercent) > 0 ? `到店优惠 ${Number(item.discountPercent)}%` : '', item.memberOffer]
             .filter(Boolean).join('；'),
+          metaText: [item.businessHours, item.address].filter(Boolean).join(' · '),
         }));
         this.setData({ items, loading: false }, () => this.filter());
       })

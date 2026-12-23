@@ -19,6 +19,7 @@
     <view class="state-sub">商户确认并填写优惠后会在这里展示</view>
   </view>
 
+  <!-- 方案 A 左图右文：卡片定高，缺字段保留空行，多商户等高规整 -->
   <view class="merchant-card" wx:for="{{visible}}" wx:key="id">
     <image wx:if="{{item.cover}}" class="cover" src="{{item.cover}}" mode="aspectFill" lazy-load />
     <view wx:else class="cover placeholder"><text class="placeholder-icon">🏪</text><text class="placeholder-text">暂无店招照片</text></view>
@@ -27,14 +28,16 @@
         <text class="name">{{item.name}}</text>
         <text wx:if="{{item.category}}" class="category">{{item.category}}</text>
       </view>
-      <view class="offer-label">会员到店优惠</view>
-      <view wx:if="{{item.discountPercent}}" class="offer offer-discount">到店优惠 {{item.discountPercent}}%</view>
-      <view wx:if="{{item.memberOffer}}" class="offer">{{item.memberOffer}}</view>
-      <button class="show-pass" size="mini" data-name="{{item.name}}" data-offer="{{item.offerText}}" bindtap="showMemberPass" loading="{{credentialLoading}}">出示八方聚会员凭证</button>
-      <view wx:if="{{item.intro}}" class="intro">{{item.intro}}</view>
-      <view wx:if="{{item.businessHours}}" class="meta">营业时间：{{item.businessHours}}</view>
-      <view wx:if="{{item.address}}" class="meta">地址：{{item.address}}</view>
-      <button wx:if="{{item.phone}}" class="call" size="mini" data-phone="{{item.phone}}" bindtap="callMerchant">电话咨询</button>
+      <view class="offer-row">
+        <text wx:if="{{item.discountPercent}}" class="offer-discount">到店优惠 {{item.discountPercent}}%</text>
+        <text wx:if="{{item.memberOffer}}" class="offer-text">{{item.memberOffer}}</text>
+      </view>
+      <view class="intro">{{item.intro}}</view>
+      <view class="meta">{{item.metaText}}</view>
+      <view class="action-row">
+        <button class="show-pass" size="mini" data-name="{{item.name}}" data-offer="{{item.offerText}}" bindtap="showMemberPass" loading="{{credentialLoading}}">出示八方聚会员凭证</button>
+        <button wx:if="{{item.phone}}" class="call" size="mini" data-phone="{{item.phone}}" bindtap="callMerchant">电话咨询</button>
+      </view>
     </view>
   </view>
 
