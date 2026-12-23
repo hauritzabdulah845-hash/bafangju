@@ -5,7 +5,7 @@ const dateKey = (iso) => { const d = new Date(iso); return `${d.getFullYear()}-$
 const todayKey = () => { const n = new Date(); return `${n.getFullYear()}-${String(n.getMonth() + 1).padStart(2, '0')}-${String(n.getDate()).padStart(2, '0')}`; };
 
 async function loadOverview() {
-  const [home, pool, contrib, platform, res, orders, merchants, entryApps, ads, publicStats, pendingProds, adVideos] = await Promise.all([
+  const [home, pool, contrib, platform, res, orders, merchants, entryApps, ads, publicStats, pendingProds, adVideos, localApps] = await Promise.all([
     fetch('/api/home').then((r) => r.json()),
     fetch('/api/dividend/pool').then((r) => r.json()).catch(() => ({})),
     fetch('/api/contribution/value').then((r) => r.json()).catch(() => ({})),
@@ -18,6 +18,7 @@ async function loadOverview() {
     fetch('/api/stats/public').then((r) => r.json()).catch(() => ({})),
     authed('/api/admin/catalog/products/pending').then((r) => r.json()).catch(() => []),
     authed('/api/admin/advideos?status=draft').then((r) => r.json()).catch(() => ({})),
+    authed('/api/admin/local-merchants/applications?status=pending_review').then((r) => r.json()).catch(() => []),
   ]);
   const fulfill = await authed('/api/admin/orders/fulfillment-summary').then((r) => r.json()).catch(() => ({}));
   const daily = await authed('/api/admin/stats/daily').then((r) => r.json()).catch(() => []);
@@ -34,6 +35,7 @@ async function loadOverview() {
 
   const pending = res.filter((r) => r.status === 'pending_review').length;
   const pendingEntry = entryApps.filter((a) => a.status === 'pending_review').length;
+  const pendingLocalApply = Array.isArray(localApps) ? localApps.length : 0;
   const pendingAd = (ads.pending || []).length;
   const pendingVideo = (adVideos.videos || []).length;
   const pendingProd = Array.isArray(pendingProds) ? pendingProds.length : 0; // 商家提审商品：商品审核是平台守定价公信力的核心动作，必须在看板露出（无权限时接口返回错误对象，按 0 处理）
@@ -56,6 +58,7 @@ async function loadOverview() {
     { n: fulfill.afterSaleApplying || 0, label: '售后中', pane: 'orders', tab: 'aftersale', go: '去处理 ›' },
     { n: pending, label: '待审提现', pane: 'withdraw', go: '去审核 ›' },
     { n: pendingEntry, label: '待审入驻', pane: 'merchants', go: '去审核 ›' },
+    { n: pendingLocalApply, label: '待审本地商户入驻', pane: 'localMerchants', go: '去审核 ›' },
     { n: pendingAd, label: '待审轮播广告', pane: 'adCenter', zone: 'slot', go: '去审核 ›' },
     { n: pendingVideo, label: '待审核视频广告', pane: 'adCenter', zone: 'video', go: '去审核 ›' },
   ];
@@ -72,6 +75,7 @@ async function loadOverview() {
   setBadge('badge-catalog', pendingProd);
   setBadge('badge-withdraw', pending);
   setBadge('badge-merchants', pendingEntry);
+  setBadge('badge-localMerchants', pendingLocalApply);
   setBadge('badge-ads', pendingAd + pendingVideo);
 
   // 资金概况

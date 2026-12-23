@@ -45,7 +45,7 @@ test('app.json：本地生活商户与电商商家注册为独立分包，主包
   const localSub = subs.find((pkg) => pkg.root === 'subpkg-local');
   assert.ok(ecomSub && localSub);
   assert.deepStrictEqual(ecomSub.pages.slice().sort(), MERCHANT_PAGES.slice().sort(), '电商商家页面清单应完整保留');
-  assert.deepStrictEqual(localSub.pages.slice().sort(), ['pages/login/login', 'pages/profile/profile']);
+  assert.deepStrictEqual(localSub.pages.slice().sort(), ['pages/apply/apply', 'pages/login/login', 'pages/profile/profile']);
   const tabs = app.tabBar.list.map((t) => t.pagePath);
   assert.deepStrictEqual(tabs, [
     'pages/index/index', 'pages/orders/orders', 'pages/partners/partners', 'pages/returns/returns', 'pages/profile/profile',

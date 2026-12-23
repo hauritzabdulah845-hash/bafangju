@@ -72,7 +72,7 @@
   </div>
   <div class="tab" data-pane="localMerchants" data-title="本地生活商户" data-sub="线下到店服务 / 门店资料 / 商户自设优惠比例；平台不收款不核销">
     <svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M8 14s5-4.3 5-8a5 5 0 0 0-10 0c0 3.7 5 8 5 8z"/><circle cx="8" cy="6" r="1.7"/></svg>
-    本地生活商户
+    本地生活商户<span class="nav-badge zero" id="badge-localMerchants">0</span>
   </div>
   <div class="tab" data-pane="promotion" data-title="推广关系" data-sub="查看用户已绑定的直属分享人员（仅总账号）">
     <svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><circle cx="8" cy="4" r="2.3"/><circle cx="3.5" cy="12" r="2"/><circle cx="12.5" cy="12" r="2"/><path d="M8 6.3v2.1M3.5 10V8.4h9V10"/></svg>
@@ -333,6 +333,16 @@
 
 <!-- ============ 本地生活商户（独立于电商商家） ============ -->
 <div class="pane" id="pane-localMerchants">
+  <div class="card">
+    <h3>入驻申请 <span class="h3-extra">商户在小程序自助提交；审核通过后凭手机号+自设密码登录商户端上传店招、填优惠比例</span></h3>
+    <div class="frow" style="margin-top:10px">
+      <button class="sm plain" data-act="filterLocalApplications" data-id="pending_review">待审核<span id="lmAppPendingCount"></span></button>
+      <button class="sm ghost" data-act="filterLocalApplications" data-id="">全部</button>
+      <button class="sm ghost" data-act="filterLocalApplications" data-id="approved">已通过</button>
+      <button class="sm ghost" data-act="filterLocalApplications" data-id="rejected">已拒绝</button>
+    </div>
+    <table id="localApplicationsTable" style="margin-top:14px"><thead><tr><th>申请时间</th><th>门店</th><th>联系人/手机号</th><th>地址/简介</th><th>状态</th><th>操作</th></tr></thead><tbody></tbody></table>
+  </div>
   <div class="card">
     <h3>本地生活商户 <span class="h3-extra">线下到店服务与优惠展示；不接电商商品、订单、券核销、平台收费或结算</span></h3>
     <p class="muted">商户登录账号独立于电商商家账号。用户到店展示八方聚会员凭证；优惠由商户直接提供和履行。</p>

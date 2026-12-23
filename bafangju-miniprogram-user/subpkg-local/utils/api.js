@@ -10,7 +10,7 @@ function request(method, path, data) {
         if (res.statusCode >= 200 && res.statusCode < 300) return resolve(res.data);
         const error = new Error(res.data && res.data.error || '请求失败');
         error.statusCode = res.statusCode;
-        if (res.statusCode === 401 && path !== '/api/local-merchant/login') {
+        if (res.statusCode === 401 && !['/api/local-merchant/login', '/api/local-merchant/apply', '/api/local-merchant/apply/status'].includes(path)) {
           wx.removeStorageSync('localMerchantToken');
           wx.removeStorageSync('localMerchantId');
         }

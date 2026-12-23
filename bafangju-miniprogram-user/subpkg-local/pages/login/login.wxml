@@ -2,9 +2,13 @@
   <view class="brand">八方聚 · 本地生活商户</view>
   <view class="sub">用于维护线下门店资料与已确认的到店优惠</view>
   <view class="form">
-    <input class="input" value="{{username}}" placeholder="商户登录账号" data-key="username" bindinput="onInput" />
+    <input class="input" value="{{username}}" placeholder="商户登录账号（入驻申请的手机号）" data-key="username" bindinput="onInput" />
     <input class="input" password value="{{password}}" placeholder="登录密码" data-key="password" bindinput="onInput" />
     <button class="submit" loading="{{loading}}" bindtap="login">登录商户端</button>
+    <view class="links">
+      <text class="link" bindtap="goApply">商户入驻申请</text>
+      <text class="link" bindtap="goApplyStatus">查询审核状态</text>
+    </view>
   </view>
   <view class="notice">本地生活商户账号与电商商家账号相互独立。登录后仅可维护门店展示资料，不涉及商品、订单、收款、券核销或平台结算。</view>
 </view>

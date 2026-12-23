@@ -1,0 +1,19 @@
+.page{min-height:100vh;padding:48rpx 42rpx 60rpx;box-sizing:border-box;background:#F7F7F8}
+.brand{font-size:38rpx;font-weight:700;color:#8F1F26}
+.sub{margin-top:14rpx;color:#777;font-size:26rpx;line-height:1.6}
+.tabs{display:flex;margin-top:36rpx;background:#ECECEC;border-radius:14rpx;padding:6rpx}
+.tab{flex:1;text-align:center;padding:18rpx 0;font-size:28rpx;color:#666;border-radius:10rpx}
+.tab.active{background:#fff;color:#8F1F26;font-weight:700}
+.form{margin-top:28rpx;padding:32rpx;border-radius:22rpx;background:#fff}
+.label{font-size:26rpx;color:#333;font-weight:600;margin:22rpx 0 12rpx}
+.label:first-child{margin-top:0}
+.input{height:92rpx;padding:0 20rpx;border:1rpx solid #E7E7E7;border-radius:12rpx;font-size:29rpx;box-sizing:border-box}
+.area{height:150rpx;padding:18rpx 20rpx;width:100%}
+.submit{margin-top:32rpx;background:#9F2028;color:#fff;border-radius:12rpx;font-size:30rpx}
+.ghost{margin-top:20rpx;background:#fff;color:#8F1F26;border:1rpx solid #E3C4C6;border-radius:12rpx;font-size:30rpx}
+.notice{margin-top:24rpx;color:#888;font-size:23rpx;line-height:1.7}
+.result-title{font-size:34rpx;font-weight:700;color:#333}
+.result-title.ok{color:#1E7B34}
+.result-title.bad{color:#B02A30}
+.result-text{margin-top:16rpx;color:#555;font-size:27rpx;line-height:1.7}
+.result-card{margin-top:32rpx;padding:28rpx;background:#FAF0F0;border-radius:16rpx}

@@ -1,0 +1,58 @@
+<view class="page">
+  <view class="brand">八方聚 · 本地生活商户入驻</view>
+  <view class="sub">提交申请后由平台审核，通过后凭手机号和自设密码登录商户端，上传店招、设置到店优惠比例。</view>
+
+  <view class="tabs">
+    <view class="tab {{mode === 'apply' ? 'active' : ''}}" bindtap="switchMode" data-mode="apply">入驻申请</view>
+    <view class="tab {{mode === 'status' ? 'active' : ''}}" bindtap="switchMode" data-mode="status">查询审核状态</view>
+  </view>
+
+  <!-- 入驻申请表单 -->
+  <view class="form" wx:if="{{mode === 'apply' && !submitted}}">
+    <view class="label">门店名称 *</view>
+    <input class="input" value="{{name}}" placeholder="如：老街牛肉面馆" maxlength="60" data-key="name" bindinput="onInput" />
+    <view class="label">经营类别 *</view>
+    <input class="input" value="{{category}}" placeholder="如：餐饮 / 美业 / 生活服务" maxlength="60" data-key="category" bindinput="onInput" />
+    <view class="label">联系人 *</view>
+    <input class="input" value="{{contact}}" placeholder="负责人姓名" maxlength="60" data-key="contact" bindinput="onInput" />
+    <view class="label">联系电话（手机号）*</view>
+    <input class="input" value="{{phone}}" type="number" maxlength="11" placeholder="11 位手机号，将作为登录账号" data-key="phone" bindinput="onInput" />
+    <view class="label">门店地址 *</view>
+    <input class="input" value="{{address}}" placeholder="省市区 + 街道门牌" maxlength="160" data-key="address" bindinput="onInput" />
+    <view class="label">门店简介</view>
+    <textarea class="input area" value="{{intro}}" placeholder="介绍服务内容，最多 120 字（选填）" maxlength="120" data-key="intro" bindinput="onInput" />
+    <view class="label">设置登录密码 *</view>
+    <input class="input" value="{{password}}" password placeholder="10 至 128 位，审核通过后凭手机号+此密码登录" maxlength="128" data-key="password" bindinput="onInput" />
+    <view class="label">再次输入密码 *</view>
+    <input class="input" value="{{password2}}" password placeholder="再次输入登录密码" maxlength="128" data-key="password2" bindinput="onInput" />
+    <button class="submit" loading="{{loading}}" bindtap="submit">提交入驻申请</button>
+    <view class="notice">提交即表示同意平台核实门店信息。审核结果请在本页「查询审核状态」中凭手机号+密码查看。</view>
+  </view>
+
+  <!-- 提交成功 -->
+  <view class="form result" wx:if="{{mode === 'apply' && submitted}}">
+    <view class="result-title ok">✓ 申请已提交</view>
+    <view class="result-text">平台审核通过后，凭手机号 {{phone}} 和你设置的密码登录本地生活商户端，即可上传店招、设置到店优惠比例。</view>
+    <button class="submit" bindtap="switchMode" data-mode="status">查询审核状态</button>
+    <button class="ghost" bindtap="goLogin">去登录页</button>
+  </view>
+
+  <!-- 状态查询 -->
+  <view class="form" wx:if="{{mode === 'status'}}">
+    <view class="label">联系电话（手机号）</view>
+    <input class="input" value="{{queryPhone}}" type="number" maxlength="11" placeholder="申请时填写的手机号" data-key="queryPhone" bindinput="onInput" />
+    <view class="label">登录密码</view>
+    <input class="input" value="{{queryPassword}}" password placeholder="申请时设置的密码" maxlength="128" data-key="queryPassword" bindinput="onInput" />
+    <button class="submit" loading="{{querying}}" bindtap="queryStatus">查询审核状态</button>
+
+    <view class="result-card" wx:if="{{result}}">
+      <view class="result-title {{result.status === 'approved' ? 'ok' : result.status === 'rejected' ? 'bad' : ''}}">{{result.statusText}}</view>
+      <view class="result-text">{{result.name}} · 申请于 {{result.appliedAtText}}</view>
+      <view class="result-text" wx:if="{{result.status === 'pending_review'}}">平台正在审核，请耐心等待；审核通过后凭手机号+密码登录商户端。</view>
+      <view class="result-text" wx:if="{{result.status === 'approved'}}">已开通商户账号（登录账号：{{result.username}}）。请登录商户端上传店招照片、设置到店优惠比例，顾客就能在合作商户页看到你的店。</view>
+      <view class="result-text" wx:if="{{result.status === 'rejected'}}">拒绝原因：{{result.reviewReason || '未填写'}}。修改后可重新提交入驻申请。</view>
+      <button class="submit" wx:if="{{result.status === 'approved'}}" bindtap="goLogin">去登录商户端</button>
+      <button class="ghost" wx:if="{{result.status === 'rejected'}}" bindtap="reapply">重新提交申请</button>
+    </view>
+  </view>
+</view>

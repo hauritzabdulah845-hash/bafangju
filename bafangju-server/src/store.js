@@ -402,6 +402,7 @@ const TABLE_DEFS = [
   ['withdrawRequests'], ['withdrawTransfers'], ['merchants'], ['localMerchants'], ['coupons'], ['couponClaims'], ['allianceOrders'], ['couponRedemptions'],
   ['adSlots'], ['adBookings'], ['adEvents'], ['leaderPoolFlows'], ['quarterPayouts'],
   ['merchantApplications'], // 商家入驻申请（资质审核：pending_review -> approved/rejected）
+  ['localMerchantApplications'], // 本地生活商户自助入驻申请（pending_review -> approved/rejected；与电商商家申请分表）
   ['adminAccounts'], ['adminSessions'], // 管理后台账号（scrypt 摘要）与登录会话
   ['adminUsers'], ['adminUserSessions'], // 子管理员账号（总账号创建/授权）与会话（V4.1）
   ['blacklist'], ['appeals'], ['riskAlerts'],
@@ -475,6 +476,7 @@ function createStore(options = {}) {
     userCancellations: mk('userCancellations'), // 账号注销完成记录（只存处理摘要，不存敏感资料）
     contentReviews: mk('contentReviews'),       // 内容安全检测/人工复核记录
     merchantApplications: mk('merchantApplications'), // 商家入驻资质申请
+    localMerchantApplications: mk('localMerchantApplications'), // 本地生活商户自助入驻申请（手机号为登录账号，密码只存哈希）
     ruleConfirmations: mk('ruleConfirmations'), // 规则版本确认留档（V3.17 §5.2-1：用户确认过的规则版本 + 时间）
     uploadQuota: mk('uploadQuota'),         // 上传每日配额计数（P0-3：id = 日期|作用域）
     opsSlides: mk('opsSlides'),            // 首页运营轮播帧（后台可配，替代前端写死的 OPS_SLIDES）

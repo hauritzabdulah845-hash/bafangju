@@ -3,6 +3,8 @@ const api = require('../../utils/api');
 Page({
   data: { username: '', password: '', loading: false },
   onInput(e) { this.setData({ [e.currentTarget.dataset.key]: e.detail.value }); },
+  goApply() { wx.navigateTo({ url: '/subpkg-local/pages/apply/apply' }); },
+  goApplyStatus() { wx.navigateTo({ url: '/subpkg-local/pages/apply/apply?mode=status' }); },
   onShow() {
     if (wx.getStorageSync('localMerchantToken')) wx.redirectTo({ url: '/subpkg-local/pages/profile/profile' });
   },

@@ -44,6 +44,7 @@ GET /api/admin/leader-pool
 GET /api/admin/ops-slides
 GET /api/admin/level-config
 GET /api/admin/local-merchants
+GET /api/admin/local-merchants/applications
 GET /api/admin/members
 GET /api/admin/members/:id
 GET /api/admin/merchant-applications
@@ -185,6 +186,7 @@ POST /api/admin/local-merchants/create
 POST /api/admin/local-merchants/reset-password
 POST /api/admin/local-merchants/status
 POST /api/admin/local-merchants/update
+POST /api/admin/local-merchants/applications/review
 POST /api/admin/merchants/create
 POST /api/admin/merchants/update
 POST /api/admin/members/:id/rebind
@@ -226,6 +228,8 @@ POST /api/ads/videos/:id/reward
 POST /api/ads/videos/:id/start
 POST /api/coupons/claim
 POST /api/merchant-entry/apply
+POST /api/local-merchant/apply
+POST /api/local-merchant/apply/status
 POST /api/local-merchant/login
 POST /api/local-merchant/logout
 POST /api/local-merchant/profile

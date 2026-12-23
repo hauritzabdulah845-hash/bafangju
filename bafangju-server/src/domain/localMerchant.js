@@ -196,8 +196,122 @@ function updateOwnProfile(db, row, input = {}) {
     ...(Object.hasOwn(patch, 'discountPercent') ? { discountPercent: patch.discountPercent } : {}) });
   return db.localMerchants.get(row.id);
 }
+/**
+ * 本地生活商户自助入驻申请：商户在小程序填写门店资料并自设密码，
+ * 以联系手机号作为登录账号；超管后台审核通过后自动建档，凭手机号+自设密码登录。
+ * 审核前不进 localMerchants、不进公开名录；拒绝后同手机号可重新申请。
+ */
+const APPLY_PHONE_RE = /^1[3-9]\d{9}$/;
+// 重复手机号统一模糊口径：不区分「已有待审申请」与「已开通商户账号」，避免被用来探测商户是否存在
+const APPLY_DUP_MESSAGE = '该手机号已提交入驻申请或已开通商户账号，请勿重复提交；如需帮助请联系平台';
+function applyField(input, key, label, max, required = true) {
+  const v = String(input[key] || '').trim();
+  if (required && !v) throw new Error(`${label}必填`);
+  if (v.length > max) throw new Error(`${label}最多 ${max} 字`);
+  return v;
+}
+function submitApplication(db, input = {}) {
+  const name = applyField(input, 'name', '门店名称', 60);
+  if (name.length < 2) throw new Error('门店名称至少 2 字');
+  const category = applyField(input, 'category', '经营类别', 60);
+  const contact = applyField(input, 'contact', '联系人', 60);
+  const phone = String(input.phone || '').trim();
+  if (!APPLY_PHONE_RE.test(phone)) throw new Error('联系电话须为 11 位手机号（将作为登录账号）');
+  const address = applyField(input, 'address', '门店地址', 160);
+  const intro = applyField(input, 'intro', '门店简介', 120, false);
+  const password = String(input.password || '');
+  if (password.length < 10 || password.length > 128) throw new Error('登录密码长度须为 10 至 128 位');
+  if (db.localMerchants.where((m) => m.username === phone || m.phone === phone).length) {
+    throw new Error(APPLY_DUP_MESSAGE);
+  }
+  if (db.localMerchantApplications.where((a) => a.phone === phone && a.status === 'pending_review').length) {
+    throw new Error(APPLY_DUP_MESSAGE);
+  }
+  if (db.localMerchants.where((m) => m.name === name).length
+    || db.localMerchantApplications.where((a) => a.name === name && a.status === 'pending_review').length) {
+    throw new Error('该门店名称已存在或已有审核中的申请，请核对后修改或联系平台');
+  }
+  const row = db.localMerchantApplications.insert({
+    name, category, contact, phone, address, intro,
+    passwordHash: adminAuth.hashPassword(password),
+    status: 'pending_review', appliedAt: new Date().toISOString(),
+    reviewedAt: null, reviewedBy: '', reviewReason: '', localMerchantId: null,
+  });
+  audit(db, 'local_merchant_apply', 'local_merchant.apply', { applicationId: row.id, name, phone, category });
+  return row;
+}
+/** 申请安全视图：永不下发 passwordHash */
+function applicationView(a) {
+  return {
+    id: a.id, name: a.name, category: a.category || '', contact: a.contact || '', phone: a.phone || '',
+    address: a.address || '', intro: a.intro || '', status: a.status,
+    appliedAt: a.appliedAt || null, reviewedAt: a.reviewedAt || null,
+    reviewedBy: a.reviewedBy || '', reviewReason: a.reviewReason || '',
+    localMerchantId: a.localMerchantId || null,
+  };
+}
+function listApplications(db, status) {
+  const rows = [...db.localMerchantApplications.all()]
+    .sort((x, y) => String(y.appliedAt || '').localeCompare(String(x.appliedAt || '')));
+  return (status ? rows.filter((a) => a.status === status) : rows).map(applicationView);
+}
+/** 审核入驻申请：通过自动建档（手机号为账号、沿用申请时自设密码哈希）；拒绝须填原因 */
+function reviewApplication(db, { applicationId, approved, reason, operator = 'admin' } = {}) {
+  const a = db.localMerchantApplications.get(String(applicationId || ''));
+  if (!a) throw new Error('入驻申请不存在');
+  if (a.status !== 'pending_review') throw new Error('该申请已处理');
+  const reviewReason = String(reason || '').trim();
+  if (!approved && !reviewReason) throw new Error('拒绝必须填写原因');
+  if (reviewReason.length > 200) throw new Error('审核原因最多 200 字');
+  let merchant = null;
+  if (approved) {
+    // 建档前复查唯一性（申请后可能已被后台手工开户占用）：冲突时申请保持待审，可拒绝或等处理
+    if (db.localMerchants.where((m) => m.name === a.name).length) throw new Error('门店名称已被占用，无法通过');
+    if (db.localMerchants.where((m) => m.username === a.phone || m.phone === a.phone).length) {
+      throw new Error('该手机号已被开通商户账号，无法通过');
+    }
+    merchant = db.localMerchants.insert({
+      name: a.name, category: a.category || '', contact: a.contact || '', phone: a.phone,
+      address: a.address || '', intro: a.intro || '', memberOffer: '', discountPercent: 0,
+      businessHours: '', coverUrl: '', galleryUrls: [], lat: null, lng: null,
+      username: a.phone, passwordHash: a.passwordHash, token: '',
+      status: 'active', createdAt: new Date().toISOString(),
+      createdBy: `self-apply:${operator}`, sourceApplicationId: a.id,
+    });
+  }
+  db.localMerchantApplications.update(a.id, {
+    status: approved ? 'approved' : 'rejected',
+    reviewedAt: new Date().toISOString(), reviewedBy: operator,
+    reviewReason: approved ? '' : reviewReason,
+    localMerchantId: merchant ? merchant.id : null,
+  });
+  audit(db, operator, approved ? 'local_merchant.apply_approved' : 'local_merchant.apply_rejected', {
+    applicationId: a.id, name: a.name, phone: a.phone,
+    ...(approved ? { localMerchantId: merchant.id } : { reason: reviewReason }),
+  });
+  return { application: applicationView(db.localMerchantApplications.get(a.id)), merchant };
+}
+/**
+ * 申请状态查询：凭手机号+申请时自设密码。账号/密码不匹配统一文案，不泄露申请是否存在。
+ * 已通过且密码被后台重置过的，用商户当前密码也可查。
+ */
+function applicationStatus(db, { phone, password } = {}) {
+  const key = String(phone || '').trim();
+  const rows = db.localMerchantApplications.where((a) => a.phone === key)
+    .sort((x, y) => String(y.appliedAt || '').localeCompare(String(x.appliedAt || '')));
+  const latest = rows[0] || null;
+  const merchant = db.localMerchants.where((m) => m.username === key)[0] || null;
+  const okByApplication = latest && adminAuth.verifyPassword(password || '', latest.passwordHash);
+  const okByMerchant = merchant && merchant.passwordHash
+    && adminAuth.verifyPassword(password || '', merchant.passwordHash);
+  if (!latest || (!okByApplication && !okByMerchant)) throw new Error('手机号或密码不正确');
+  return {
+    ...applicationView(latest),
+    username: latest.status === 'approved' ? key : '',
+  };
+}
 function profile(row) {
   return Object.fromEntries([...PROFILE_FIELDS, 'id', 'status', 'username'].map((k) => [k,
     k === 'discountPercent' ? (Number(row[k]) || 0) : (row[k] ?? (k === 'lat' || k === 'lng' ? null : ''))]));
 }
-module.exports = { PROFILE_FIELDS, PUBLIC_PROFILE_FIELDS, sanitize, importLegacyOffers, publicList, list, adminCreate, adminUpdate, adminSetStatus, adminResetPassword, login, byToken, logout, updateOwnProfile, profile };
+module.exports = { PROFILE_FIELDS, PUBLIC_PROFILE_FIELDS, sanitize, importLegacyOffers, publicList, list, adminCreate, adminUpdate, adminSetStatus, adminResetPassword, login, byToken, logout, updateOwnProfile, profile, submitApplication, applicationView, listApplications, reviewApplication, applicationStatus };

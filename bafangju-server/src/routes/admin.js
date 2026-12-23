@@ -717,6 +717,20 @@ module.exports = function register(app, ctx) {
       res.json({ ok: true, localMerchantId: result.merchant.id, username: result.merchant.username, initialPassword: result.initialPassword });
     } catch (e) { res.status(400).json({ error: e.message }); }
   });
+  // 本地生活商户自助入驻申请审核（路径在 /local-merchants 下，沿用 localMerchants 权限）
+  app.get('/api/admin/local-merchants/applications', (req, res) => {
+    const status = ['pending_review', 'approved', 'rejected'].includes(req.query.status) ? req.query.status : '';
+    res.json(localMerchant.listApplications(db, status));
+  });
+  app.post('/api/admin/local-merchants/applications/review', (req, res) => {
+    try {
+      const result = localMerchant.reviewApplication(db, { ...(req.body || {}), operator: req.admin.username });
+      res.json({
+        ok: true, application: result.application,
+        merchant: result.merchant ? localMerchant.profile(result.merchant) : null,
+      });
+    } catch (e) { res.status(400).json({ error: e.message }); }
+  });
 
   // ---------- 电商商家管理（商品/订单/联盟经营及相关账号） ----------
   app.get('/api/admin/merchants', (req, res) => {

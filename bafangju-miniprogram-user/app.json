@@ -25,7 +25,7 @@
   "subPackages": [
     {
       "root": "subpkg-local",
-      "pages": ["pages/login/login", "pages/profile/profile"]
+      "pages": ["pages/login/login", "pages/profile/profile", "pages/apply/apply"]
     },
     {
       "root": "subpkg-merchant",

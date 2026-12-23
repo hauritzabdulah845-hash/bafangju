@@ -4,7 +4,62 @@ let LOCAL_MERCHANT_ROWS = [];
 const lmValue = (id) => document.getElementById(id).value.trim();
 const lmSet = (id, value) => { document.getElementById(id).value = value == null ? '' : String(value); };
 
+let LOCAL_APPLICATION_ROWS = [];
+let LOCAL_APPLICATION_FILTER = 'pending_review';
+const LM_APP_STATUS = {
+  pending_review: '<span class="tag">待审核</span>',
+  approved: '<span class="tag green">已通过</span>',
+  rejected: '<span class="tag danger">已拒绝</span>',
+};
+async function loadLocalApplications() {
+  try {
+    LOCAL_APPLICATION_ROWS = await authed('/api/admin/local-merchants/applications').then((r) => r.json());
+    if (!Array.isArray(LOCAL_APPLICATION_ROWS)) LOCAL_APPLICATION_ROWS = [];
+    const pending = LOCAL_APPLICATION_ROWS.filter((a) => a.status === 'pending_review').length;
+    const countEl = document.getElementById('lmAppPendingCount');
+    if (countEl) countEl.textContent = pending ? `（${pending}）` : '';
+    const badge = document.getElementById('badge-localMerchants');
+    if (badge) { badge.textContent = pending; badge.classList.toggle('zero', !pending); }
+    const rows = LOCAL_APPLICATION_FILTER
+      ? LOCAL_APPLICATION_ROWS.filter((a) => a.status === LOCAL_APPLICATION_FILTER)
+      : LOCAL_APPLICATION_ROWS;
+    const fmtTime = (iso) => (iso ? String(iso).replace('T', ' ').slice(0, 16) : '—');
+    document.querySelector('#localApplicationsTable tbody').innerHTML = rows.map((a) => `
+      <tr>
+        <td>${escHtml(fmtTime(a.appliedAt))}${a.reviewedAt ? `<div class="muted">审核 ${escHtml(fmtTime(a.reviewedAt))}${a.reviewedBy ? ' · ' + escHtml(a.reviewedBy) : ''}</div>` : ''}</td>
+        <td>${escHtml(a.name)}<div class="muted">${escHtml(a.category || '—')}</div></td>
+        <td>${escHtml(a.contact || '—')}<div class="muted">${escHtml(a.phone || '—')}</div></td>
+        <td>${escHtml(a.address || '—')}${a.intro ? `<div class="muted">${escHtml(a.intro)}</div>` : ''}</td>
+        <td>${LM_APP_STATUS[a.status] || escHtml(a.status)}${a.status === 'rejected' && a.reviewReason ? `<div class="muted">${escHtml(a.reviewReason)}</div>` : ''}</td>
+        <td>${a.status === 'pending_review' ? `
+          <button class="sm plain" data-act="reviewLocalApplication" data-id="${escHtml(a.id)}" data-p1="true">通过</button>
+          <button class="sm ghost" data-act="reviewLocalApplication" data-id="${escHtml(a.id)}" data-p1="false">拒绝</button>`
+        : '<span class="muted">已处理</span>'}</td>
+      </tr>`).join('') || '<tr><td colspan="6"><div class="empty">暂无入驻申请</div></td></tr>';
+  } catch (e) { toast('入驻申请加载失败：' + e.message, 'err'); }
+}
+function filterLocalApplications(status) {
+  LOCAL_APPLICATION_FILTER = status || '';
+  loadLocalApplications();
+}
+async function reviewLocalApplication(id, approved) {
+  const a = LOCAL_APPLICATION_ROWS.find((row) => String(row.id) === String(id));
+  let reason = '';
+  if (approved) {
+    if (!confirm(`确认通过「${a ? a.name : id}」的入驻申请？通过后商户凭手机号+自设密码登录商户端。`)) return;
+  } else {
+    reason = prompt('请填写拒绝原因（必填，商户查询状态时可见）');
+    if (reason === null) return;
+    if (!reason.trim()) return toast('拒绝必须填写原因', 'err');
+  }
+  const result = await post('/api/admin/local-merchants/applications/review',
+    { applicationId: id, approved: !!approved, reason: reason.trim() });
+  if (result.error) return toast('审核失败：' + result.error, 'err');
+  toast(approved ? '已通过，商户可凭手机号登录商户端' : '已拒绝，商户可修改后重新申请');
+  await loadLocalMerchants();
+}
 async function loadLocalMerchants() {
+  loadLocalApplications();
   try {
     LOCAL_MERCHANT_ROWS = await authed('/api/admin/local-merchants').then((r) => r.json());
     const body = document.querySelector('#localMerchantsTable tbody');
