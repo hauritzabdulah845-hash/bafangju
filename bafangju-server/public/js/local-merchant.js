@@ -25,6 +25,7 @@ function drawProfile() {
   coverUrl = profile.coverUrl || '';
   $('coverPreview').src = coverUrl || '';
   $('coverPreview').hidden = !coverUrl;
+  $('coverAlert').hidden = !!coverUrl;
   galleryUrls = Array.isArray(profile.galleryUrls) ? profile.galleryUrls.slice(0, 9) : [];
   drawGallery();
 }
@@ -64,8 +65,8 @@ async function loadProfile() {
 }
 $('coverFile').addEventListener('change', async (e) => {
   const file = e.target.files && e.target.files[0]; if (!file) return;
-  $('profileError').textContent = '正在上传门头照…';
-  try { coverUrl = await uploadImage(file); $('coverPreview').src = URL.createObjectURL(file); $('coverPreview').hidden = false; $('profileError').textContent = '门头照已上传，点击保存后生效。'; }
+  $('profileError').textContent = '正在上传店招照片…';
+  try { coverUrl = await uploadImage(file); $('coverPreview').src = URL.createObjectURL(file); $('coverPreview').hidden = false; $('coverAlert').hidden = true; $('profileError').textContent = '店招照片已上传，点击保存后生效。'; }
   catch (err) { $('profileError').textContent = err.message; }
 });
 $('galleryFiles').addEventListener('change', async (e) => {

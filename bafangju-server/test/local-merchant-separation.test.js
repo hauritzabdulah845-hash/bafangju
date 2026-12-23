@@ -128,3 +128,26 @@ test('本地生活商户自设到店优惠比例：设置/修改/清空/非法�
   assert.throws(() => localMerchant.adminUpdate(db, { localMerchantId: shop.id, discountPercent: 200, operator: 'admin' }),
     /优惠比例/);
 });
+
+test('店招照片：商户自设后公开名录与后台列表下发 coverUrl，外链拒绝', async () => {
+  const { merchant: shop } = localMerchant.adminCreate(db, {
+    name: '店招醒目门店', username: 'signboard-shop', password: 'signboard-pass-123',
+    category: '餐饮', discountPercent: 20, operator: 'admin',
+  });
+  assert.equal(localMerchant.list(db).find((x) => x.id === shop.id).coverUrl, '', '默认未上传店招，后台据此标未上传');
+  const login = await call('POST', '/api/local-merchant/login', { username: 'signboard-shop', password: 'signboard-pass-123' });
+  assert.equal(login.status, 200);
+  const token = login.data.token;
+
+  const external = await call('POST', '/api/local-merchant/profile', { coverUrl: 'https://example.com/sign.jpg' }, token);
+  assert.equal(external.status, 400, '店招外链应拒绝');
+  assert.match(external.data.error, /店招照片/);
+
+  const set = await call('POST', '/api/local-merchant/profile', { coverUrl: '/uploads/signboard-shop.jpg' }, token);
+  assert.equal(set.status, 200);
+  assert.equal(set.data.profile.coverUrl, '/uploads/signboard-shop.jpg');
+  const listed = (await call('GET', '/api/partners')).data.items.find((x) => x.id === shop.id);
+  assert.equal(listed.coverUrl, '/uploads/signboard-shop.jpg', '顾客侧合作商户页须拿到店招大图');
+  assert.equal(localMerchant.list(db).find((x) => x.id === shop.id).coverUrl, '/uploads/signboard-shop.jpg',
+    '超管后台列表须拿到店招缩略图');
+});

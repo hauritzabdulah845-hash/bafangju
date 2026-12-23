@@ -33,7 +33,7 @@ Page({
       api.uploadImage(path).then((r) => {
         if (r.securityStatus === 'review') throw new Error(r.warning || '图片待审核通过后才能使用');
         this.setData({ coverUrl: r.url, coverPreview: path });
-        wx.showToast({ title: '门头照已上传，请保存', icon: 'none' });
+        wx.showToast({ title: '店招照片已上传，请保存', icon: 'none' });
       }).catch((e) => wx.showToast({ title: e.message || '上传失败', icon: 'none' }))
         .finally(() => { wx.hideLoading(); this.setData({ uploading: false }); });
     } });

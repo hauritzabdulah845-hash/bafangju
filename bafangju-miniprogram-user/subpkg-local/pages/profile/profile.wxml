@@ -1,8 +1,10 @@
 <view class="page" wx:if="{{!loading}}">
   <view class="identity"><view class="name">{{name}}</view><view class="caption">本地生活商户 · 独立于电商商家</view></view>
+  <view wx:if="{{!coverPreview}}" class="sign-alert">⚠ 还没上传店招照片，顾客在合作商户页认不出你的店，请先上传门店招牌照片。</view>
   <view class="card">
-    <view class="section-title">门店照片</view>
-    <view class="cover" bindtap="chooseCover"><image wx:if="{{coverPreview}}" src="{{coverPreview}}" mode="aspectFill"/><view wx:else>＋ 上传门头照</view></view>
+    <view class="section-title">店招照片</view>
+    <view class="cover {{coverPreview ? '' : 'cover-empty'}}" bindtap="chooseCover"><image wx:if="{{coverPreview}}" src="{{coverPreview}}" mode="aspectFill"/><view wx:if="{{coverPreview}}" class="cover-change">点击更换店招</view><view wx:else class="cover-upload">＋ 上传店招照片</view></view>
+    <view class="hint">上传门店招牌照片，顾客一眼认出你的店。建议横图、招牌占满画面，保存后在合作商户页大图展示。</view>
     <view class="section-title">门店相册（{{gallery.length}}/9）</view>
     <view class="gallery">
       <view class="gallery-item" wx:for="{{gallery}}" wx:key="url"><image src="{{item.preview}}" mode="aspectFill"/><text data-index="{{index}}" bindtap="removeGallery">移除</text></view>

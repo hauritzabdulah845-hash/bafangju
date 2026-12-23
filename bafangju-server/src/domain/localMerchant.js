@@ -51,7 +51,7 @@ function sanitize(input = {}) {
   if (has('lng')) patch.lng = coord(input.lng, -180, 180, '经度');
   if (has('coverUrl')) {
     const url = String(input.coverUrl || '').trim();
-    if (url && !/^\/uploads\/[A-Za-z0-9._-]+$/.test(url)) throw new Error('门头照仅支持本站上传的图片');
+    if (url && !/^\/uploads\/[A-Za-z0-9._-]+$/.test(url)) throw new Error('店招照片仅支持本站上传的图片');
     patch.coverUrl = url;
   }
   if (has('galleryUrls')) patch.galleryUrls = gallery(input.galleryUrls);

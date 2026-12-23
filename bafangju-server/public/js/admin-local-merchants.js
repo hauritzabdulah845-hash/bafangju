@@ -10,9 +10,10 @@ async function loadLocalMerchants() {
     const body = document.querySelector('#localMerchantsTable tbody');
     body.innerHTML = LOCAL_MERCHANT_ROWS.map((m) => `
       <tr>
+        <td>${m.coverUrl ? `<img class="thumb" src="${escHtml(m.coverUrl)}" alt="店招照片">` : '<span class="tag danger">未上传店招</span>'}</td>
         <td>${escHtml(m.name)}<div class="muted">${escHtml(m.id)}</div></td>
         <td>${escHtml(m.category || '—')}<div class="muted">${escHtml(m.address || '—')}</div></td>
-        <td>${Number(m.discountPercent) > 0 ? `到店优惠 ${Number(m.discountPercent)}%` : ''}${m.memberOffer ? `<div class="muted">${escHtml(m.memberOffer)}</div>` : (Number(m.discountPercent) > 0 ? '' : '尚未发布优惠')}</td>
+        <td>${Number(m.discountPercent) > 0 ? `<span style="white-space:nowrap">到店优惠 ${Number(m.discountPercent)}%</span>` : ''}${m.memberOffer ? `<div class="muted">${escHtml(m.memberOffer)}</div>` : (Number(m.discountPercent) > 0 ? '' : '尚未发布优惠')}</td>
         <td>${escHtml(m.username || '未开通')}<div class="muted">${m.credentialReady ? '可登录' : '待设置密码'}</div></td>
         <td><span class="tag ${m.status === 'active' ? 'green' : 'danger'}">${m.status === 'active' ? '展示中' : '已停用'}</span></td>
         <td>
@@ -20,7 +21,7 @@ async function loadLocalMerchants() {
           <button class="sm ghost" data-act="toggleLocalMerchant" data-id="${escHtml(m.id)}" data-p1="${escHtml(m.status)}">${m.status === 'active' ? '停用' : '启用'}</button>
           ${m.username ? `<button class="sm ghost" data-act="resetLocalMerchantPassword" data-id="${escHtml(m.id)}">重置登录密码</button>` : '<span class="muted">先编辑填写独立账号</span>'}
         </td>
-      </tr>`).join('') || '<tr><td colspan="6"><div class="empty">暂无本地生活商户</div></td></tr>';
+      </tr>`).join('') || '<tr><td colspan="7"><div class="empty">暂无本地生活商户</div></td></tr>';
   } catch (e) { toast('本地生活商户加载失败：' + e.message, 'err'); }
 }
 function clearLocalMerchantForm() {
