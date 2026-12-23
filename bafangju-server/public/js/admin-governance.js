@@ -19,10 +19,63 @@ function setToggleUi(inputId, pillId, checked) {
   }
 }
 
+/** 分佣合规生效值只读展示（安全批第 7 项）：数据来自 GET /api/admin/switches 的 compliance
+ *  （服务端按生效值评估，与启动断言同一口径）；偏离合规默认的项标红并注明基线。 */
+function renderCompliance(compliance) {
+  const el = document.getElementById('complianceView');
+  if (!el) return;
+  if (!compliance || !compliance.effective) {
+    el.innerHTML = '<div class="empty">合规生效值暂不可用（接口未返回 compliance）</div>';
+    return;
+  }
+  const eff = compliance.effective;
+  const base = compliance.baseline || {};
+  const pct = (v) => (v === null || v === undefined || !Number.isFinite(Number(v)) ? '缺失' : (Number(v) * 100).toFixed(2).replace(/\.?0+$/, '') + '%');
+  const row = (title, key, valueHtml, deviated, desc) => `<div class="sw-row">
+      <div class="sw-info">
+        <div class="sw-title">${escHtml(title)} <span class="sw-key">${escHtml(key)}</span></div>
+        <div class="sw-desc">${escHtml(desc)}</div>
+      </div>
+      <div class="sw-ctrl"><span class="tag ${deviated ? 'danger' : 'green'}">${deviated ? '偏离合规默认' : '符合合规默认'}</span><span>${valueHtml}</span></div>
+    </div>`;
+  const planRow = (title, key, plan, baselinePlan, desc) => {
+    const labels = { platform: '平台', leader: '团队长', direct: '直推', indirect: '间推' };
+    const parts = Object.keys(labels).map((role) => {
+      const v = plan ? plan[role] : null;
+      const bad = baselinePlan && (v === null || v === undefined || Math.abs(Number(v) - baselinePlan[role]) > 1e-9);
+      const text = `${labels[role]} ${pct(v)}` + (bad ? `（默认 ${pct(baselinePlan[role])}）` : '');
+      return bad ? `<span class="tag danger">${escHtml(text)}</span>` : escHtml(text);
+    });
+    const deviated = !!baselinePlan && Object.keys(labels).some((role) => {
+      const v = plan ? plan[role] : null;
+      return v === null || v === undefined || Math.abs(Number(v) - baselinePlan[role]) > 1e-9;
+    });
+    return row(title, key, parts.join(' · '), deviated, desc);
+  };
+  const planBDeviated = eff.commissionPlanBEffective !== (base.commissionPlanBEffective || false);
+  el.innerHTML = [
+    planRow('分佣方案 A（商品线）', 'commissionPlanA', eff.commissionPlanA, base.commissionPlanA,
+      '合规默认：平台 10% / 直推 70% / 间推 20% / 团队长 0%'),
+    row('间推奖励', 'indirectReferralEnabled',
+      escHtml(eff.indirectReferralEnabled ? '已开启' : '已关闭'),
+      eff.indirectReferralEnabled !== (base.indirectReferralEnabled || false),
+      '合规默认关闭，关闭期间间推份额转排队分红池'),
+    planRow('分佣方案 B（联盟线）', 'commissionPlanB', eff.commissionPlanB, null,
+      '联盟券/次卡核销分佣比例（仅费率 >0 时生效）'),
+    row('方案 B 是否生效', 'couponServiceFeeRate / verificationServiceFeeRate',
+      escHtml(eff.commissionPlanBEffective
+        ? `已生效（券费率 ${pct(eff.couponServiceFeeRate)} · 核销费率 ${pct(eff.verificationServiceFeeRate)}）`
+        : '未生效（双费率均为 0，纯导流不分佣）'),
+      planBDeviated,
+      '合规默认不生效：联盟线免费导流，核销不产生服务费与分佣'),
+  ].join('');
+}
+
 async function loadSwitches() {
   // 开关改读鉴权接口（/api/home 已白名单化，不再下发内部配置）
   const sw = await authed('/api/admin/switches').then((r) => r.json());
   const map = (sw && sw.switches) || {};
+  renderCompliance(sw && sw.compliance);
   const el = document.getElementById('switches');
   if (el) {
     el.innerHTML = Object.entries(S).map(([k, label]) => {

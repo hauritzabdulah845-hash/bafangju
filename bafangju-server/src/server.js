@@ -239,6 +239,11 @@ app.use('/uploads', (req, res, next) => {
 app.use(express.static(path.join(__dirname, '../public'), STATIC_CACHE)); // 管理后台静态页
 
 
+// ---------- 启动合规断言（安全批第 7 项）：基于 db.switches 生效值（库内值优先）校验
+// 分佣比例/间推开关/方案 B 是否生效，偏离合规默认即审计告警 + 控制台警告，不阻断启动。
+// 放在 seed/迁移之后，确保读到的是最终生效值而非代码默认。
+ctx.config.assertComplianceAtStartup(db, { audit: ctx.audit });
+
 // ---------- 可选登录：解析 Bearer token 挂到 req.user（未登录为 null） ----------
 // 必须注册在 /api/upload 之前：上传需要解析上传者身份（商家 > 用户 > 游客）
 app.use(ctx.attachUser);

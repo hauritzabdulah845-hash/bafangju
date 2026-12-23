@@ -222,4 +222,134 @@ function validateSwitchValue(key, value) {
   else if (dft && typeof dft === 'object' && (value === null || typeof value !== 'object')) fail('须为对象/数组');
 }
 
-module.exports = { DEFAULTS, validateSwitchValue, WRITABLE_SWITCH_KEYS, isWritableSwitchKey };
+/**
+ * 合规基线（安全批第 7 项）：启动断言与后台只读展示共用的「合规默认」口径。
+ * - 方案 A：平台 10% / 直推 70% / 间推 20% / 团队长 0%（2026-12-05 提审决策）；
+ * - 间推奖励关闭（indirectReferralEnabled=false，份额转排队分红池）；
+ * - 方案 B 不生效：联盟线纯导流免费模式（couponServiceFeeRate 与
+ *   verificationServiceFeeRate 均为 0 时核销 baseFen=0，方案 B 不产生任何分佣；
+ *   任一费率 >0 即视为方案 B 生效，偏离合规默认）。
+ * 注意：断言必须基于**生效值**（db.switches，库内值优先于代码 DEFAULTS），
+ * 生产 DB 存量旧值正是本断言要抓的对象，只看代码默认等于没查。
+ */
+const COMPLIANCE_BASELINE = {
+  commissionPlanA: { platform: 0.10, leader: 0, direct: 0.70, indirect: 0.20 },
+  indirectReferralEnabled: false,
+  commissionPlanBEffective: false,
+};
+const PLAN_ROLES = ['platform', 'leader', 'direct', 'indirect'];
+const PLAN_ROLE_LABELS = { platform: '平台', leader: '团队长', direct: '直推', indirect: '间推' };
+
+/** switches 可为 Map/SwitchMap（.get）或普通对象，统一读取生效值 */
+function switchGet(switches, key) {
+  if (!switches) return undefined;
+  if (typeof switches.get === 'function') return switches.get(key);
+  return switches[key];
+}
+
+function normalizePlan(plan) {
+  if (!plan || typeof plan !== 'object' || Array.isArray(plan)) return null;
+  const out = {};
+  for (const role of PLAN_ROLES) {
+    const v = plan[role];
+    out[role] = (typeof v === 'number' && Number.isFinite(v)) ? v : null;
+  }
+  return out;
+}
+
+/**
+ * 评估当前生效开关与合规基线的偏离（纯函数，不写库、不抛错）。
+ * @returns {{ok:boolean, baseline:object, effective:object, deviations:Array}}
+ *   deviations 每项 {key,label,expected,actual,message}，供审计落账与后台展示共用。
+ */
+function evaluateCompliance(switches) {
+  const planA = normalizePlan(switchGet(switches, 'commissionPlanA'));
+  const planB = normalizePlan(switchGet(switches, 'commissionPlanB'));
+  const indirectEnabled = switchGet(switches, 'indirectReferralEnabled') === true;
+  const couponFeeRate = Number(switchGet(switches, 'couponServiceFeeRate')) || 0;
+  const verifyFeeRate = Number(switchGet(switches, 'verificationServiceFeeRate')) || 0;
+  const planBEffective = couponFeeRate > 0 || verifyFeeRate > 0;
+  const effective = {
+    commissionPlanA: planA,
+    commissionPlanB: planB,
+    indirectReferralEnabled: indirectEnabled,
+    couponServiceFeeRate: couponFeeRate,
+    verificationServiceFeeRate: verifyFeeRate,
+    commissionPlanBEffective: planBEffective,
+  };
+  const deviations = [];
+  // 方案 A 四项比例逐项比对（缺失/非法同样算偏离，actual 原样带出供排查）
+  const baseA = COMPLIANCE_BASELINE.commissionPlanA;
+  const badRoles = PLAN_ROLES.filter((role) => !planA || planA[role] === null
+    || Math.abs(planA[role] - baseA[role]) > 1e-9);
+  if (badRoles.length > 0) {
+    deviations.push({
+      key: 'commissionPlanA',
+      label: '分佣方案 A 比例',
+      expected: { ...baseA },
+      actual: planA || switchGet(switches, 'commissionPlanA') || null,
+      message: '方案 A ' + badRoles.map((role) => `${PLAN_ROLE_LABELS[role]}应为 ${baseA[role]}、实际 ${planA ? planA[role] : '缺失'}`).join('；'),
+    });
+  }
+  if (indirectEnabled !== COMPLIANCE_BASELINE.indirectReferralEnabled) {
+    deviations.push({
+      key: 'indirectReferralEnabled',
+      label: '间推奖励开关',
+      expected: false,
+      actual: true,
+      message: '间推奖励已开启（合规默认关闭，关闭期间间推份额转排队分红池）',
+    });
+  }
+  if (planBEffective !== COMPLIANCE_BASELINE.commissionPlanBEffective) {
+    deviations.push({
+      key: 'commissionPlanBEffective',
+      label: '分佣方案 B（联盟线）',
+      expected: false,
+      actual: true,
+      message: `方案 B 已生效：联盟费率 couponServiceFeeRate=${couponFeeRate}、verificationServiceFeeRate=${verifyFeeRate}`
+        + '（合规默认双费率为 0、纯导流不分佣；费率 >0 后核销将按方案 B 记账分佣）',
+    });
+  }
+  return { ok: deviations.length === 0, baseline: COMPLIANCE_BASELINE, effective, deviations };
+}
+
+/**
+ * 启动合规断言（安全批第 7 项）：基于生效值校验，偏离即写审计告警 + 控制台警告，
+ * **不阻断启动**（存量配置可能有意为之，先告警留痕、由运营经后台开关修正）。
+ * 合规时静默（不写审计、不刷屏）。审计/日志本身失败也不得拖垮启动。
+ * @param {object} db createStore 返回的 db（读 db.switches 生效值）
+ * @param {object} [opts] { audit: (db,actor,action,detail)=>void, logger: console 兼容对象 }
+ * @returns evaluateCompliance 的结果
+ */
+function assertComplianceAtStartup(db, opts = {}) {
+  const logger = opts.logger || console;
+  let result;
+  try {
+    result = evaluateCompliance(db && db.switches);
+  } catch (e) {
+    try { logger.error('[bafangju-server] ⚠️ 合规断言执行失败（不阻断启动）：' + e.message); } catch (_) { /* 日志失败忽略 */ }
+    return { ok: false, baseline: COMPLIANCE_BASELINE, effective: null, deviations: [], error: e.message };
+  }
+  if (result.ok) return result;
+  try {
+    logger.error('[bafangju-server] ⚠️ 合规配置偏离合规默认（不阻断启动，请经后台开关核对修正）：');
+    for (const d of result.deviations) logger.error(`  - [${d.key}] ${d.message}`);
+  } catch (_) { /* 日志失败忽略 */ }
+  try {
+    const auditFn = opts.audit || require('../store').audit;
+    auditFn(db, 'system', 'compliance.switch_deviation', {
+      deviations: result.deviations,
+      effective: result.effective,
+      baseline: result.baseline,
+    });
+  } catch (e) {
+    try { logger.error('[bafangju-server] ⚠️ 合规偏离审计落账失败：' + e.message); } catch (_) { /* 日志失败忽略 */ }
+  }
+  return result;
+}
+
+module.exports = {
+  DEFAULTS, validateSwitchValue, WRITABLE_SWITCH_KEYS, isWritableSwitchKey,
+  COMPLIANCE_BASELINE, PLAN_ROLES, PLAN_ROLE_LABELS,
+  evaluateCompliance, assertComplianceAtStartup,
+};

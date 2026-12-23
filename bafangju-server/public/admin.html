@@ -642,6 +642,11 @@
 <!-- ============ 合规开关 ============ -->
 <div class="pane" id="pane-switches">
   <div class="card">
+    <h3>分佣合规生效值（只读） <span class="h3-extra">当前生效比例/开关与合规默认对照，偏离项标红；修改须经开关接口并留审计</span></h3>
+    <div id="complianceView" class="sw-list"><div class="empty">加载中…</div></div>
+  </div>
+
+  <div class="card">
     <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:8px">
       <h3 style="margin:0">核心功能开关 <span class="h3-extra">切换立即生效，所有改动自动记入操作日志</span></h3>
       <button class="sm plain" data-act="loadSwitches">刷新状态</button>

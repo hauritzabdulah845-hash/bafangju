@@ -252,7 +252,9 @@ module.exports = function register(app, ctx) {
     const switches = Object.fromEntries(
       [...db.switches].filter(([k]) => config.isWritableSwitchKey(k)),
     );
-    res.json({ switches });
+    // 安全批第 7 项：附带合规评估（生效值 vs 合规基线），供治理页只读展示偏离；
+    // 与启动断言同一口径（config.evaluateCompliance），不下发任何密钥类开关。
+    res.json({ switches, compliance: config.evaluateCompliance(db.switches) });
   });
 
   app.post('/api/admin/switches', (req, res) => {
