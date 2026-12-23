@@ -147,7 +147,7 @@ test('CSS 使用的自定义属性均已在 admin-base.css 定义', () => {
 
 test('admin.html 结构精简后仍保留全部功能面板（含广告中心合并与账号权限）', () => {
   const panes = [...html.matchAll(/<div class="pane(?: on)?" id="pane-([A-Za-z]+)">/g)].map((m) => m[1]);
-  const expected = ['overview', 'orders', 'catalog', 'merchants', 'adCenter', 'withdraw', 'queue',
+  const expected = ['overview', 'orders', 'catalog', 'merchants', 'localMerchants', 'adCenter', 'withdraw', 'queue',
     'reserve', 'jobs', 'switches', 'risk', 'messages', 'settings', 'audit', 'users'];
   for (const p of expected) {
     assert.ok(panes.includes(p), `admin.html 缺少功能面板 pane-${p}`);

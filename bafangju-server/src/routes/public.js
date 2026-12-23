@@ -10,7 +10,9 @@
  * - 已拼件数等销量类数据取自真实订单聚合索引，不允许出现虚构销量。
  */
 module.exports = function register(app, ctx) {
-  const { db, svc, ad, ladder, coupon, nearby, quarter, orderIndex, catalog, merchant, fenToYuan, ops, content, contentSecurity, config, requireUser } = ctx;
+  const { db, svc, ad, ladder, coupon, nearby, quarter, orderIndex, catalog, localMerchant, fenToYuan, ops, content, contentSecurity, config, requireUser } = ctx;
+  // 一次性快照迁移：把历史挂在电商商家档案中的到店优惠迁到本地生活商户独立表，之后读写不再依赖 merchants。
+  localMerchant.importLegacyOffers(db);
   const { publicCache } = ctx;
   // TTL 对齐各接口 Cache-Control 的 max-age（30s/30s/60s）
   const poolCache = publicCache(30 * 1000);
@@ -116,8 +118,8 @@ module.exports = function register(app, ctx) {
     });
   });
 
-  // ---------- 只读合作商户名录：不含商品、券、订单、核销、支付或平台返利 ----------
-  // 仅商家确认的 memberOffer 后才出现在名录；目录公开浏览，享受优惠须登录并展示服务端校验的会员凭证。
+  // ---------- 只读本地生活商户名录：与电商商家、商品、订单及其资金/核销域隔离 ----------
+  // 目录公开浏览；享受优惠须登录并展示服务端校验的八方聚用户凭证。
   app.get('/api/partners/member-pass', requireUser, (req, res) => {
     const user = db.users.get(String(req.user.id)) || {};
     res.set('Cache-Control', 'no-store');
@@ -131,21 +133,7 @@ module.exports = function register(app, ctx) {
 
   app.get('/api/partners', (req, res) => {
     res.set('Cache-Control', 'public, max-age=60');
-    const items = db.merchants.where((m) => m.status === 'active' && String(m.memberOffer || '').trim())
-      .map((m) => ({
-        id: m.id,
-        name: m.name || '',
-        category: m.category || '',
-        address: m.address || '',
-        phone: m.phone || '',
-        coverUrl: m.coverUrl || '',
-        intro: m.intro || '',
-        businessHours: m.businessHours || '',
-        memberOffer: String(m.memberOffer || '').trim(),
-        updatedAt: m.profileUpdatedAt || null,
-      }))
-      .sort((a, b) => a.category.localeCompare(b.category, 'zh-Hans') || a.name.localeCompare(b.name, 'zh-Hans'))
-      .slice(0, 300);
+    const items = localMerchant.publicList(db);
     res.json({ items });
   });
 

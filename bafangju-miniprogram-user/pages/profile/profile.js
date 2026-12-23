@@ -58,7 +58,8 @@ Page({
     counts: { pending: 0, receiving: 0, done: 0 },
     ct: {},
     menu: {},
-    isMerchant: false, // 商家工作台登录态（分包 subpkg-merchant，独立账号体系）
+    isMerchant: false, // 电商商家工作台登录态
+    isLocalMerchant: false, // 本地生活商户登录态，使用 localMerchantToken 独立存储
     // 自营工作台（商品上传/维护）是正常经营能力：自营模式下仍保留入口；
     // 只有「入驻申请 / 附近商家 / 店铺街」等平台化入口才受 MERCHANT_ENTRIES_ENABLED 控制。
     showMerchantServices: mode.MERCHANT_WORKBENCH_ENABLED,
@@ -72,6 +73,7 @@ Page({
       showNickGuide: !!app.globalData.userId && PLACEHOLDER_NICK.test(app.globalData.nickname || ''),
       avatarUrl: app.globalData.userId ? (app.globalData.avatarUrl || '') : '',
       isMerchant: !!(wx.getStorageSync('merchantId') && wx.getStorageSync('merchant_token')),
+      isLocalMerchant: !!(wx.getStorageSync('localMerchantId') && wx.getStorageSync('localMerchantToken')),
     });
     this.loadTeamSharing();
     this.loadTeamPhone();
@@ -249,6 +251,11 @@ Page({
       ? '/subpkg-merchant/pages/index/index'
       : '/subpkg-merchant/pages/login/login';
     wx.navigateTo({ url });
+  },
+  goLocalMerchant() {
+    wx.navigateTo({ url: this.data.isLocalMerchant
+      ? '/subpkg-local/pages/profile/profile'
+      : '/subpkg-local/pages/login/login' });
   },
   goAddress() { wx.navigateTo({ url: '/pages/address/address' }); },
   goMessages() { wx.navigateTo({ url: '/pages/messages/messages' }); },

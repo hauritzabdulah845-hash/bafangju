@@ -45,7 +45,7 @@ test('后台编辑商家：各项参数可改、加图片、审计留痕、改�
   const r = merchant.adminUpdateMerchant(db, {
     merchantId: m.id, name: '新店名粮油', contact: '李四', category: '餐饮',
     address: '解放路 2 号', lat: 31.1, lng: 121.2, phone: '13900000000',
-    intro: '新简介', memberOffer: '八方聚会员到店消费享专属优惠，详情以门店确认为准。',
+    intro: '新简介',
     businessHours: '08:30-22:00', coverUrl: '/uploads/new-cover.jpg',
     licenseImgUrl: '/uploads-private/new-lic.jpg', operator: 'boss',
   });
@@ -54,7 +54,7 @@ test('后台编辑商家：各项参数可改、加图片、审计留痕、改�
   assert.strictEqual(row.name, '新店名粮油');
   assert.strictEqual(row.category, '餐饮');
   assert.strictEqual(row.coverUrl, '/uploads/new-cover.jpg');
-  assert.strictEqual(row.memberOffer, '八方聚会员到店消费享专属优惠，详情以门店确认为准。');
+  assert.ok(!Object.hasOwn(row, 'memberOffer'), '电商商家资料不得包含本地生活到店优惠字段');
   assert.strictEqual(db.merchantApplications.get(app.id).name, '新店名粮油'); // 申请表同步改名
   const log = db.auditLogs.items.filter((x) => x.action === 'merchant.update').pop();
   assert.ok(log, '应有 merchant.update 审计');
@@ -95,7 +95,7 @@ test('后台编辑白名单：账号/状态/绑定/资金字段传入一律忽�
   assert.throws(() => merchant.adminUpdateMerchant(db, { merchantId: a.id, lat: 30.5 }), /坐标/);
   assert.throws(() => merchant.adminUpdateMerchant(db, { merchantId: a.id, businessHours: '9点到9点' }), /营业时间/);
   assert.throws(() => merchant.adminUpdateMerchant(db, { merchantId: a.id, intro: 'x'.repeat(121) }), /120/);
-  assert.throws(() => merchant.adminUpdateMerchant(db, { merchantId: a.id, memberOffer: 'x'.repeat(201) }), /200/);
+  assert.throws(() => merchant.adminUpdateMerchant(db, { merchantId: a.id, memberOffer: '旧域字段不应生效' }), /没有需要更新/);
   assert.throws(() => merchant.adminUpdateMerchant(db, { merchantId: '不存在', intro: 'x' }), /商家不存在/);
 });
 
@@ -133,7 +133,7 @@ test('前端：商家管理居中宽弹窗（prod-modal）新增/编辑共用，
     assert.ok(html.includes(`id="${id}"`), `弹窗缺少字段 ${id}`);
   }
   assert.ok(html.includes('href="/merchant.html"'), '平台后台应提供清晰的商家自助登录端入口');
-  assert.ok(html.includes('商家登录端 · 门店资料上传'), '后台入口文案应说明商家可自行上传资料');
+  assert.ok(html.includes('电商商家登录端 · 商品/订单'), '后台入口应明确指向电商商家门户');
   assert.ok(js.includes("data-act=\"openMerchantModal\""), '列表应有编辑按钮');
   assert.ok(js.includes('/api/admin/merchants/update'), '编辑应走 update 接口');
   assert.ok(js.includes('/api/admin/merchants/create'), '新增应走 create 接口');

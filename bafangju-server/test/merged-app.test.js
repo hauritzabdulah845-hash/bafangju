@@ -36,20 +36,23 @@ function walk(dir, exts) {
   return out;
 }
 
-test('app.json：商家 17 页注册为分包 subpkg-merchant，主包注册只读合作商户页并保持 5 个用户 tab', () => {
+test('app.json：本地生活商户与电商商家注册为独立分包，主包保持 5 个用户 tab', () => {
   const app = JSON.parse(read(path.join(USER, 'app.json')));
-  assert.strictEqual(app.pages.length, 21, '主包页面应包含只读合作商户名录');
+  assert.strictEqual(app.pages.length, 21, '主包页面应包含本地生活商户名录');
   const subs = app.subPackages || [];
-  assert.strictEqual(subs.length, 1, '应只有一个商家分包');
-  assert.strictEqual(subs[0].root, 'subpkg-merchant');
-  assert.deepStrictEqual(subs[0].pages.slice().sort(), MERCHANT_PAGES.slice().sort(), '商家页面清单应完整迁移');
+  assert.strictEqual(subs.length, 2, '本地生活商户与电商商家应为独立分包');
+  const ecomSub = subs.find((pkg) => pkg.root === 'subpkg-merchant');
+  const localSub = subs.find((pkg) => pkg.root === 'subpkg-local');
+  assert.ok(ecomSub && localSub);
+  assert.deepStrictEqual(ecomSub.pages.slice().sort(), MERCHANT_PAGES.slice().sort(), '电商商家页面清单应完整保留');
+  assert.deepStrictEqual(localSub.pages.slice().sort(), ['pages/login/login', 'pages/profile/profile']);
   const tabs = app.tabBar.list.map((t) => t.pagePath);
   assert.deepStrictEqual(tabs, [
     'pages/index/index', 'pages/orders/orders', 'pages/partners/partners', 'pages/returns/returns', 'pages/profile/profile',
   ], '用户端底栏应以只读商户名录替换赚实惠入口');
   assert.ok(app.pages.includes('pages/ads/ads'), '广告/任务页仍可保留为普通页面，不占底栏入口');
   // 分包页与主包页无同名冲突路径（subpkg 根前缀天然隔离）
-  for (const p of subs[0].pages) assert.ok(!app.pages.includes('subpkg-merchant/' + p));
+  for (const pkg of subs) for (const p of pkg.pages) assert.ok(!app.pages.includes(pkg.root + '/' + p));
 });
 
 test('分包跳转路径全部带 subpkg 前缀，且分包内禁用 wx.switchTab', () => {
@@ -79,20 +82,19 @@ test('mtab 伪底栏：4 个主页面注册并挂载，组件用 redirectTo 平�
 
 test('角色并存：用户「我的」有商家工作台入口，按登录态分流；app.js 恢复商家身份', () => {
   const wxml = read(path.join(USER, 'pages/profile/profile.wxml'));
-  assert.match(wxml, /goMerchant/, '我的页缺少商家工作台入口');
+  assert.match(wxml, /goMerchant/, '我的页缺少电商商家工作台入口');
+  assert.match(wxml, /goLocalMerchant/, '我的页缺少独立的本地生活商户入口');
+  assert.match(wxml, /本地生活商户登录/);
+  assert.match(wxml, /电商商家工作台/);
   assert.ok(!wxml.includes('entry/entry'), '致命-8：我的页不得再引用已删除的入驻页（自营提审呈现）');
   const js = read(path.join(USER, 'pages/profile/profile.js'));
   assert.match(js, /isMerchant/, '需要按商家登录态分流');
   assert.match(js, /\/subpkg-merchant\/pages\/index\/index/, '已登录商家应直达工作台');
   assert.match(js, /\/subpkg-merchant\/pages\/login\/login/, '未登录应去商家登录页');
   // 商家身份存独立 storage key，与用户 token 互不覆盖
-  assert.match(js, /merchant_token/, '商家登录态应读 merchant_token');
-  const dashboardWxml = read(path.join(SUBPKG, 'pages/index/index.wxml'));
-  assert.match(dashboardWxml, /门店主页管理/ , '商家工作台首页应提供明显的门店图片上传入口');
-  assert.match(dashboardWxml, /上传门头照、相册照片/ , '入口应说明可上传的内容');
-  const dashboardJs = read(path.join(SUBPKG, 'pages/index/index.js'));
-  assert.match(dashboardJs, /goShopProfile/);
-  assert.match(dashboardJs, /\/subpkg-merchant\/pages\/shop\/shop/);
+  assert.match(js, /merchant_token/, '电商商家登录态应读 merchant_token');
+  assert.match(js, /localMerchantToken/, '本地生活商户必须使用独立登录态');
+  assert.match(js, /subpkg-local\/pages\/login\/login/);
   const appjs = read(path.join(USER, 'app.js'));
   assert.match(appjs, /merchantId/, 'app.js 应恢复商家 globalData');
 });
@@ -162,15 +164,15 @@ test('商家发券页：暂停/恢复发券开关已接线（前端按钮 + 接�
 test('后台凭据交付对齐单小程序合并：指引登录入口，不再让商家拿 token', () => {
   const js = read(path.join(__dirname, '../public/js/admin-merchants.js'));
   // 入驻通过 / 创建账号弹窗：必须给出合并后的登录入口指引
-  assert.ok((js.match(/商家登录入口：/g) || []).length >= 2, '两处凭据弹窗都必须指明登录入口');
-  assert.match(js, /「我的」→「商家服务」/, '须指引到小程序「我的」→「商家服务」');
+  assert.ok((js.match(/电商商家登录入口：/g) || []).length >= 2, '两处电商凭据弹窗都必须指明登录入口');
+  assert.match(js, /「我的」→「电商商家工作台」/, '须指引到独立的电商商家工作台');
   // 商家登录界面只输账号密码：入驻/建号弹窗不得再出现「初始 token」字段（token 是服务端会话凭据）
   assert.ok(!/label: '(初始 )?token'/.test(js.replace(/showSecret\('商家 token 已重置'[\s\S]*?\);/, '')),
     '入驻/创建账号弹窗不得出现 token 字段（重置 token 弹窗除外）');
   // admin.html 入驻审核标题不得再写「发密钥（token）」
   const html = read(path.join(__dirname, '../public/admin.html'));
   assert.ok(!html.includes('发密钥（token）'), '入驻审核标题应说明发账号与初始密码，而非 token');
-  assert.match(html, /「八方聚」小程序 我的 → 商家服务/, '入驻审核标题须指引登录入口');
+  assert.match(html, /「八方聚」小程序 我的 → 电商商家工作台/, '入驻审核标题须指引电商商家登录入口');
   // H5 商家端登录页：自营提审呈现下无自助入驻入口，须指引线下联系运营（高-15）
   const h5 = read(path.join(__dirname, '../public/merchant.html'));
   assert.match(h5, /线下联系平台运营/, 'H5 登录页须指引线下联系运营开通');

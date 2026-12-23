@@ -16,7 +16,7 @@ const path = require('node:path');
 module.exports = function register(app, ctx) {
   const {
     db, audit, svc, adminAuth, loginLimiter, bizdate, wxmp, risk, coupon, ad, ladder, quarter, dividend,
-    commission, earningLedger, transfer, merchant, fulfillment, orderIndex, orderArchive, withdraw, levelDomain, catalog, ops, content,
+    commission, earningLedger, transfer, merchant, localMerchant, fulfillment, orderIndex, orderArchive, withdraw, levelDomain, catalog, ops, content,
     fenToYuan, ensureWxRefund, PRIVATE_UPLOAD_DIR, UPLOAD_DIR, upload, adReward, adCenter, adminUsers,
     refund, applyRefundResult, syncRefundOrder, contentSecurity, wxShipping, config, adminPromotion, financialAccounts,
   } = ctx;
@@ -662,7 +662,50 @@ module.exports = function register(app, ctx) {
     res.status(410).json({ error: '季度分红手工发放入口已下线，请使用 /api/admin/quarter/payout-auto（自动口径 + 幂等）' });
   });
 
-  // ---------- 商家管理（建档 / 启停 / 重置 token / 重置口令） ----------
+  // ---------- 本地生活商户管理（与电商商家账户、商品/订单体系分离） ----------
+  app.get('/api/admin/local-merchants', (req, res) => {
+    res.json(localMerchant.list(db));
+  });
+  app.post('/api/admin/local-merchants/create', async (req, res) => {
+    try {
+      const body = req.body || {};
+      await contentSecurity.assertTexts(db, [
+        { content: body.name, scene: 2, targetType: 'local_merchant' },
+        { content: body.intro, scene: 2, targetType: 'local_merchant' },
+        { content: body.memberOffer, scene: 2, targetType: 'local_merchant' },
+      ]);
+      const result = localMerchant.adminCreate(db, { ...body, operator: req.admin.username });
+      res.json({ ok: true, merchant: localMerchant.profile(result.merchant), initialPassword: result.initialPassword });
+    } catch (e) { res.status(400).json({ error: e.message }); }
+  });
+  app.post('/api/admin/local-merchants/update', async (req, res) => {
+    try {
+      const body = req.body || {};
+      if (body.memberOffer !== undefined || body.name !== undefined || body.intro !== undefined) {
+        await contentSecurity.assertTexts(db, [
+          { content: body.name, scene: 2, targetType: 'local_merchant', targetId: body.localMerchantId || body.id },
+          { content: body.intro, scene: 2, targetType: 'local_merchant', targetId: body.localMerchantId || body.id },
+          { content: body.memberOffer, scene: 2, targetType: 'local_merchant', targetId: body.localMerchantId || body.id },
+        ]);
+      }
+      const result = localMerchant.adminUpdate(db, { ...body, operator: req.admin.username });
+      res.json({ ok: true, changed: result.changed, merchant: localMerchant.profile(result.merchant), initialPassword: result.initialPassword || null });
+    } catch (e) { res.status(400).json({ error: e.message }); }
+  });
+  app.post('/api/admin/local-merchants/status', (req, res) => {
+    try {
+      const row = localMerchant.adminSetStatus(db, { ...(req.body || {}), operator: req.admin.username });
+      res.json({ ok: true, status: row.status });
+    } catch (e) { res.status(400).json({ error: e.message }); }
+  });
+  app.post('/api/admin/local-merchants/reset-password', (req, res) => {
+    try {
+      const result = localMerchant.adminResetPassword(db, { ...(req.body || {}), operator: req.admin.username });
+      res.json({ ok: true, localMerchantId: result.merchant.id, username: result.merchant.username, initialPassword: result.initialPassword });
+    } catch (e) { res.status(400).json({ error: e.message }); }
+  });
+
+  // ---------- 电商商家管理（商品/订单/联盟经营及相关账号） ----------
   app.get('/api/admin/merchants', (req, res) => {
     res.json(merchant.adminListMerchants(db, req.query || {}));
   });
@@ -676,9 +719,7 @@ module.exports = function register(app, ctx) {
 
   app.post('/api/admin/merchants/create', async (req, res) => {
     try {
-      const body = req.body || {};
-      await contentSecurity.assertTexts(db, [{ content: body.memberOffer, scene: 2, targetType: 'merchant' }]);
-      const { merchant: m, initialPassword } = merchant.adminCreateMerchant(db, { ...body, operator: req.admin.username });
+      const { merchant: m, initialPassword } = merchant.adminCreateMerchant(db, { ...(req.body || {}), operator: req.admin.username });
       res.json({
         ok: true,
         merchant: merchant.adminMerchantDetail(db, m.id),
@@ -691,11 +732,7 @@ module.exports = function register(app, ctx) {
   // 商家完整编辑（PR1）：白名单资料字段，账户/资金字段走各自专用接口；审计在域层留痕
   app.post('/api/admin/merchants/update', async (req, res) => {
     try {
-      const body = req.body || {};
-      if (body.memberOffer !== undefined) {
-        await contentSecurity.assertTexts(db, [{ content: body.memberOffer, scene: 2, targetType: 'merchant', targetId: body.merchantId || body.id }]);
-      }
-      const r = merchant.adminUpdateMerchant(db, { ...body, operator: req.admin.username });
+      const r = merchant.adminUpdateMerchant(db, { ...(req.body || {}), operator: req.admin.username });
       res.json({ ok: true, changed: r.changed, merchant: merchant.adminMerchantDetail(db, r.merchant.id) });
     } catch (e) { res.status(400).json({ error: e.message }); }
   });

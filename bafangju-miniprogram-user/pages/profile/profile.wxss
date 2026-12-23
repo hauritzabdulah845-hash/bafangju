@@ -79,3 +79,5 @@ page { padding-bottom: calc(124rpx + env(safe-area-inset-bottom)); box-sizing: b
   font-size: 20rpx; color: #8F1F26; background: #FAF0F0;
   padding: 2rpx 10rpx; border-radius: 6rpx; flex-shrink: 0;
 }
+
+.menu-hint { margin-top: 5rpx; color: #888; font-size: 22rpx; line-height: 1.45; }

@@ -36,7 +36,7 @@ app.set('trust proxy', process.env.TRUST_PROXY === '1' ? 1 : false);
 app.disable('x-powered-by');
 // ---------- 安全响应头（H1）----------
 // 全局基线：nosniff + frame-deny + strict-origin referer。HTML 按路径叠加 CSP：
-// - admin.html / merchant.html：严格 CSP，仅加载本站脚本/样式，**脚本不允许内联**。
+// - admin.html / merchant.html / local-merchant.html：严格 CSP，仅加载本站脚本/样式，**脚本不允许内联**。
 //   ⚠️ 不要给 script-src 加 'unsafe-inline'：这两个页面的交互已全部改为数据属性 +
 //   事件委托（data-act/data-input/data-change/data-enter + admin-core/merchant-core 分发），
 //   内联 on* 属性与 javascript: 链接已清零（test/csp-inline-handlers.test.js 锁定）。
@@ -49,6 +49,7 @@ const CSP_SITE = "default-src 'self'; script-src 'self' 'unsafe-inline'; style-s
 const CSP_LIST = [
   { match: (p) => p === '/admin.html' || p.startsWith('/admin.html?'), csp: CSP_STRICT },
   { match: (p) => p === '/merchant.html' || p.startsWith('/merchant.html?'), csp: CSP_STRICT },
+  { match: (p) => p === '/local-merchant.html' || p.startsWith('/local-merchant.html?'), csp: CSP_STRICT },
   { match: (p) => p === '/site/index.html' || p.startsWith('/site/index.html?') || p === '/', csp: CSP_SITE },
 ];
 app.use((req, res, next) => {
@@ -124,8 +125,9 @@ code{background:#f5f5f5;border-radius:4px;padding:1px 6px;font-size:13px}
 <div class="tag">● 运行中</div>
 <table>
 <tr><td>管理后台</td><td><a href="/admin.html">/admin.html</a>（浏览器打开）</td></tr>
-<tr><td>小程序</td><td>微信开发者工具导入 <code>bafangju-miniprogram-user</code>（已含商家工作台分包）</td></tr>
-<tr><td>商家工作台</td><td>小程序内「我的 → 商家服务」</td></tr>
+<tr><td>小程序</td><td>微信开发者工具导入 <code>bafangju-miniprogram-user</code>（含电商商家与本地生活商户独立分包）</td></tr>
+<tr><td>电商商家</td><td>小程序「我的 → 电商商家工作台」</td></tr>
+<tr><td>本地生活商户</td><td>小程序「我的 → 本地生活商户登录」或 <a href="/local-merchant.html">/local-merchant.html</a></td></tr>
 <tr><td>API 基础地址</td><td><code>${req.protocol}://${safeHost(req)}/api/*</code></td></tr>
 </table>
 <div class="note">⚠️ 本服务是小程序的后端 API，不是网页商城。<br>
@@ -247,7 +249,8 @@ require('./routes/public')(app, ctx);
 require('./routes/user')(app, ctx);
 require('./routes/upload')(app, ctx);
 require('./routes/admin')(app, ctx);   // 内含 /api/admin 鉴权中间件
-require('./routes/merchant')(app, ctx); // 内含 /api/merchant 鉴权中间件
+require('./routes/merchant')(app, ctx); // 电商商家：商品/订单/经营
+require('./routes/localMerchant')(app, ctx); // 本地生活商户：门店资料/到店优惠，独立身份
 
 // ---------- 统一错误处理（必须在所有路由之后注册）----------
 // 踩过的坑：没有这个中间件时，Express 默认错误页会把完整堆栈 + 服务器绝对路径

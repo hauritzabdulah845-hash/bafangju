@@ -144,10 +144,22 @@
       </view>
     </view>
 
-    <!-- 自营工作台与平台入驻入口分别受开关控制 -->
+    <!-- 本地生活商户与电商商家分别登录，账号及经营数据互不共用 -->
+    <view class="card">
+      <view class="menu" bindtap="goLocalMerchant">
+        <view style="flex:1">
+          <text class="menu-name">{{isLocalMerchant ? '本地生活商户端（已登录）' : '本地生活商户登录'}}</text>
+          <view class="menu-hint">门店资料与到店优惠展示</view>
+        </view>
+        <text class="menu-arrow">›</text>
+      </view>
+    </view>
     <view class="card" wx:if="{{showMerchantServices}}">
       <view class="menu" bindtap="goMerchant">
-        <text class="menu-name">{{isMerchant ? '商家工作台（已登录）' : '商家工作台'}}</text>
+        <view style="flex:1">
+          <text class="menu-name">{{isMerchant ? '电商商家工作台（已登录）' : '电商商家工作台'}}</text>
+          <view class="menu-hint">产品、订单与电商经营</view>
+        </view>
         <text class="menu-arrow">›</text>
       </view>
     </view>

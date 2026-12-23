@@ -389,7 +389,7 @@ async function loadMe() {
       <div class="menu-item" data-act="openSub" data-args='["coupons"]'><span>优惠券</span><span class="menu-arrow">›</span></div>
       <div class="menu-item" data-act="openSub" data-args='["ads"]'><span>轮播广告</span><span class="menu-arrow">›</span></div>
       <div class="menu-item" data-act="openSub" data-args='["adVideos"]'><span>视频广告</span><span class="menu-arrow">›</span></div>
-      <div class="menu-item" data-act="openSub" data-args='["shop"]'><span>门店资料 · 上传门头照/相册</span><span class="menu-arrow">›</span></div>
+      <div class="menu-item" data-act="openSub" data-args='["shop"]'><span>电商门店资料</span><span class="menu-arrow">›</span></div>
       <div class="menu-item" data-act="openSub" data-args='["password"]'><span>修改密码</span><span class="menu-arrow">›</span></div>
       <div class="menu-item" data-act="logout" style="color:#C5221F"><span>退出登录</span><span class="menu-arrow">›</span></div>
     </div>
@@ -909,8 +909,6 @@ function renderShopProfile(pane) {
       <input id="shopPhone" class="inp" value="${escHtml(p.phone || '')}">
       <div class="form-label">一句话简介</div>
       <input id="shopIntro" class="inp" maxlength="120" value="${escHtml(p.intro || '')}">
-      <div class="form-label">已确认的会员到店优惠</div>
-      <div class="t-weak">${p.memberOffer ? escHtml(p.memberOffer) : '暂无已发布的会员优惠，请联系平台确认合作内容。'}<br>优惠由商家到店直接履行，门店端不能自行修改；如需调整请联系平台重新确认。</div>
       <button class="btn-primary btn-block" data-act="shopSave">保存门店主页</button>
     </div>
     <div class="card">

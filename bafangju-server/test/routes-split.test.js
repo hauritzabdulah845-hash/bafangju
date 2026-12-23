@@ -43,6 +43,7 @@ GET /api/admin/economics/preview
 GET /api/admin/leader-pool
 GET /api/admin/ops-slides
 GET /api/admin/level-config
+GET /api/admin/local-merchants
 GET /api/admin/merchant-applications
 GET /api/admin/merchants
 GET /api/admin/merchants/audit
@@ -95,6 +96,7 @@ GET /api/merchant/overview
 GET /api/merchant/products
 GET /api/merchant/withdraw/receiver
 GET /api/merchant/withdraw/status
+GET /api/local-merchant/profile
 GET /api/merchants/:id
 GET /api/merchants/nearby
 GET /api/messages
@@ -177,6 +179,10 @@ POST /api/admin/level-config
 POST /api/admin/login
 POST /api/admin/logout
 POST /api/admin/merchant-applications/review
+POST /api/admin/local-merchants/create
+POST /api/admin/local-merchants/reset-password
+POST /api/admin/local-merchants/status
+POST /api/admin/local-merchants/update
 POST /api/admin/merchants/create
 POST /api/admin/merchants/update
 POST /api/admin/merchants/bind-user
@@ -215,6 +221,9 @@ POST /api/ads/videos/:id/reward
 POST /api/ads/videos/:id/start
 POST /api/coupons/claim
 POST /api/merchant-entry/apply
+POST /api/local-merchant/login
+POST /api/local-merchant/logout
+POST /api/local-merchant/profile
 POST /api/merchant/adslots/book
 POST /api/merchant/bind-user
 POST /api/merchant/coupons/create
