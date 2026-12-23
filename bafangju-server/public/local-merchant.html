@@ -16,8 +16,10 @@
     <label>营业时间<input id="businessHours" maxlength="60" placeholder="09:00-21:00"></label>
     <label>门店地址<input id="address" maxlength="160"></label>
     <label>门店简介<textarea id="intro" maxlength="120" rows="3"></textarea></label>
-    <label>双方确认的到店优惠<div id="memberOffer" class="offer"></div></label>
-    <p class="note">优惠由商户按双方确认内容现场提供和履行；平台不参与定价、收款、券核销或结算。优惠文案调整请联系平台确认。</p>
+    <label>到店优惠比例 %（自己确定）<input id="discountPercent" type="number" min="0" max="100" step="1" placeholder="例如 20；留空或 0 表示未设置"></label>
+    <p class="note">填写后顾客在合作商户页看到「到店优惠 X%」（填 20 表示优惠 20%），保存后立即生效。</p>
+    <label>平台确认的优惠说明<div id="memberOffer" class="offer"></div></label>
+    <p class="note">优惠比例由商户自己确定并负责现场提供和履行；平台不参与定价、收款、券核销或结算。</p>
     <button id="saveBtn">保存门店资料</button><div id="profileError" class="error"></div>
   </section>
 </main><script src="/js/local-merchant.js"></script></body></html>

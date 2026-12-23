@@ -3,7 +3,7 @@ const api = require('../../utils/api');
 const { BASE_URL } = require('../../../config');
 Page({
   data: { loading: true, saving: false, uploading: false, error: '', id: '', name: '', category: '',
-    phone: '', businessHours: '', address: '', intro: '', memberOffer: '', coverUrl: '', coverPreview: '', gallery: [] },
+    phone: '', businessHours: '', address: '', intro: '', memberOffer: '', discountPercent: '', coverUrl: '', coverPreview: '', gallery: [] },
   onShow() {
     if (!wx.getStorageSync('localMerchantToken')) {
       wx.redirectTo({ url: '/subpkg-local/pages/login/login' });
@@ -16,7 +16,7 @@ Page({
     return api.get('/api/local-merchant/profile').then((p) => this.setData({
       id: p.id, name: p.name, category: p.category || '', phone: p.phone || '',
       businessHours: p.businessHours || '', address: p.address || '', intro: p.intro || '',
-      memberOffer: p.memberOffer || '', coverUrl: p.coverUrl || '',
+      memberOffer: p.memberOffer || '', discountPercent: p.discountPercent ? String(p.discountPercent) : '', coverUrl: p.coverUrl || '',
       coverPreview: p.coverUrl ? BASE_URL + p.coverUrl : '',
       gallery: (p.galleryUrls || []).map((url) => ({ url, preview: BASE_URL + url })), loading: false,
     })).catch((e) => {
@@ -66,6 +66,7 @@ Page({
       coverUrl: this.data.coverUrl, galleryUrls: this.data.gallery.map((x) => x.url),
       phone: this.data.phone.trim(), businessHours: this.data.businessHours.trim(),
       address: this.data.address.trim(), intro: this.data.intro.trim(),
+      discountPercent: this.data.discountPercent.trim(),
     }).then(() => wx.showToast({ title: '门店资料已保存', icon: 'success' }))
       .catch((e) => wx.showToast({ title: e.message || '保存失败', icon: 'none' }))
       .finally(() => this.setData({ saving: false }));

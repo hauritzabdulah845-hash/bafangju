@@ -80,3 +80,51 @@ test('旧到店优惠一次性迁移到 localMerchants 并从电商档案清除'
   assert.equal(db.merchants.get(legacy.id).memberOffer, '');
   assert.equal(localMerchant.importLegacyOffers(db), 0, '重复启动不可重复导入');
 });
+
+test('本地生活商户自设到店优惠比例：设置/修改/清空/非法拒绝/公开下发/审计', async () => {
+  const { merchant: shop } = localMerchant.adminCreate(db, {
+    name: '自设优惠比例门店', username: 'discount-shop', password: 'discount-pass-123',
+    category: '美业', operator: 'admin',
+  });
+  assert.equal(localMerchant.profile(shop).discountPercent, 0, '默认未设置');
+  assert.ok(!(await call('GET', '/api/partners')).data.items.some((x) => x.id === shop.id),
+    '无优惠文本且未设比例时不进公开名录');
+  const login = await call('POST', '/api/local-merchant/login', { username: 'discount-shop', password: 'discount-pass-123' });
+  assert.equal(login.status, 200);
+  const token = login.data.token;
+
+  const set = await call('POST', '/api/local-merchant/profile', { discountPercent: '20' }, token);
+  assert.equal(set.status, 200);
+  assert.equal(set.data.profile.discountPercent, 20);
+  const listed = (await call('GET', '/api/partners')).data.items.find((x) => x.id === shop.id);
+  assert.ok(listed, '只设比例、无优惠文本也应进公开名录');
+  assert.equal(listed.discountPercent, 20);
+  assert.equal(listed.memberOffer, '');
+
+  const modified = await call('POST', '/api/local-merchant/profile', { discountPercent: 15 }, token);
+  assert.equal(modified.data.profile.discountPercent, 15);
+
+  for (const bad of [101, -1, 12.5, 'abc', '1.5', true]) {
+    const rejected = await call('POST', '/api/local-merchant/profile', { discountPercent: bad }, token);
+    assert.equal(rejected.status, 400, `非法比例 ${JSON.stringify(bad)} 应拒绝`);
+    assert.match(rejected.data.error, /优惠比例/);
+  }
+  assert.equal((await call('GET', '/api/local-merchant/profile', undefined, token)).data.discountPercent, 15,
+    '非法提交不得改动已保存比例');
+
+  const audits = db.auditLogs.items.filter((a) => a.action === 'local_merchant.profile_update'
+    && a.actor === `local_merchant:${shop.id}`);
+  assert.ok(audits.some((a) => { const d = JSON.parse(a.detail);
+    return d.discountPercent === 20 && d.fields.includes('discountPercent'); }), '审计须记录字段名与比例值');
+
+  const cleared = await call('POST', '/api/local-merchant/profile', { discountPercent: '' }, token);
+  assert.equal(cleared.data.profile.discountPercent, 0, '留空清空为未设置');
+  assert.ok(!(await call('GET', '/api/partners')).data.items.some((x) => x.id === shop.id),
+    '清空后且无优惠文本应退出公开名录');
+
+  const adminSet = localMerchant.adminUpdate(db, { localMerchantId: shop.id, discountPercent: 10, operator: 'admin' });
+  assert.ok(adminSet.changed.includes('discountPercent'), '超管后台可改比例');
+  assert.equal(localMerchant.list(db).find((x) => x.id === shop.id).discountPercent, 10, '后台列表可见比例');
+  assert.throws(() => localMerchant.adminUpdate(db, { localMerchantId: shop.id, discountPercent: 200, operator: 'admin' }),
+    /优惠比例/);
+});

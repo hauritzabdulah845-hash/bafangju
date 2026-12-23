@@ -12,7 +12,7 @@ async function loadLocalMerchants() {
       <tr>
         <td>${escHtml(m.name)}<div class="muted">${escHtml(m.id)}</div></td>
         <td>${escHtml(m.category || '—')}<div class="muted">${escHtml(m.address || '—')}</div></td>
-        <td>${escHtml(m.memberOffer || '尚未发布优惠')}</td>
+        <td>${Number(m.discountPercent) > 0 ? `到店优惠 ${Number(m.discountPercent)}%` : ''}${m.memberOffer ? `<div class="muted">${escHtml(m.memberOffer)}</div>` : (Number(m.discountPercent) > 0 ? '' : '尚未发布优惠')}</td>
         <td>${escHtml(m.username || '未开通')}<div class="muted">${m.credentialReady ? '可登录' : '待设置密码'}</div></td>
         <td><span class="tag ${m.status === 'active' ? 'green' : 'danger'}">${m.status === 'active' ? '展示中' : '已停用'}</span></td>
         <td>
@@ -25,7 +25,7 @@ async function loadLocalMerchants() {
 }
 function clearLocalMerchantForm() {
   ['localMerchantId', 'lmName', 'lmUsername', 'lmPassword', 'lmCategory', 'lmPhone', 'lmHours',
-    'lmAddress', 'lmLat', 'lmLng', 'lmIntro', 'lmOffer'].forEach((id) => lmSet(id, ''));
+    'lmAddress', 'lmLat', 'lmLng', 'lmIntro', 'lmOffer', 'lmDiscountPercent'].forEach((id) => lmSet(id, ''));
   const button = document.querySelector('[data-act="saveLocalMerchant"]');
   if (button) button.textContent = '新增本地生活商户';
 }
@@ -36,6 +36,7 @@ function editLocalMerchant(id) {
   lmSet('lmPassword', ''); lmSet('lmCategory', m.category); lmSet('lmPhone', m.phone);
   lmSet('lmHours', m.businessHours); lmSet('lmAddress', m.address); lmSet('lmLat', m.lat); lmSet('lmLng', m.lng);
   lmSet('lmIntro', m.intro); lmSet('lmOffer', m.memberOffer);
+  lmSet('lmDiscountPercent', Number(m.discountPercent) > 0 ? m.discountPercent : '');
   document.querySelector('[data-act="saveLocalMerchant"]').textContent = '保存本地生活商户';
   document.getElementById('lmName').focus();
 }
@@ -46,7 +47,7 @@ async function saveLocalMerchant() {
     phone: lmValue('lmPhone'), businessHours: lmValue('lmHours'), address: lmValue('lmAddress'),
     lat: lmValue('lmLat') === '' ? null : Number(lmValue('lmLat')),
     lng: lmValue('lmLng') === '' ? null : Number(lmValue('lmLng')),
-    intro: lmValue('lmIntro'), memberOffer: lmValue('lmOffer'),
+    intro: lmValue('lmIntro'), memberOffer: lmValue('lmOffer'), discountPercent: lmValue('lmDiscountPercent'),
   };
   const password = lmValue('lmPassword');
   if (password) payload.password = password;

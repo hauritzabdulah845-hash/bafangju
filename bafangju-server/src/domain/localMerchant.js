@@ -1,7 +1,7 @@
 'use strict';
 
 /**
- * 本地生活商户域：仅维护门店展示与双方确认的到店优惠。
+ * 本地生活商户域：仅维护门店展示、平台确认的优惠文本与商户自设的到店优惠比例。
  * 与电商商家 merchants 完全分表、分账号、分 API；不接产品、订单、券核销、平台收费或结算。
  */
 const crypto = require('node:crypto');
@@ -9,8 +9,16 @@ const adminAuth = require('./adminAuth');
 const { audit } = require('../store');
 
 const PROFILE_FIELDS = ['name', 'contact', 'category', 'address', 'lat', 'lng', 'phone', 'intro',
-  'memberOffer', 'businessHours', 'coverUrl', 'galleryUrls'];
-const PUBLIC_PROFILE_FIELDS = ['coverUrl', 'galleryUrls', 'intro', 'businessHours', 'phone', 'address', 'lat', 'lng'];
+  'memberOffer', 'discountPercent', 'businessHours', 'coverUrl', 'galleryUrls'];
+// 商户自助可维护字段（discountPercent 为商户自设到店优惠比例，整数百分比，0=未设置）。
+const PUBLIC_PROFILE_FIELDS = ['coverUrl', 'galleryUrls', 'intro', 'businessHours', 'phone', 'address', 'lat', 'lng', 'discountPercent'];
+function discountPercent(input) {
+  if (input === null || input === undefined || (typeof input === 'string' && input.trim() === '')) return 0;
+  const n = typeof input === 'string' && /^\d+$/.test(input.trim()) ? Number(input.trim())
+    : typeof input === 'number' ? input : NaN;
+  if (!Number.isInteger(n) || n < 0 || n > 100) throw new Error('到店优惠比例须为 0 至 100 的整数百分比（0 表示未设置）');
+  return n;
+}
 const coord = (v, min, max, key) => {
   if (v === null || v === undefined || v === '') return null;
   const n = Number(v);
@@ -47,6 +55,7 @@ function sanitize(input = {}) {
     patch.coverUrl = url;
   }
   if (has('galleryUrls')) patch.galleryUrls = gallery(input.galleryUrls);
+  if (has('discountPercent')) patch.discountPercent = discountPercent(input.discountPercent);
   return patch;
 }
 function importLegacyOffers(db) {
@@ -60,7 +69,7 @@ function importLegacyOffers(db) {
     db.localMerchants.insert({
       name: old.name || '本地生活商户', contact: old.contact || '', category: old.category || '',
       address: old.address || '', lat: old.lat ?? null, lng: old.lng ?? null, phone: old.phone || '',
-      intro: old.intro || '', memberOffer: old.memberOffer || '', businessHours: old.businessHours || '',
+      intro: old.intro || '', memberOffer: old.memberOffer || '', discountPercent: 0, businessHours: old.businessHours || '',
       coverUrl: old.coverUrl || '', galleryUrls: Array.isArray(old.galleryUrls) ? old.galleryUrls : [],
       status: old.status === 'disabled' ? 'disabled' : 'active', username: '', passwordHash: '', token: '',
       legacySourceId: String(old.id), createdAt: old.createdAt || new Date().toISOString(),
@@ -73,11 +82,12 @@ function importLegacyOffers(db) {
   return imported;
 }
 function publicList(db) {
-  return db.localMerchants.where((m) => m.status === 'active' && String(m.memberOffer || '').trim())
+  return db.localMerchants.where((m) => m.status === 'active'
+      && (String(m.memberOffer || '').trim() || Number(m.discountPercent) > 0))
     .map((m) => ({
       id: m.id, name: m.name || '', category: m.category || '', address: m.address || '', phone: m.phone || '',
       coverUrl: m.coverUrl || '', intro: m.intro || '', businessHours: m.businessHours || '',
-      memberOffer: String(m.memberOffer || '').trim(),
+      memberOffer: String(m.memberOffer || '').trim(), discountPercent: Number(m.discountPercent) || 0,
     }))
     .sort((a, b) => a.category.localeCompare(b.category, 'zh-Hans') || a.name.localeCompare(b.name, 'zh-Hans'))
     .slice(0, 300);
@@ -86,7 +96,8 @@ function list(db) {
   return db.localMerchants.all().map((m) => ({
     id: m.id, name: m.name, contact: m.contact || '', category: m.category || '', address: m.address || '',
     lat: m.lat ?? null, lng: m.lng ?? null, phone: m.phone || '', intro: m.intro || '',
-    memberOffer: m.memberOffer || '', businessHours: m.businessHours || '', coverUrl: m.coverUrl || '',
+    memberOffer: m.memberOffer || '', discountPercent: Number(m.discountPercent) || 0,
+    businessHours: m.businessHours || '', coverUrl: m.coverUrl || '',
     galleryUrls: Array.isArray(m.galleryUrls) ? m.galleryUrls : [], status: m.status || 'active',
     username: m.username || '', credentialReady: !!m.passwordHash, lastLoginAt: m.lastLoginAt || null,
     createdAt: m.createdAt || null,
@@ -103,7 +114,7 @@ function adminCreate(db, input = {}) {
   if (!password) password = crypto.randomBytes(9).toString('base64url');
   if (password.length < 10 || password.length > 128) throw new Error('初始密码长度须为 10 至 128 位');
   const row = db.localMerchants.insert({
-    ...patch, username, passwordHash: adminAuth.hashPassword(password), token: '',
+    discountPercent: 0, ...patch, username, passwordHash: adminAuth.hashPassword(password), token: '',
     status: 'active', galleryUrls: patch.galleryUrls || [], createdAt: new Date().toISOString(),
     createdBy: String(input.operator || 'admin'),
   });
@@ -124,7 +135,9 @@ function adminUpdate(db, input = {}) {
     if (db.localMerchants.where((m) => m.username === username && m.id !== row.id).length) throw new Error('商户登录账号已存在');
     patch.username = username;
   }
-  const changed = Object.keys(patch).filter((k) => JSON.stringify(row[k] ?? '') !== JSON.stringify(patch[k]));
+  const changed = Object.keys(patch).filter((k) => k === 'discountPercent'
+    ? (Number(row[k]) || 0) !== patch[k]
+    : JSON.stringify(row[k] ?? '') !== JSON.stringify(patch[k]));
   if (!changed.length && !newPassword) return { merchant: row, changed, initialPassword: null };
   if (newPassword) {
     patch.passwordHash = adminAuth.hashPassword(newPassword);
@@ -133,7 +146,8 @@ function adminUpdate(db, input = {}) {
   }
   patch.updatedAt = new Date().toISOString();
   db.localMerchants.update(row.id, patch);
-  audit(db, input.operator || 'admin', 'local_merchant.update', { localMerchantId: row.id, fields: changed });
+  audit(db, input.operator || 'admin', 'local_merchant.update', { localMerchantId: row.id, fields: changed,
+    ...(changed.includes('discountPercent') ? { discountPercent: patch.discountPercent } : {}) });
   return { merchant: db.localMerchants.get(row.id), changed, initialPassword: newPassword || null }; 
 }
 function adminSetStatus(db, { localMerchantId, status, operator = 'admin' }) {
@@ -178,10 +192,12 @@ function updateOwnProfile(db, row, input = {}) {
   const patch = sanitize(Object.fromEntries(PUBLIC_PROFILE_FIELDS.filter((k) => input[k] !== undefined).map((k) => [k, input[k]])));
   if (!Object.keys(patch).length) throw new Error('没有需要更新的内容');
   db.localMerchants.update(row.id, { ...patch, updatedAt: new Date().toISOString() });
-  audit(db, `local_merchant:${row.id}`, 'local_merchant.profile_update', { fields: Object.keys(patch) });
+  audit(db, `local_merchant:${row.id}`, 'local_merchant.profile_update', { fields: Object.keys(patch),
+    ...(Object.hasOwn(patch, 'discountPercent') ? { discountPercent: patch.discountPercent } : {}) });
   return db.localMerchants.get(row.id);
 }
 function profile(row) {
-  return Object.fromEntries([...PROFILE_FIELDS, 'id', 'status', 'username'].map((k) => [k, row[k] ?? (k === 'lat' || k === 'lng' ? null : '')]));
+  return Object.fromEntries([...PROFILE_FIELDS, 'id', 'status', 'username'].map((k) => [k,
+    k === 'discountPercent' ? (Number(row[k]) || 0) : (row[k] ?? (k === 'lat' || k === 'lng' ? null : ''))]));
 }
 module.exports = { PROFILE_FIELDS, PUBLIC_PROFILE_FIELDS, sanitize, importLegacyOffers, publicList, list, adminCreate, adminUpdate, adminSetStatus, adminResetPassword, login, byToken, logout, updateOwnProfile, profile };

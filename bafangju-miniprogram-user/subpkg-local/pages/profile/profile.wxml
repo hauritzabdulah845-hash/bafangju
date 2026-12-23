@@ -15,8 +15,11 @@
     <view class="label">营业时间</view><input class="input" value="{{businessHours}}" data-key="businessHours" bindinput="onInput" placeholder="例如 09:00-21:00" />
     <view class="label">门店地址</view><input class="input" value="{{address}}" data-key="address" bindinput="onInput" placeholder="省市区 + 街道门牌" />
     <view class="label">简介</view><textarea class="input area" maxlength="120" value="{{intro}}" data-key="intro" bindinput="onInput" placeholder="介绍服务内容，最多 120 字" />
-    <view class="label">双方确认的到店优惠</view><view class="offer">{{memberOffer || '尚未发布优惠，请联系平台确认合作内容。'}}</view>
-    <view class="hint">优惠内容由平台按双方确认结果维护；商户负责现场提供和履行。本平台不参与定价、收款、券核销或结算。</view>
+    <view class="label">到店优惠比例（自己确定）</view>
+    <view class="percent-row"><input class="input percent" type="number" maxlength="3" value="{{discountPercent}}" data-key="discountPercent" bindinput="onInput" placeholder="例如 20" /><text class="percent-sign">%</text></view>
+    <view class="hint">填写后顾客在合作商户页看到「到店优惠 X%」（填 20 表示优惠 20%）；留空或填 0 表示未设置，不展示。保存后立即生效。</view>
+    <view class="label">平台确认的优惠说明</view><view class="offer">{{memberOffer || '暂无平台确认的优惠说明。'}}</view>
+    <view class="hint">优惠比例由商户自己确定并负责现场提供和履行；平台不参与定价、收款、券核销或结算。</view>
   </view>
   <button class="save" loading="{{saving}}" bindtap="save">保存门店资料</button>
   <button class="logout" bindtap="logout">退出本地生活商户端</button>

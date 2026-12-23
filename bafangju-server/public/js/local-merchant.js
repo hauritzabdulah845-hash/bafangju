@@ -20,7 +20,8 @@ function drawProfile() {
   $('businessHours').value = profile.businessHours || '';
   $('address').value = profile.address || '';
   $('intro').value = profile.intro || '';
-  $('memberOffer').textContent = profile.memberOffer || '暂无已确认并发布的到店优惠';
+  $('discountPercent').value = Number(profile.discountPercent) > 0 ? profile.discountPercent : '';
+  $('memberOffer').textContent = profile.memberOffer || '暂无平台确认的优惠说明';
   coverUrl = profile.coverUrl || '';
   $('coverPreview').src = coverUrl || '';
   $('coverPreview').hidden = !coverUrl;
@@ -80,7 +81,7 @@ $('saveBtn').addEventListener('click', async () => {
   try {
     const result = await api('/api/local-merchant/profile', 'POST', {
       coverUrl, galleryUrls, phone: $('phone').value.trim(), businessHours: $('businessHours').value.trim(),
-      address: $('address').value.trim(), intro: $('intro').value.trim(),
+      address: $('address').value.trim(), intro: $('intro').value.trim(), discountPercent: $('discountPercent').value.trim(),
     });
     profile = result.profile; drawProfile(); $('profileError').textContent = '门店资料已保存。';
   } catch (e) { $('profileError').textContent = e.message; }

@@ -28,8 +28,9 @@
         <text wx:if="{{item.category}}" class="category">{{item.category}}</text>
       </view>
       <view class="offer-label">会员到店优惠</view>
-      <view class="offer">{{item.memberOffer}}</view>
-      <button class="show-pass" size="mini" data-name="{{item.name}}" data-offer="{{item.memberOffer}}" bindtap="showMemberPass" loading="{{credentialLoading}}">出示八方聚会员凭证</button>
+      <view wx:if="{{item.discountPercent}}" class="offer">到店优惠 {{item.discountPercent}}%</view>
+      <view wx:if="{{item.memberOffer}}" class="offer">{{item.memberOffer}}</view>
+      <button class="show-pass" size="mini" data-name="{{item.name}}" data-offer="{{item.offerText}}" bindtap="showMemberPass" loading="{{credentialLoading}}">出示八方聚会员凭证</button>
       <view wx:if="{{item.intro}}" class="intro">{{item.intro}}</view>
       <view wx:if="{{item.businessHours}}" class="meta">营业时间：{{item.businessHours}}</view>
       <view wx:if="{{item.address}}" class="meta">地址：{{item.address}}</view>
@@ -38,7 +39,7 @@
   </view>
 
   <view wx:if="{{visible.length}}" class="disclaimer">
-    到店享受优惠前，请登录并点击“出示八方聚会员凭证”。优惠由商家按已确认内容直接提供和履行；平台不参与优惠定价或履约、不收取本次消费款、不做券核销或返利。适用条件以页面所示商家优惠为准。
+    到店享受优惠前，请登录并点击“出示八方聚会员凭证”。优惠比例由商家自己确定，优惠由商家直接提供和履行；平台不参与优惠定价或履约、不收取本次消费款、不做券核销或返利。适用条件以页面所示商家优惠为准。
   </view>
 
   <view wx:if="{{credentialVisible}}" class="pass-mask" catchtouchmove="noop" bindtap="closeMemberPass">

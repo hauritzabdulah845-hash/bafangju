@@ -22,6 +22,9 @@ Page({
         const items = (data.items || []).map((item) => ({
           ...item,
           cover: item.coverUrl ? BASE_URL + item.coverUrl : '',
+          discountPercent: Number(item.discountPercent) || 0,
+          offerText: [Number(item.discountPercent) > 0 ? `到店优惠 ${Number(item.discountPercent)}%` : '', item.memberOffer]
+            .filter(Boolean).join('；'),
         }));
         this.setData({ items, loading: false }, () => this.filter());
       })
@@ -39,7 +42,7 @@ Page({
   filter() {
     const keyword = String(this.data.keyword || '').trim().toLowerCase();
     const visible = !keyword ? this.data.items : this.data.items.filter((item) =>
-      `${item.name} ${item.category} ${item.address} ${item.memberOffer}`.toLowerCase().includes(keyword));
+      `${item.name} ${item.category} ${item.address} ${item.memberOffer} ${item.offerText}`.toLowerCase().includes(keyword));
     this.setData({ visible });
   },
 
