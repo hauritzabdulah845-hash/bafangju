@@ -43,8 +43,10 @@ test('安全批5①：自动打款 await 期间驳回/初审/线下登记/重复
   db._rewardTransferHook = () => { hookCalls += 1; return gate.promise; };
   const w = adReward.applyRewardWithdraw(db, { userId: 'w1', fen: 12000 });
   const paying = adReward.autoPayRewardWithdraw(db, { withdrawalId: w.withdrawal.id });
-  // 同步段已原子占用
-  assert.strictEqual(db.rewardWithdrawals.get(w.withdrawal.id).status, 'issuing');
+  // 同步段已原子占用并持久化在途状态（pending_confirm/submitting + payClaimId）
+  assert.strictEqual(db.rewardWithdrawals.get(w.withdrawal.id).status, 'pending_confirm');
+  assert.strictEqual(db.rewardWithdrawals.get(w.withdrawal.id).submissionState, 'submitting');
+  assert.ok(db.rewardWithdrawals.get(w.withdrawal.id).payClaimId);
   assert.throws(
     () => adReward.rejectRewardWithdraw(db, { withdrawalId: w.withdrawal.id, note: '风控驳回' }),
     /打款处理中.*不可驳回/,
@@ -60,7 +62,7 @@ test('安全批5①：自动打款 await 期间驳回/初审/线下登记/重复
     /打款处理中.*不可登记线下打款/,
   );
   const again = await adReward.autoPayRewardWithdraw(db, { withdrawalId: w.withdrawal.id });
-  assert.strictEqual(again.status, 'issuing', '重复自动打款幂等返回占用态');
+  assert.strictEqual(again.status, 'pending_confirm', '重复自动打款幂等返回在途态');
   assert.strictEqual(hookCalls, 1, '通道只调用一次');
   gate.resolve({ transferNo: 'WX202612230001' });
   const paid = await paying;
@@ -78,7 +80,8 @@ test('安全批5①：复核打款 await 期间第二次复核被拒，通道只
   let hookCalls = 0;
   db._rewardTransferHook = () => { hookCalls += 1; return gate.promise; };
   const paying = adReward.payRewardWithdraw(db, { withdrawalId: w.withdrawal.id, operator: 'admin_b', operatorId: 'uid_b' });
-  assert.strictEqual(db.rewardWithdrawals.get(w.withdrawal.id).status, 'issuing');
+  assert.strictEqual(db.rewardWithdrawals.get(w.withdrawal.id).status, 'pending_confirm');
+  assert.strictEqual(db.rewardWithdrawals.get(w.withdrawal.id).submissionState, 'submitting');
   await assert.rejects(
     () => adReward.payRewardWithdraw(db, { withdrawalId: w.withdrawal.id, operator: 'admin_c', operatorId: 'uid_c' }),
     /打款处理中.*不可重复打款/,
@@ -114,7 +117,7 @@ test('安全批5①：await 期间占用被外部改动（模拟人工改库已�
   assert.ok(db.auditLogs.items.some((a) => a.action === 'adReward.withdraw_pay_reconcile_alert'));
 });
 
-test('安全批5①：通道失败落定 failed 只退款一次（占用期间驳回被拒）', async () => {
+test('安全批5①：通道抛错落定 pending_confirm/unknown 不退款（可能已受理，占用期间驳回被拒）', async () => {
   const db = cashDb();
   const gate = deferred();
   db._rewardTransferHook = () => gate.promise;
@@ -126,9 +129,11 @@ test('安全批5①：通道失败落定 failed 只退款一次（占用期间�
   );
   gate.reject(new Error('通道超时'));
   const after = await paying;
-  assert.strictEqual(after.status, 'failed');
-  assert.strictEqual(db.users.get('w1').cashBalanceFen, 15000);
-  assert.strictEqual(db.cashLedger.where((l) => l.bizType === 'withdraw_fail_refund').length, 1);
+  // 提交结果不确定：保持待确认待查单，绝不退款（防微信已受理又退余额双付）
+  assert.strictEqual(after.status, 'pending_confirm');
+  assert.strictEqual(after.submissionState, 'unknown');
+  assert.strictEqual(db.users.get('w1').cashBalanceFen, 3000);
+  assert.strictEqual(db.cashLedger.where((l) => l.bizType === 'withdraw_fail_refund').length, 0);
 });
 
 // ---------- 5② 普通提现超时查单三路径 ----------

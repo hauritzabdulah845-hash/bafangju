@@ -59,7 +59,7 @@ test('历史同号账户封锁出款、收款绑定和余额展示，不猜测�
   assert.throws(() => withdraw.applyWithdraw(db, { userId: '1', fen: 50, idempotencyKey: 'k' }), /核对/);
   assert.throws(() => withdraw.bindReceiver(db, { userId: 'merchant:1', openid: openid2 }), /核对/);
   assert.throws(() => withdraw.confirmTransfer(db, { transferId: 't', userId: '1' }), /核对/);
-  assert.equal(withdraw.expireStaleTransfers(db).reviewCount, 1);
+  assert.equal((await withdraw.expireStaleTransfers(db)).reviewCount, 1);
   assert.equal(promotion.referralProfile(db, '1').balanceFen, null);
   assert.equal(promotion.promotionEarnings(db, '1').financialReview, true);
   db._transferProvider = { name: 'wechat', queryBill: async () => ({ state: 'SUCCESS', openid: openid1 }) };

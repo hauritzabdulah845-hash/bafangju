@@ -19,7 +19,7 @@ function setup() {
   return db;
 }
 
-test('财务暂停阻止新增提现、已批准发放及重试，但在途确认仍可推进', () => {
+test('财务暂停阻止新增提现、已批准发放及重试，但在途确认仍可推进', async () => {
   const db = setup();
   const request = withdraw.applyWithdraw(db, { userId: '1', fen: 100, idempotencyKey: 'before' }).request;
   db.switches.set('financialSafetyHold', true);
@@ -30,7 +30,7 @@ test('财务暂停阻止新增提现、已批准发放及重试，但在途确�
   assert.throws(() => transfer.retryFailedTransfers(db), /暂停/);
   assert.equal(withdraw.withdrawStatus(db, '1').withdrawEnabled, false);
   const t = db.withdrawTransfers.insert({ userId: '1', requestId: request.id, fen: 100, status: 'transferred_pending_confirm', confirmDeadline: 1 });
-  assert.equal(withdraw.expireStaleTransfers(db).paused, true);
+  assert.equal((await withdraw.expireStaleTransfers(db)).paused, true);
   assert.equal(t.status, 'transferred_pending_confirm');
   withdraw.confirmTransfer(db, { transferId: t.id, userId: '1' });
   assert.equal(t.status, 'confirmed');
@@ -49,7 +49,7 @@ test('财务暂停阻止排队、季度、团队长分红和奖励提现，失�
   assert.throws(() => adReward.applyRewardWithdraw(db, { userId: '1', fen: 100 }), /暂停/);
   await assert.rejects(adReward.autoPayRewardWithdraw(db, { withdrawalId: 'x' }), /暂停/);
   await assert.rejects(adReward.payRewardWithdraw(db, { withdrawalId: 'x' }), /暂停/);
-  assert.equal(adReward.expireRewardWithdrawals(db).paused, true);
+  assert.equal((await adReward.expireRewardWithdrawals(db)).paused, true);
   assert.equal(db.dividendPayouts.all().length, 0);
   assert.equal(db.quarterPayouts.all().length, 0);
 });
@@ -85,15 +85,16 @@ test('暂停不占当日分红与补发跑批幂等键，解除后能继续', ()
   jobs.runDailyJobsOnce(); assert.equal(payouts, 1); assert.equal(issued, 1);
 });
 
-test('真实转账仅超时不认定微信已退款，不退余额、不重发，待查单确认', () => {
+test('真实转账仅超时不认定微信已退款，不退余额、不重发，待查单确认', async () => {
   const db = setup();
   db._transferProvider = { name: 'wechat' };
   db.withdrawRequests.insert({ id: 'q', userId: '1', status: 'done', remainingFen: 0 });
   const t = db.withdrawTransfers.insert({ userId: '1', requestId: 'q', fen: 100, status: 'transferred_pending_confirm', confirmDeadline: 1 });
   db.users.get('1').cashBalanceFen = 0;
   const rw = db.rewardWithdrawals.insert({ userId: '1', fen: 100, status: 'pending_confirm', confirmDeadline: 1 });
-  assert.equal(withdraw.expireStaleTransfers(db).needsRemoteVerification, true);
-  assert.equal(adReward.expireRewardWithdrawals(db).needsRemoteVerification, true);
+  // 查单前置口径：无 queryBill 凭证时 blocked 不退回不重发（needsRemoteVerification 旧标记已被 blockedCount 取代）
+  assert.equal((await withdraw.expireStaleTransfers(db)).blockedCount, 1);
+  assert.equal((await adReward.expireRewardWithdrawals(db)).blockedCount, 1);
   assert.equal(t.status, 'transferred_pending_confirm');
   assert.equal(db.withdrawRequests.get('q').remainingFen, 0);
   assert.equal(rw.status, 'pending_confirm');

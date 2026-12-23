@@ -30,7 +30,7 @@ async function loadMembers() {
         <div class="muted" style="margin-left:38px;">ID ${escHtml(u.id)}${u.nickname && u.nickname !== u.displayName ? ' · ' + escHtml(u.nickname) : ''}${u.phoneMasked ? ' · ' + escHtml(u.phoneMasked) : ''}</div></td>
       <td>${u.inviteCode ? `<span class="tag blue">${escHtml(u.inviteCode)}</span>` : '<span class="muted">未生成</span>'}</td>
       <td>${u.inviter
-        ? `<a href="javascript:void(0)" data-act="showMember" data-id="${escHtml(u.inviter.id)}" style="color:var(--accent);text-decoration:none;">${escHtml(u.inviter.displayName)}</a><div class="muted">ID ${escHtml(u.inviter.id)}</div>`
+        ? `<a href="#" data-act="showMember" data-id="${escHtml(u.inviter.id)}" style="color:var(--accent);text-decoration:none;">${escHtml(u.inviter.displayName)}</a><div class="muted">ID ${escHtml(u.inviter.id)}</div>`
         : '<span class="tag orange">无上级</span>'}</td>
       <td><b>${u.directCount}</b> / ${u.indirectCount}</td>
       <td>${yuan(u.paidTotalFen)}<div class="muted">${u.orderCount} 单</div></td>
@@ -81,7 +81,7 @@ function mbMiniTable(head, rows, empty) {
   return `<table style="font-size:12px;"><thead><tr>${head.map((h) => `<th>${h}</th>`).join('')}</tr></thead><tbody>${rows.join('')}</tbody></table>`;
 }
 function mbPersonLink(p) {
-  return `<a href="javascript:void(0)" data-act="showMember" data-id="${escHtml(p.id)}" style="color:var(--accent);text-decoration:none;">${escHtml(p.displayName)}</a> <span class="muted">ID ${escHtml(p.id)}</span>${p.isMerchant ? ' <span class="tag green">商家</span>' : ''}${p.status === 'deleted' ? ' <span class="tag danger">已注销</span>' : ''}`;
+  return `<a href="#" data-act="showMember" data-id="${escHtml(p.id)}" style="color:var(--accent);text-decoration:none;">${escHtml(p.displayName)}</a> <span class="muted">ID ${escHtml(p.id)}</span>${p.isMerchant ? ' <span class="tag green">商家</span>' : ''}${p.status === 'deleted' ? ' <span class="tag danger">已注销</span>' : ''}`;
 }
 
 async function showMember(id) {

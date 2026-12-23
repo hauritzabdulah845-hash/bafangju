@@ -266,6 +266,96 @@ async function payFeeMonth() {
   loadAlliance();
 }
 
+async function syncMerchantThumb() {
+  const url = mmVal('mmCoverUrl');
+  const img = document.getElementById('mmCoverThumb');
+  img.style.display = url ? '' : 'none';
+  if (url) img.src = url;
+  renderMerchantPreview();
+}
+function pickMerchantFile(id) { document.getElementById(id).click(); }
+function viewMerchantImage(inputId) { viewUpload(mmVal(inputId)); }
+function clearMerchantImage(inputId, thumbId) {
+  mmSet(inputId, '');
+  if (thumbId) syncMerchantThumb();
+}
+function renderMerchantPreview() {
+  const el = document.getElementById('mmPreview');
+  if (!el) return;
+  const cover = mmVal('mmCoverUrl');
+  const tags = [mmVal('mmCategory'), mmVal('mmBusinessHours') && `营业 ${mmVal('mmBusinessHours')}`]
+    .filter(Boolean).map((t) => `<span class="phone-tag">${escHtml(t)}</span>`).join('');
+  el.innerHTML =
+    (cover ? `<img class="phone-hero" src="${escHtml(cover)}" alt="">` : '<div class="phone-hero-empty">暂无门头照</div>') +
+    `<div class="phone-card"><div class="phone-name">${escHtml(mmVal('mmName') || '商家名称')}</div>` +
+    (tags ? `<div class="phone-tags">${tags}</div>` : '') +
+    (mmVal('mmIntro') ? `<div class="phone-desc" style="margin-top:8px">${escHtml(mmVal('mmIntro'))}</div>` : '') +
+    (mmVal('mmAddress') ? `<div class="phone-desc" style="margin-top:8px">📍 ${escHtml(mmVal('mmAddress'))}</div>` : '') +
+    (mmVal('mmPhone') ? `<div class="phone-desc">📞 ${escHtml(mmVal('mmPhone'))}</div>` : '') +
+    '</div>';
+}
+/** 图片上传：门头照走公开安全上传，证照走私有上传（仅后台可看） */
+async function uploadMerchantImage(input, kind) {
+  const f = input.files && input.files[0];
+  input.value = '';
+  if (!f) return;
+  MM_UPLOADING += 1;
+  document.getElementById('mmSaveHint').textContent = '图片上传中…';
+  try {
+    const dataBase64 = await new Promise((res, rej) => {
+      const r = new FileReader();
+      r.onload = () => res(r.result); r.onerror = rej; r.readAsDataURL(f);
+    });
+    const r = await post(kind === 'cover' ? '/api/admin/upload' : '/api/admin/upload/private', { dataBase64 });
+    if (r.error || !r.url) return toast('上传失败：' + (r.error || '未知错误'), 'err');
+    if (kind === 'cover') { mmSet('mmCoverUrl', r.url); syncMerchantThumb(); }
+    else if (kind === 'license') mmSet('mmLicenseUrl', r.url);
+    else mmSet('mmShopImgUrl', r.url);
+    toast('图片已上传，保存后生效');
+  } catch (e) { toast('上传失败：' + e.message, 'err'); }
+  finally {
+    MM_UPLOADING -= 1;
+    if (!MM_UPLOADING) document.getElementById('mmSaveHint').textContent = '';
+  }
+}
+/** 保存：新增走 create（带完整资料+账号），编辑走 update（白名单资料字段） */
+async function saveMerchantModal() {
+  if (MM_UPLOADING) return toast('图片还在上传，请稍候', 'err');
+  const payload = {
+    name: mmVal('mmName'), contact: mmVal('mmContact'), category: mmVal('mmCategory'),
+    phone: mmVal('mmPhone'), address: mmVal('mmAddress'),
+    lat: mmVal('mmLat') === '' ? null : Number(mmVal('mmLat')),
+    lng: mmVal('mmLng') === '' ? null : Number(mmVal('mmLng')),
+    businessHours: mmVal('mmBusinessHours'), intro: mmVal('mmIntro'),
+    coverUrl: mmVal('mmCoverUrl'), licenseImgUrl: mmVal('mmLicenseUrl'), shopImgUrl: mmVal('mmShopImgUrl'),
+  };
+  if (!payload.name) return toast('商家名称必填', 'err');
+  const btn = document.getElementById('mmSaveBtn');
+  btn.disabled = true;
+  try {
+    if (MD_CURRENT_ID) {
+      const r = await post('/api/admin/merchants/update', { merchantId: MD_CURRENT_ID, ...payload });
+      if (r.error) return toast('保存失败：' + r.error, 'err');
+      toast(r.changed && r.changed.length ? '商家资料已保存' : '没有变更');
+      closeMerchantModal();
+    } else {
+      const r = await post('/api/admin/merchants/create', {
+        ...payload,
+        username: mmVal('mmUsername'), password: document.getElementById('mmPassword').value,
+        boundUserRef: mmVal('mmBoundUserRef'),
+      });
+      if (r.error) return toast('创建失败：' + r.error, 'err');
+      document.getElementById('mchCreateResult').textContent = '创建成功，凭据见弹窗。';
+      closeMerchantModal();
+      showSecret('商家账号创建成功', [
+        { label: '商家 ID', value: r.merchant.id },
+        { label: '登录账号', value: r.merchant.username },
+        { label: '初始密码', value: r.initialPassword },
+      ], '请把「登录账号 + 初始密码」通过安全渠道转交商家，并提醒首次登录后立即改密。\n电商商家登录入口：微信打开「八方聚」小程序 → 底部「我的」→「电商商家工作台」；电脑端也可用浏览器打开 /merchant.html 登录。');
+    }
+    loadMerchants();
+  } finally { btn.disabled = false; }
+}
 async function bindMerchantUser(id) {
   const ref = prompt('绑定用户账号：输入该用户的邀请码 / 用户ID / 手机号。一个用户只能绑一个商家；绑错可由总账号在商家详情里解绑后重绑。', '');
   if (ref === null || !ref.trim()) return;

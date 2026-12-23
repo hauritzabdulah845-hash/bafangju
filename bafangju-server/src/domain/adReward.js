@@ -475,6 +475,12 @@ function markPayoutReconcile(db, w, info) {
   return w;
 }
 
+
+/** 打款在途判定：占用态 issuing/reconciling，或已持久化 pending_confirm/submitting 且占用未释放。 */
+function isPayoutInFlight(w) {
+  return !!w && (['issuing', 'reconciling'].includes(w.status) || !!w.payClaimId || w.submissionState === 'submitting');
+}
+
 /** await 返回后终结打款：事务内复查占用，完好才执行 apply(w) 落终态/退款；占用已破转对账。 */
 function finalizeClaimedPayout(db, { withdrawalId, claimId, transferNo = '', apply }) {
   return db.transaction(() => {
@@ -800,7 +806,7 @@ async function approveRewardWithdraw(db, { withdrawalId, operator = 'admin', ope
     throw new Error('广告奖励提现功能已关闭，存量提现请走「登记线下打款 → 第二人复核」通道');
   }
   const w = db.rewardWithdrawals.get(String(withdrawalId));
-  if (w && ['issuing', 'reconciling'].includes(w.status)) throw new Error('提现单打款处理中（或对账中），不可初审');
+  if (isPayoutInFlight(w)) throw new Error('提现单打款处理中（或对账中），不可初审');
   if (!w || w.status !== 'pending_review') throw new Error('提现单状态不可初审');
   payableOf(db, w); // 初审即校验收款人/实名/金额口径，避免把不合规单推进到打款环节
   w.status = 'approved';
@@ -830,7 +836,7 @@ async function payRewardWithdraw(db, { withdrawalId, operator = 'admin', operato
     throw new Error('广告奖励提现功能已关闭，线上打款两步均不可用；存量请走线下打款复核通道');
   }
   const cur = db.rewardWithdrawals.get(String(withdrawalId));
-  if (cur && ['issuing', 'reconciling'].includes(cur.status)) {
+  if (isPayoutInFlight(cur)) {
     throw new Error('提现单打款处理中（或对账中），不可重复打款');
   }
   if (!cur || cur.status !== 'approved') throw new Error('仅「初审通过」的提现单可复核打款');
@@ -937,7 +943,7 @@ function rejectRewardWithdraw(db, { withdrawalId, note, operator = 'admin', oper
   }
   const w = db.rewardWithdrawals.get(String(withdrawalId));
   // 与打款互斥（安全批5①）：已占用打款中/对账中一律拒绝驳回，绝不先退款再到账
-  if (w && ['issuing', 'reconciling'].includes(w.status)) throw new Error('提现单打款处理中（或对账中），不可驳回；请待打款结果落定或查单对账后处置');
+  if (isPayoutInFlight(w)) throw new Error('提现单打款处理中（或对账中），不可驳回；请待打款结果落定或查单对账后处置');
   if (!w || w.status !== 'pending_review') throw new Error('提现单状态不可审核');
   if (!note) throw new Error('驳回必须填写原因');
   w.status = 'rejected';
@@ -972,7 +978,7 @@ function markOfflinePayout(db, { withdrawalId, voucherNo, paidAt, operator, oper
   if (!op) throw new Error('操作人必填');
   const w = db.rewardWithdrawals.get(String(withdrawalId));
   if (!w) throw new Error('提现单不存在');
-  if (['issuing', 'reconciling'].includes(w.status)) throw new Error('提现单打款处理中（或对账中），不可登记线下打款');
+  if (isPayoutInFlight(w)) throw new Error('提现单打款处理中（或对账中），不可登记线下打款');
   if (w.status !== 'pending_review') throw new Error('仅待审核的提现单可登记线下打款');
   const voucher = String(voucherNo || '').trim();
   if (!voucher) throw new Error('线下打款凭证号必填');

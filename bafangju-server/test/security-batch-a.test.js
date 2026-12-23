@@ -104,16 +104,16 @@ test('开关白名单：GET 只下发运营开关；合法开关可写且审计 
   assert.ok(!('contentSecurityBlockWords' in g.data.switches));
   assert.strictEqual(typeof g.data.switches.withdrawEnabled, 'boolean');
 
-  const beforeVal = appDb.switches.get('auditDowngrade');
+  const beforeVal = appDb.switches.get('queueDividendEnabled');
   const r = await api('/api/admin/switches', {
     method: 'POST', token: adminToken,
-    body: { key: 'auditDowngrade', value: !beforeVal, operator: 'forged-operator' },
+    body: { key: 'queueDividendEnabled', value: !beforeVal, operator: 'forged-operator' },
   });
   assert.strictEqual(r.status, 200);
   const row = appDb.auditLogs.items.filter((a) => a.action === 'switch.change').pop();
   assert.strictEqual(row.actor, 'admin', 'operator 必须取会话，忽略请求体伪造');
   await api('/api/admin/switches', {
-    method: 'POST', token: adminToken, body: { key: 'auditDowngrade', value: beforeVal },
+    method: 'POST', token: adminToken, body: { key: 'queueDividendEnabled', value: beforeVal },
   });
 });
 
