@@ -79,9 +79,20 @@ module.exports = function createDailyJobs(ctx) {
       maxSeats: db.switches.get('queueDividendDailySeats'),
       isUserActive: (userId, d) => svc.isUserActive(db, userId, d),
     }));
-    if (db.switches.get('financialSafetyHold') !== true) runStep('expireStaleTransfers', () => withdraw.expireStaleTransfers(db, { date: today }));
-    // 奖励提现待确认超时退回（拒审根因修复：与佣金链路 expire 同口径）
-    if (db.switches.get('financialSafetyHold') !== true) runStep('expireRewardWithdrawals', () => adReward.expireRewardWithdrawals(db, {}));
+    // 安全批5②：超时退回前须异步查单确认未打款，子步同步启动、异步完成（失败记告警审计，
+    // 单据保持待确认，次日跑批或管理员手动 expire 再查；不阻塞其余子步）。
+    // 财务安全暂停期间不启动任何出款相关子步，也不占用当日幂等键。
+    if (db.switches.get('financialSafetyHold') !== true) runStep('expireStaleTransfers', () => {
+      Promise.resolve(withdraw.expireStaleTransfers(db, { date: today }))
+        .catch((e) => audit(db, 'cron', 'daily_jobs_step_error', { date: today, step: 'expireStaleTransfers', error: e.message }));
+      return { started: true };
+    });
+    // 奖励提现待确认超时退回（拒审根因修复：与佣金链路 expire 同口径，同样先查单）
+    if (db.switches.get('financialSafetyHold') !== true) runStep('expireRewardWithdrawals', () => {
+      Promise.resolve(adReward.expireRewardWithdrawals(db, {}))
+        .catch((e) => audit(db, 'cron', 'daily_jobs_step_error', { date: today, step: 'expireRewardWithdrawals', error: e.message }));
+      return { started: true };
+    });
     if (db.switches.get('financialSafetyHold') !== true) runStep('withdrawIssue', () => {
       // 逐单隔离：一单发放失败不拖垮其余单；有失败则整步抛错，下分钟重试（已发单靠剩余额度幂等不重发）
       const errors = [];

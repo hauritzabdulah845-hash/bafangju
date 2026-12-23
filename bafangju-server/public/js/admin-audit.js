@@ -57,6 +57,8 @@ const AUDIT_META = {
   'withdraw.confirm': ['warn', '转账确认收款', 'pay'],
   'withdraw.done': ['warn', '提现发放完成', 'pay'],
   'withdraw.expire_refund': ['warn', '转账超时退回', 'pay'],
+  'withdraw.expire_blocked_alert': ['alert', '转账超时查单未确认未打款已拦截重发', 'pay'],
+  'withdraw.expire_reissue_error': ['alert', '转账超时退回后重发失败', 'pay'],
   'withdraw.submit_fail_refund': ['alert', '转账提交失败自动退回', 'pay'],
   'withdraw.bind_receiver': ['warn', '绑定收款人', 'pay'],
   'withdraw.bind_receiver_via': ['warn', '绑定收款人', 'pay'],
@@ -128,6 +130,9 @@ const AUDIT_META = {
   'adReward.withdraw_confirm': ['warn', '奖励提现确认收款', 'pay'],
   'adReward.withdraw_expire_refund': ['warn', '奖励提现确认超时退回', 'pay'],
   'adReward.withdraw_sync_failed': ['alert', '奖励提现查单失败退回', 'pay'],
+  'adReward.withdraw_pay_reconcile_alert': ['alert', '奖励提现打款占用异常转对账', 'pay'],
+  'adReward.withdraw_expire_query_failed_alert': ['alert', '奖励提现超时查单失败已拦截退回', 'pay'],
+  'adReward.withdraw_expire_query_pending_alert': ['alert', '奖励提现超时微信侧未终结已拦截退回', 'pay'],
   // 订单履约
   'order.ship': ['info', '订单发货', 'order'],
   'order.receive': ['info', '订单确认收货', 'order'],

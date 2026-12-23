@@ -1037,8 +1037,11 @@ module.exports = function register(app, ctx) {
     res.json({ ok: true, date, results });
   });
 
-  app.post('/api/admin/jobs/expire-transfers', (req, res) => {
-    res.json(withdraw.expireStaleTransfers(db, { date: req.body.date }));
+  app.post('/api/admin/jobs/expire-transfers', async (req, res) => {
+    try {
+      // 安全批5②：退回重发前异步查单确认未打款，查单失败/中间态不重发并告警（见 blockedCount）
+      res.json(await withdraw.expireStaleTransfers(db, { date: req.body.date }));
+    } catch (e) { res.status(400).json({ error: e.message }); }
   });
 
   // 转账提交失败重试跑批（补齐收款人 openid 后调用）

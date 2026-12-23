@@ -213,9 +213,11 @@ function wechatTransferProvider(cfg, fetchImpl) {
 }
 
 /** 开发/测试 provider：不提交真实资金（流水号带 RTMOCK 前缀，广告提现侧会拒绝记为已打款） */
-function mockTransferProvider() {
-  return {
+function mockTransferProvider(options = {}) {
+  const provider = {
     name: 'mock',
+    // 测试可注入查单状态：queryState 为字符串或 (outBillNo)=>状态/抛错函数（安全批5②三路径可测）
+    queryState: options.queryState,
     async submitTransfer({ transferNo }) {
       return {
         provider: 'mock',
@@ -225,9 +227,15 @@ function mockTransferProvider() {
         packageInfo: null,
       };
     },
-    async queryBill() { return { provider: 'mock' }; },
+    async queryBill({ outBillNo } = {}) {
+      const st = typeof provider.queryState === 'function'
+        ? await provider.queryState(outBillNo)
+        : provider.queryState;
+      return st ? { provider: 'mock', state: st, out_bill_no: outBillNo } : { provider: 'mock' };
+    },
     async queryBatch() { return { provider: 'mock' }; },
   };
+  return provider;
 }
 
 /** 生产未配置 provider：提交直接失败，绝不假装发放 */
@@ -280,20 +288,22 @@ async function syncTransferState(db, { transferId, userId } = {}) {
   if (t.status !== 'transferred_pending_confirm' || t.dispatchState === 'queued') return t;
   const remote = await provider.queryBill({ outBillNo: t.transferNo });
   const state = String((remote && remote.state) || '');
-  // 等待查单期间其他请求可能已完成该笔，不能重复推进或重复退回。
-  if (t.status !== 'transferred_pending_confirm') return t;
-  t.remoteState = state || t.remoteState;
+  // await 查单期间状态可能已被超时跑批/确认处置：复查后再终结，防重复退回重发（安全批5）
+  const cur = db.withdrawTransfers.get(t.id);
+  if (!cur || cur.status !== 'transferred_pending_confirm') return cur;
+  cur.remoteState = state || cur.remoteState;
   if (state === 'SUCCESS') {
-    return withdraw.confirmTransfer(db, { transferId: t.id, userId: t.userId });
+    return withdraw.confirmTransfer(db, { transferId: cur.id, userId: cur.userId });
   }
   if (state === 'FAIL' || state === 'CANCELLED') {
-    const { refundedToBalance, replay } = withdraw.expireOneTransfer(db, t);
-    if (!replay && !refundedToBalance) {
-      try { withdraw.issueQueuedWithdrawals(db, { requestId: t.requestId }); } catch (_) { /* 重发受限额/状态约束，跑批兜底 */ }
+    const { refundedToBalance, skipped, replay } = withdraw.expireOneTransfer(db, cur);
+    if (!refundedToBalance && !skipped && !replay) {
+      // 重发经 issueQueuedWithdrawals 复查开关/挂账/单笔与单日限额，受限时顺延跑批补发
+      try { withdraw.issueQueuedWithdrawals(db, { requestId: cur.requestId }); } catch (_) { /* 重发受限额/状态约束，跑批兜底 */ }
     }
-    return t;
+    return cur;
   }
-  return t; // ACCEPTED/PROCESSING/WAIT_USER_CONFIRM/TRANSFERING 等中间态：保持待确认
+  return cur; // ACCEPTED/PROCESSING/WAIT_USER_CONFIRM/TRANSFERING 等中间态：保持待确认
 }
 
 /** 仅查询微信，不修改转账、冻结或余额；供历史归属待核对单人工对账。 */
@@ -418,9 +428,17 @@ function attachIfConfigured(db, env = process.env) {
   return provider;
 }
 
-/** 重试提交失败的转账跑批（补录 receiverOpenid 后调用；重试前刷新最新收款绑定） */
-function retryFailedTransfers(db) {
+/**
+ * 重试提交失败的转账跑批（补录 receiverOpenid 后调用；重试前刷新最新收款绑定）。
+ * 安全批5②：重试即再次出款，逐笔复查——财务安全暂停、历史账目归属、提现开关、
+ * 商家人工审核、账户挂账、所属单状态、单笔/单日限额（按重试当日计）；
+ * 任一不满足只顺延不重试并说明原因。
+ * 重试成功受理后刷新确认截止时间与发放日，避免旧截止已过被超时跑批立即退回重发。
+ */
+function retryFailedTransfers(db, { now = Date.now(), date } = {}) {
   if (db.switches.get('financialSafetyHold') === true) throw new Error('财务安全暂停中，暂不可重试转账');
+  const bizdate = require('./bizdate');
+  const issueDate = date || bizdate.today();
   const failed = db.withdrawTransfers.where((t) => t.status === 'submit_failed');
   const results = [];
   for (const t of failed) {
@@ -431,21 +449,49 @@ function retryFailedTransfers(db) {
     // 历史重号且归属待核对的转账不得自动重发。
     try { require('./financialAccounts').assertUnambiguous(db, t.userId); }
     catch (_) { results.push({ transferId: t.id, retried: false, reason: '历史账目待核对' }); continue; }
-    // 刷新收款绑定（补录后重试的关键步骤）
-    const acc = db.earnings.get(t.userId);
-    if (require('./financialAccounts').merchantIdOf(t.userId) !== null) {
-      const req = db.withdrawRequests.get(t.requestId);
-      if (!req || req.status === 'rejected' || !req.merchantReviewedAt || !acc || acc.withdrawBlocked || (acc.debtFen || 0) > 0) {
-        results.push({ transferId: t.id, retried: false, reason: '商家申请待人工审核或存在挂账' }); continue;
-      }
+    if (db.switches.get('withdrawEnabled') !== true) {
+      results.push({ transferId: t.id, retried: false, reason: '提现通道维护中，顺延重试' }); continue;
     }
+    const req = db.withdrawRequests.get(t.requestId);
+    if (!req || req.status === 'rejected') {
+      results.push({ transferId: t.id, retried: false, reason: '所属提现单已驳回，不再重试' }); continue;
+    }
+    const acc = db.earnings.get(t.userId);
+    if (require('./financialAccounts').merchantIdOf(t.userId) !== null
+      && (!req.merchantReviewedAt || !acc || acc.withdrawBlocked || (acc.debtFen || 0) > 0)) {
+      results.push({ transferId: t.id, retried: false, reason: '商家申请待人工审核或存在挂账' }); continue;
+    }
+    if (acc && (acc.withdrawBlocked || (acc.debtFen || 0) > 0)) {
+      results.push({ transferId: t.id, retried: false, reason: '账户存在挂账，暂不可提现' }); continue;
+    }
+    const perTxn = db.switches.get('withdrawPerTxnLimitFen');
+    const dailyCap = db.switches.get('withdrawDailyLimitFen');
+    if (!Number.isInteger(perTxn) || perTxn <= 0 || t.fen > perTxn) {
+      results.push({ transferId: t.id, retried: false, reason: '超过单笔提现限额，不重试' }); continue;
+    }
+    if (!Number.isInteger(dailyCap) || dailyCap <= 0
+      || withdraw.dailyIssuedFen(db, t.userId, issueDate) + t.fen > dailyCap) {
+      results.push({ transferId: t.id, retried: false, reason: '当日提现额度不足，顺延重试' }); continue;
+    }
+    // 刷新收款绑定（补录后重试的关键步骤）
     t.receiverOpenid = (acc && acc.receiverOpenid) || null;
     t.receiverName = (acc && acc.receiverName) || null;
     if (!t.receiverOpenid) { results.push({ transferId: t.id, retried: false, reason: '缺收款人 openid' }); continue; }
     t.status = 'transferred_pending_confirm';
     t.submitError = null;
-    db._transferHook(t);
-    results.push({ transferId: t.id, retried: true });
+    t.issueDate = issueDate;
+    t.retriedAt = new Date(now).toISOString();
+    t.confirmDeadline = now + db.switches.get('transferConfirmTimeoutHours') * 3600 * 1000;
+    try {
+      db._transferHook(t);
+    } catch (e) {
+      // 同步抛错 = 确定未提交：恢复 submit_failed 可再重试，不卡待确认、不误退回
+      t.status = 'submit_failed';
+      t.submitError = String(e.message || e);
+      results.push({ transferId: t.id, retried: false, reason: `提交失败：${t.submitError}` });
+      continue;
+    }
+    results.push({ transferId: t.id, retried: true, confirmDeadline: t.confirmDeadline });
   }
   return results;
 }

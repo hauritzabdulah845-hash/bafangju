@@ -9,6 +9,7 @@ const test = require('node:test');
 const assert = require('node:assert');
 const { createStore } = require('../src/store');
 const withdraw = require('../src/domain/withdraw');
+const transfer = require('../src/domain/transfer');
 
 function fundUser(db, userId, balanceFen) {
   db.earnings.insert({ id: userId, balanceFen, frozenFen: 0 });
@@ -75,7 +76,7 @@ test('单日 2000 元上限：3000 元申请 → 当日 2000 元发放，1000 �
   assert.strictEqual(withdraw.dailyIssuedFen(db, 'u1', '2026-10-24'), 200000);
 });
 
-test('待确认收款超时：退回余额并自动重发（受日限额约束）', () => {
+test('待确认收款超时：退回余额并自动重发（受日限额约束）', async () => {
   const db = createStore();
   db.switches.set('withdrawEnabled', true);
   db.switches.set('withdrawPerTxnLimitFen', 50000);
@@ -90,7 +91,8 @@ test('待确认收款超时：退回余额并自动重发（受日限额约束�
   assert.strictEqual(db.withdrawTransfers.where((t) => t.status === 'transferred_pending_confirm').length, 3);
   // 超时退回
   const now = Date.now() + 73 * 3600 * 1000;
-  const result = withdraw.expireStaleTransfers(db, { now, date: '2026-10-27' });
+  db._transferProvider = transfer.mockTransferProvider(); // 安全批5②：超时退回前查单，mock 模拟微信关单
+  const result = await withdraw.expireStaleTransfers(db, { now, date: '2026-10-27' });
   assert.strictEqual(result.expiredFen, 150000);
   // 退回后自动重发成功（新日期额度充足）
   assert.strictEqual(db.withdrawTransfers.where((t) => t.status === 'transferred_pending_confirm').length, 3);
@@ -102,7 +104,7 @@ test('待确认收款超时：退回余额并自动重发（受日限额约束�
   assert.strictEqual(acc.withdrawFrozenFen, 0);
 });
 
-test('资金守恒：申请-退回-重发全程 余额+冻结+已确认 = 初始', () => {
+test('资金守恒：申请-退回-重发全程 余额+冻结+已确认 = 初始', async () => {
   const db = createStore();
   db.switches.set('withdrawEnabled', true);
   db.switches.set('withdrawPerTxnLimitFen', 50000);
@@ -111,7 +113,8 @@ test('资金守恒：申请-退回-重发全程 余额+冻结+已确认 = 初始
   const init = 80000;
   const { request } = withdraw.applyWithdraw(db, { userId: 'u1', fen: 80000, idempotencyKey: 'a6' });
   withdraw.approveWithdraw(db, { requestId: request.id, date: '2026-10-24' });
-  withdraw.expireStaleTransfers(db, { now: Date.now() + 100 * 3600 * 1000, date: '2026-10-28' });
+  db._transferProvider = transfer.mockTransferProvider();
+  await withdraw.expireStaleTransfers(db, { now: Date.now() + 100 * 3600 * 1000, date: '2026-10-28' });
   const acc = db.earnings.get('u1');
   // 高-4 按笔释放口径：冻结已含在途待确认笔，守恒式为 余额+冻结+已确认 = 初始
   const confirmed = db.withdrawTransfers.where((t) => t.userId === 'u1' && t.status === 'confirmed').reduce((s, t) => s + t.fen, 0);

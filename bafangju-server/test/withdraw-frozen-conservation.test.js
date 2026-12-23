@@ -9,6 +9,7 @@ const test = require('node:test');
 const assert = require('node:assert');
 const { createStore } = require('../src/store');
 const withdraw = require('../src/domain/withdraw');
+const transfer = require('../src/domain/transfer');
 
 function expectedFrozen(db, userId) {
   const remaining = db.withdrawRequests.where((r) => r.userId === userId)
@@ -24,7 +25,7 @@ function assertConserved(db, userId, step) {
   assert.strictEqual(acc.withdrawFrozenFen || 0, expectedFrozen(db, userId), `${step}：冻结应守恒`);
 }
 
-test('高-4：提600000首日发200000→超时退回重发至发完→全部确认，冻结全程守恒且归零', () => {
+test('高-4：提600000首日发200000→超时退回重发至发完→全部确认，冻结全程守恒且归零', async () => {
   const db = createStore();
   db.switches.set('withdrawPerTxnLimitFen', 50000);
   db.switches.set('withdrawDailyLimitFen', 200000);
@@ -42,7 +43,8 @@ test('高-4：提600000首日发200000→超时退回重发至发完→全部确
   for (const t of db.withdrawTransfers.where((x) => x.status === 'transferred_pending_confirm')) {
     t.confirmDeadline = Date.now() - 1000;
   }
-  withdraw.expireStaleTransfers(db, { now: Date.now(), date: '2026-12-02' });
+  db._transferProvider = transfer.mockTransferProvider(); // 安全批5②：查单后退回重发
+  await withdraw.expireStaleTransfers(db, { now: Date.now(), date: '2026-12-02' });
   assertConserved(db, 'u1', '超时退回重发后');
 
   // 后续两日发完剩余

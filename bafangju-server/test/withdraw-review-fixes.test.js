@@ -180,7 +180,8 @@ test('拒审修复：cash 待确认超时自动退回余额', async () => {
   const w = adReward.applyRewardWithdraw(db, { userId: u.id, fen: 1000 });
   await adReward.autoPayRewardWithdraw(db, { withdrawalId: w.withdrawal.id });
   assert.strictEqual(db.users.get(u.id).cashBalanceFen, 4000);
-  const r = adReward.expireRewardWithdrawals(db, { now: Date.now() + 25 * 3600 * 1000 });
+  db._transferProvider = transfer.mockTransferProvider(); // 安全批5②：退回前查单，mock 模拟关单
+  const r = await adReward.expireRewardWithdrawals(db, { now: Date.now() + 25 * 3600 * 1000 });
   assert.strictEqual(r.expiredCount, 1);
   const after = db.rewardWithdrawals.get(w.withdrawal.id);
   assert.strictEqual(after.status, 'failed');

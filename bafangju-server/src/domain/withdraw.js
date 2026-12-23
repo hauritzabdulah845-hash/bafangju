@@ -236,6 +236,15 @@ function issueQueuedWithdrawalsInner(db, { requestId, date }) {
   if (!Number.isInteger(perTxn) || perTxn <= 0) throw new Error(`单笔提现限额非法（${perTxn}），须为正整数分`);
   if (!Number.isInteger(dailyCap) || dailyCap <= 0) throw new Error(`单日提现限额非法（${dailyCap}），须为正整数分`);
   if (!Number.isInteger(minFen) || minFen <= 0) throw new Error(`最低提现限额非法（${minFen}），须为正整数分`);
+  // 安全批5②：每次发放（含超时重发、次日补发）复查开关与挂账——维护期/挂账期间只顺延不发放，
+  // 金额留在 remainingFen 与冻结内，开关恢复/挂账清零后跑批自动补发（单笔/单日限额在拆笔循环内复查）
+  if (switchVal(db, 'withdrawEnabled') !== true) {
+    return { issuedFen: 0, deferredFen: req.remainingFen, done: false, blockedReason: 'withdraw_disabled' };
+  }
+  const gateAcc = db.earnings.get(req.userId);
+  if (gateAcc && (gateAcc.withdrawBlocked || (gateAcc.debtFen || 0) > 0)) {
+    return { issuedFen: 0, deferredFen: req.remainingFen, done: false, blockedReason: 'debt_blocked' };
+  }
   let quota = dailyCap - dailyIssuedFen(db, req.userId, issueDate);
   let issuedFen = 0;
   let okFen = 0; // 实际提交成功（未同步失败退回）的金额，用于「已发起」通知口径
@@ -331,8 +340,10 @@ function expireOneTransfer(db, t) {
 }
 
 function expireOneTransferInner(db, t) {
+  t = db.withdrawTransfers.get(t.id) || t;
   financialAccounts.assertUnambiguous(db, t.userId);
-  if (t.status !== 'transferred_pending_confirm') return { refundedToBalance: false, replay: true };
+  // 安全批5②：查单 await 期间可能已被确认/处置，非待确认状态绝不重复退回重发
+  if (t.status !== 'transferred_pending_confirm') return { refundedToBalance: false, skipped: true, replay: true };
   t.status = 'expired_refunded';
   const req = db.withdrawRequests.get(t.requestId);
   if (req && req.status === 'rejected') {
@@ -359,32 +370,92 @@ function expireOneTransferInner(db, t) {
   return { refundedToBalance: false };
 }
 
-/** 超时退回跑批：待确认超时的转账退回"提现冻结"并自动重发（重发受当日限额约束，不足部分继续顺延） */
-function expireStaleTransfers(db, { now = Date.now(), date } = {}) {
-  // 暂停期间不能因本地超时假定微信已退回，更不能自动重发；在途单保留供微信查单。
-  if (switchVal(db, 'financialSafetyHold') === true) return { expiredCount: 0, expiredFen: 0, reissued: [], paused: true };
-  // 真实微信转账不能仅凭本地倒计时认定失败，否则可能已到账又退回或重发。
-  // 在途单保留待微信查单确认终态；开发模拟通道沿用本地超时模拟。
-  if (db._transferProvider && db._transferProvider.name === 'wechat') {
-    return { expiredCount: 0, expiredFen: 0, reissued: [], needsRemoteVerification: true };
+/**
+ * 超时退回跑批（安全批5②）：待确认超时的转账，退回重发前必须先向微信查单确认未打款。
+ * - 财务安全暂停：不查单、不退回、不重发，在途单保留供人工/微信查单；
+ * - 查单 SUCCESS（用户其实已确认）：本地置 confirmed 释放冻结，不退回、不重发；
+ * - 查单 FAIL/CANCELLED（确认未打款）：退回 remainingFen 并自动重发（重发复查开关/挂账/限额）；
+ * - 中间态（WAIT_USER_CONFIRM 等）/查单失败/无真实通道凭证：安全降级——不退回、不重发，
+ *   保持待确认并写告警审计，下轮跑批再查，杜绝「微信已付、本地又重发一笔」双付。
+ * - mock 通道（开发态无真钱）：查单无状态时模拟微信超时关单（CANCELLED）退回重发，保持可测；
+ *   mock 查单返回具体状态时按该状态处置，查单抛错同样降级不重发。
+ * - 历史账目归属待核对：跳过并计入 reviewCount，不自动处置。
+ * 并发跑批以 expireCheckingAt 占用单笔（5 分钟内不重复查单），终结前复查状态。
+ */
+async function expireStaleTransfers(db, { now = Date.now(), date } = {}) {
+  if (switchVal(db, 'financialSafetyHold') === true) {
+    return { expiredCount: 0, expiredFen: 0, confirmedCount: 0, blockedCount: 0, reissued: [], reviewCount: 0, paused: true };
   }
   const issueDate = date || bizdate.today();
-  let expiredFen = 0;
+  let expiredFen = 0; let expiredCount = 0; let confirmedCount = 0; let blockedCount = 0;
   const stale = db.withdrawTransfers.where((t) => t.status === 'transferred_pending_confirm' && t.confirmDeadline < now);
   const affectedRequests = new Set();
   const review = [];
   for (const t of stale) {
     try { financialAccounts.assertUnambiguous(db, t.userId); }
     catch (_) { review.push(t.id); continue; }
-    const { refundedToBalance } = expireOneTransfer(db, t);
-    expiredFen += t.fen;
-    if (!refundedToBalance) affectedRequests.add(t.requestId);
+    if (t.expireCheckingAt && now - t.expireCheckingAt < 5 * 60 * 1000) { blockedCount += 1; continue; }
+    t.expireCheckingAt = now; // 同步占用后再 await 查单，防并发跑批重复处置
+    let action; let state = ''; let blockReason = ''; let blockError = '';
+    const provider = db._transferProvider;
+    try {
+      if (provider && provider.name === 'mock') {
+        const remote = await provider.queryBill({ outBillNo: t.transferNo });
+        state = String((remote && remote.state) || 'CANCELLED');
+      } else if (provider && provider.name === 'wechat' && typeof provider.queryBill === 'function') {
+        const remote = await provider.queryBill({ outBillNo: t.transferNo });
+        if (remote && remote.code) throw new Error(`${remote.code} ${remote.message || ''}`.trim());
+        state = String((remote && remote.state) || '');
+        if (!state) throw new Error('查单未返回状态');
+      } else {
+        blockReason = 'no_channel';
+        blockError = '无真实转账通道凭证，无法查单确认未打款';
+      }
+    } catch (e) {
+      blockReason = 'query_failed';
+      blockError = String(e.message || e);
+    } finally {
+      t.expireCheckingAt = null;
+    }
+    if (!blockReason) {
+      if (state === 'SUCCESS') action = 'confirm';
+      else if (state === 'FAIL' || state === 'CANCELLED') action = 'expire';
+      else { blockReason = 'pending_state'; blockError = `微信侧状态 ${state}，尚未确认未打款`; }
+    }
+    if (blockReason) {
+      blockedCount += 1;
+      const cur = db.withdrawTransfers.get(t.id);
+      if (cur) cur.remoteState = state || cur.remoteState;
+      audit(db, 'system', 'withdraw.expire_blocked_alert', {
+        transferId: t.id, requestId: t.requestId, fen: t.fen, reason: blockReason, remoteState: state || null, error: blockError,
+      });
+      continue;
+    }
+    // await 查单期间用户可能已确认收款：终结前复查状态
+    const cur = db.withdrawTransfers.get(t.id);
+    if (!cur || cur.status !== 'transferred_pending_confirm') continue;
+    cur.remoteState = state;
+    if (action === 'confirm') {
+      confirmTransfer(db, { transferId: t.id, userId: t.userId });
+      confirmedCount += 1;
+      continue;
+    }
+    const { refundedToBalance, skipped } = expireOneTransfer(db, cur);
+    if (skipped) continue;
+    expiredCount += 1;
+    expiredFen += cur.fen;
+    if (!refundedToBalance) affectedRequests.add(cur.requestId);
   }
   const reissued = [];
   for (const requestId of affectedRequests) {
-    reissued.push(issueQueuedWithdrawals(db, { requestId, date: issueDate }));
+    try {
+      reissued.push(issueQueuedWithdrawals(db, { requestId, date: issueDate }));
+    } catch (e) {
+      audit(db, 'system', 'withdraw.expire_reissue_error', { requestId, error: String(e.message || e) });
+      reissued.push({ issuedFen: 0, deferredFen: null, done: false, blockedReason: 'reissue_error', error: String(e.message || e) });
+    }
   }
-  return { expiredCount: stale.length - review.length, expiredFen, reissued, reviewCount: review.length };
+  return { expiredCount, expiredFen, confirmedCount, blockedCount, reissued, reviewCount: review.length };
 }
 
 /** 提现单进度查询 */

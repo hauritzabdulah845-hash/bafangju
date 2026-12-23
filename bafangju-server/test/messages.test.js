@@ -56,7 +56,7 @@ test('分红顺延：不活跃跳过并发提醒，7 天内不重复', () => {
   assert.strictEqual(db.messages.where((m) => m.userId === 'u1' && m.type === 'dividend_deferred').length, 1);
 });
 
-test('提现结果：发起 / 完成 / 超时退回 三类消息', () => {
+test('提现结果：发起 / 完成 / 超时退回 三类消息', async () => {
   const db = setup();
   db.switches.set('withdrawEnabled', true);
   db.earnings.insert({ id: 'u1', balanceFen: 100000, frozenFen: 0, withdrawFrozenFen: 0 });
@@ -70,7 +70,8 @@ test('提现结果：发起 / 完成 / 超时退回 三类消息', () => {
   db.earnings.insert({ id: 'u2', balanceFen: 20000, frozenFen: 0, withdrawFrozenFen: 0 });
   const { request: r2 } = withdraw.applyWithdraw(db, { userId: 'u2', fen: 20000, idempotencyKey: 'w2' });
   withdraw.approveWithdraw(db, { requestId: r2.id, date: '2026-10-30' });
-  withdraw.expireStaleTransfers(db, { now: Date.now() + 100 * 3600 * 1000, date: '2026-11-03' });
+  db._transferProvider = require('../src/domain/transfer').mockTransferProvider();
+  await withdraw.expireStaleTransfers(db, { now: Date.now() + 100 * 3600 * 1000, date: '2026-11-03' });
   assert.ok(typesOf(db, 'u2').includes('withdraw_expired'));
 });
 

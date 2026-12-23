@@ -299,7 +299,7 @@ function cashInfo(db, userId, now = Date.now()) {
   const uid = String(userId);
   const u = db.users.get(uid) || {};
   const balanceFen = u.cashBalanceFen || 0;
-  const frozenFen = db.rewardWithdrawals.where((w) => w.userId === uid && ['pending_review', 'pending_offline', 'approved', 'issuing', 'pending_confirm'].includes(w.status))
+  const frozenFen = db.rewardWithdrawals.where((w) => w.userId === uid && ['pending_review', 'pending_offline', 'approved', 'issuing', 'pending_confirm', 'reconciling'].includes(w.status))
     .reduce((s, w) => s + w.fen, 0);
   const t1Ms = switchVal(db, 'adRewardTPlus1Hours') * 3600 * 1000;
   const recentGrantFen = db.cashLedger.where((l) => l.userId === uid && l.bizType === 'grant'
@@ -438,44 +438,103 @@ function applyRewardWithdraw(db, { userId, fen, idempotencyKey }) {
   return { withdrawal: req, replay };
 }
 
+
+/**
+ * 打款原子占用（安全批5①）：查状态 + 置 issuing 在同一同步段/事务内完成，
+ * 通道 await 期间单据处于 issuing，驳回/初审/线下登记/再次打款均被状态守卫拒绝，
+ * 杜绝「驳回退款与打款到账并存」「初审+复核与自动打款双打」竞态。
+ * claimId 标识本次占用；await 返回后终结前必须复查占用仍属本次（finalizeClaimedPayout），
+ * 若状态已被外部改动（人工改库等），不退款、不覆盖终态，转 reconciling 对账状态并告警审计，
+ * 冻结口径继续计入（cashInfo），防用户把已退款金额再次提现。
+ * 进程在 issuing 期间崩溃：单据停在 issuing 需人工按商户单号 RW<id> 查单对账后处置，不自动重打。
+ */
+function claimRewardPayout(db, { withdrawalId, fromStatuses, claimFields = {} }) {
+  return db.transaction(() => {
+    const w = db.rewardWithdrawals.get(String(withdrawalId));
+    if (!w || !fromStatuses.includes(w.status)) return null;
+    const claimId = crypto.randomUUID();
+    w.status = 'issuing';
+    w.payClaimId = claimId;
+    w.payingSince = nowISO();
+    Object.assign(w, claimFields);
+    return { w, claimId };
+  });
+}
+
+function markPayoutReconcile(db, w, info) {
+  w.reconcileNeeded = true;
+  w.reconcileReason = String(info.reason || 'payout_claim_broken').slice(0, 200);
+  w.reconcileAt = nowISO();
+  if (info.transferNo) w.reconcileTransferNo = String(info.transferNo);
+  // 已 paid/pending_confirm 说明另一路已完成出款，只留对账标记不改状态；
+  // 其余（rejected/failed/approved 等）转 reconciling 并继续冻结，待人工查单处置
+  if (!['paid', 'pending_confirm'].includes(w.status)) w.status = 'reconciling';
+  audit(db, 'system', 'adReward.withdraw_pay_reconcile_alert', {
+    withdrawalId: w.id, status: w.status, ...info,
+  });
+  return w;
+}
+
+/** await 返回后终结打款：事务内复查占用，完好才执行 apply(w) 落终态/退款；占用已破转对账。 */
+function finalizeClaimedPayout(db, { withdrawalId, claimId, transferNo = '', apply }) {
+  return db.transaction(() => {
+    const w = db.rewardWithdrawals.get(String(withdrawalId));
+    if (!w) throw new Error('提现单不存在');
+    const claimedState = w.status === 'issuing'
+      || (w.status === 'pending_confirm' && w.submissionState === 'submitting');
+    if (!claimedState || w.payClaimId !== claimId) {
+      markPayoutReconcile(db, w, { reason: 'payout_claim_broken', transferNo: transferNo || null, claimId });
+      return { reconciled: true, w };
+    }
+    w.payClaimId = '';
+    w.payingSince = '';
+    const value = apply(w);
+    return { reconciled: false, w, value };
+  });
+}
+
 /**
  * 自动打款（申请后由系统立即执行，无人工审核前置）：
- * - 通道已挂接且返回有效流水号 → paid（写终态流水 + 通知）；
- * - 通道未挂接 / 通道抛错 → failed 并退回余额（用户可重新申请，不卡「审核中」）；
- * - 通道未返回有效流水号 → 置 approved（reviewStage=auto）保留可重试，不退款防重复出款，
- *   管理员可用 payRewardWithdraw 复核重试（发起人为 system:auto，独立性校验照常）。
+ * - 原子占用 pending_review -> issuing，通道 await 期间驳回/初审/重复打款均被拒；
+ * - 调用通道前持久化 pending_confirm/submitting 与固定商户单号 RW<id>；
+ * - 通道未挂接（确定未提交）→ failed 并退回余额；
+ * - 通道抛错/未返回有效流水号（可能已受理）→ pending_confirm/unknown，
+ *   不退款、不重试，只能按原商户单号查单；
+ * - packageInfo 或微信非 SUCCESS → pending_confirm；直达 SUCCESS/无 packageInfo → paid。
  */
 async function autoPayRewardWithdraw(db, { withdrawalId }) {
   if (db.switches.get('financialSafetyHold') === true) throw new Error('财务安全暂停中，暂不可发放奖励提现');
-  const w = db.rewardWithdrawals.get(String(withdrawalId));
-  if (!w) throw new Error('提现单不存在');
-  if (w.status !== 'pending_review') return db.rewardWithdrawals.get(w.id);
-  const { paidFen } = payableOf(db, w);
-  w.reviewStage = 'auto';
-  w.reviewedBy = 'system:auto';
-  w.reviewedById = 'system';
-  w.reviewedAt = nowISO();
-  w.lastPayBy = 'system:auto';
-  w.lastPayById = 'system';
-  w.lastPayAttemptAt = nowISO();
-  w.lastPayAttempts = (w.lastPayAttempts || 0) + 1;
-  const failRefund = (reason, auditReason) => {
-    w.status = 'failed'; w.failReason = String(reason).slice(0, 200);
-    moveCash(db, w.userId, w.fen, 'withdraw_fail_refund', `rewardWithdraw:${w.id}`);
-    pushMsg(db, w.userId, 'reward_withdraw_result', '提现打款失败',
-      `打款失败：${w.failReason}，资金已退回余额，请稍后重试。`);
-    audit(db, actorRef('system', 'system:auto'), 'adReward.withdraw_auto_pay_failed', {
-      withdrawalId: w.id, status: w.status, failReason: w.failReason, reason: auditReason, refunded: true,
-    });
-    return db.rewardWithdrawals.get(w.id);
-  };
+  const cur = db.rewardWithdrawals.get(String(withdrawalId));
+  if (!cur) throw new Error('提现单不存在');
+  if (cur.status !== 'pending_review') return cur;
+  const { paidFen } = payableOf(db, cur);
+  const claim = claimRewardPayout(db, {
+    withdrawalId, fromStatuses: ['pending_review'],
+    claimFields: {
+      reviewStage: 'auto', reviewedBy: 'system:auto', reviewedById: 'system', reviewedAt: nowISO(),
+      lastPayBy: 'system:auto', lastPayById: 'system', lastPayAttemptAt: nowISO(),
+      lastPayAttempts: (cur.lastPayAttempts || 0) + 1,
+    },
+  });
+  if (!claim) return db.rewardWithdrawals.get(String(withdrawalId));
+  const { w, claimId } = claim;
+  const failRefund = (reason, auditReason) => finalizeClaimedPayout(db, {
+    withdrawalId: w.id, claimId,
+    apply: (row) => {
+      row.status = 'failed'; row.failReason = String(reason).slice(0, 200);
+      row.submissionState = '';
+      moveCash(db, row.userId, row.fen, 'withdraw_fail_refund', `rewardWithdraw:${row.id}`);
+      pushMsg(db, row.userId, 'reward_withdraw_result', '提现打款失败',
+        `打款失败：${row.failReason}，资金已退回余额，请稍后重试。`);
+      audit(db, actorRef('system', 'system:auto'), 'adReward.withdraw_auto_pay_failed', {
+        withdrawalId: row.id, status: row.status, failReason: row.failReason, reason: auditReason, refunded: true,
+      });
+    },
+  }).w;
   if (typeof db._rewardTransferHook !== 'function') {
     return failRefund('提现通道未就绪，请稍后重试', 'no_channel');
   }
-  const t = {
-    withdrawalId: w.id, userId: w.userId, fen: paidFen,
-    receiverName: w.realnameName,
-  };
+  const t = { withdrawalId: w.id, userId: w.userId, fen: paidFen, receiverName: w.realnameName };
   // 持久化在途状态和固定商户单号后才发起请求；出错不能认定微信未受理。
   w.status = 'pending_confirm';
   w.paidFen = paidFen;
@@ -484,54 +543,62 @@ async function autoPayRewardWithdraw(db, { withdrawalId }) {
   try {
     r = await db._rewardTransferHook(t);
   } catch (e) {
-    if (w.status !== 'pending_confirm') return db.rewardWithdrawals.get(w.id);
-    w.submissionState = 'unknown';
-    w.lastPayError = String(e.message || e).slice(0, 200);
-    audit(db, actorRef('system', 'system:auto'), 'adReward.withdraw_submit_unknown', { withdrawalId: w.id });
-    return db.rewardWithdrawals.get(w.id);
+    return finalizeClaimedPayout(db, {
+      withdrawalId: w.id, claimId,
+      apply: (row) => {
+        row.status = 'pending_confirm';
+        row.submissionState = 'unknown';
+        row.lastPayError = String(e.message || e).slice(0, 200);
+        audit(db, actorRef('system', 'system:auto'), 'adReward.withdraw_submit_unknown', { withdrawalId: row.id });
+      },
+    }).w;
   }
-  if (w.status !== 'pending_confirm') return db.rewardWithdrawals.get(w.id);
-  w.submissionState = 'submitted';
   const transferNo = r && r.transferNo ? String(r.transferNo).trim() : '';
   if (!transferNo || /^RTMOCK/i.test(transferNo)) {
-    w.status = 'pending_confirm';
-    w.submissionState = 'unknown';
-    w.lastPayError = '转账通道未返回有效流水号，须按原单号查单';
-    w.lastPayFailedAt = nowISO();
-    audit(db, actorRef('system', 'system:auto'), 'adReward.withdraw_auto_pay_failed', {
-      withdrawalId: w.id, status: 'pending_confirm', reason: 'invalid_transfer_no',
-      transferNo: transferNo || null, retryable: false,
-    });
-    return db.rewardWithdrawals.get(w.id);
+    return finalizeClaimedPayout(db, {
+      withdrawalId: w.id, claimId, transferNo,
+      apply: (row) => {
+        row.status = 'pending_confirm';
+        row.submissionState = 'unknown';
+        row.lastPayError = '转账通道未返回有效流水号，须按原单号查单';
+        row.lastPayFailedAt = nowISO();
+        audit(db, actorRef('system', 'system:auto'), 'adReward.withdraw_auto_pay_failed', {
+          withdrawalId: row.id, status: 'pending_confirm', reason: 'invalid_transfer_no',
+          transferNo: transferNo || null, retryable: false,
+        });
+      },
+    }).w;
   }
-  w.transferNo = transferNo;
-  w.paidFen = paidFen;
-  w.paidBy = 'system:auto';
-  w.paidById = 'system';
-  w.lastPayError = '';
-  // 拒审根因修复（cash 链路无确认入口）：通道返回 packageInfo = 微信用户确认收款模式，
-  // 必须置「待确认收款」并透传 packageInfo 供前端拉起官方确认页，确认后才记已到账；
-  // 无 packageInfo（直达模式）保持原 paid 口径。
   const packageInfo = r && r.packageInfo ? String(r.packageInfo) : '';
-  if (packageInfo || (db._transferProvider?.name === 'wechat' && r.state !== 'SUCCESS')) {
-    w.status = 'pending_confirm';
-    w.packageInfo = packageInfo;
-    w.confirmDeadline = Date.now() + switchVal(db, 'transferConfirmTimeoutHours') * 3600 * 1000;
-    pushMsg(db, w.userId, 'reward_withdraw_result', '提现待确认收款',
-      `¥${(paidFen / 100).toFixed(2)} 已通过商家转账发起，请在 ${switchVal(db, 'transferConfirmTimeoutHours')} 小时内到「我的奖励」提现记录中确认收款；实际结果以微信查单为准。`);
-    audit(db, actorRef('system', 'system:auto'), 'adReward.withdraw_auto_pay', {
-      withdrawalId: w.id, status: w.status, transferNo, paidFen,
-    });
-    return db.rewardWithdrawals.get(w.id);
-  }
-  w.status = 'paid'; w.reviewStage = 'paid'; w.paidAt = nowISO();
-  db.cashLedger.insert({ userId: w.userId, delta: 0, bizType: 'withdraw_paid', refId: `rewardWithdraw:${w.id}`, ts: nowISO() });
-  pushMsg(db, w.userId, 'reward_withdraw_result', '提现已打款',
-    `¥${(paidFen / 100).toFixed(2)} 已通过商家转账到账（单号 ${transferNo}），请注意查收。`);
-  audit(db, actorRef('system', 'system:auto'), 'adReward.withdraw_auto_pay', {
-    withdrawalId: w.id, status: w.status, transferNo, paidFen,
-  });
-  return db.rewardWithdrawals.get(w.id);
+  return finalizeClaimedPayout(db, {
+    withdrawalId: w.id, claimId, transferNo,
+    apply: (row) => {
+      row.transferNo = transferNo;
+      row.paidFen = paidFen;
+      row.paidBy = 'system:auto';
+      row.paidById = 'system';
+      row.lastPayError = '';
+      row.submissionState = 'submitted';
+      if (packageInfo || (db._transferProvider?.name === 'wechat' && r.state !== 'SUCCESS')) {
+        row.status = 'pending_confirm';
+        row.packageInfo = packageInfo;
+        row.confirmDeadline = Date.now() + switchVal(db, 'transferConfirmTimeoutHours') * 3600 * 1000;
+        pushMsg(db, row.userId, 'reward_withdraw_result', '提现待确认收款',
+          `¥${(paidFen / 100).toFixed(2)} 已通过商家转账发起，请在 ${switchVal(db, 'transferConfirmTimeoutHours')} 小时内到「我的奖励」提现记录中确认收款；实际结果以微信查单为准。`);
+        audit(db, actorRef('system', 'system:auto'), 'adReward.withdraw_auto_pay', {
+          withdrawalId: row.id, status: row.status, transferNo, paidFen,
+        });
+        return;
+      }
+      row.status = 'paid'; row.reviewStage = 'paid'; row.paidAt = nowISO();
+      db.cashLedger.insert({ userId: row.userId, delta: 0, bizType: 'withdraw_paid', refId: `rewardWithdraw:${row.id}`, ts: nowISO() });
+      pushMsg(db, row.userId, 'reward_withdraw_result', '提现已打款',
+        `¥${(paidFen / 100).toFixed(2)} 已通过商家转账到账（单号 ${transferNo}），请注意查收。`);
+      audit(db, actorRef('system', 'system:auto'), 'adReward.withdraw_auto_pay', {
+        withdrawalId: row.id, status: row.status, transferNo, paidFen,
+      });
+    },
+  }).w;
 }
 
 /** 用户确认收款（cash 链路）：pending_confirm → paid，写终态流水+通知（与佣金链路 confirmTransfer 同口径） */
@@ -539,7 +606,9 @@ function confirmRewardWithdraw(db, { withdrawalId, userId }) {
   const w = db.rewardWithdrawals.get(String(withdrawalId));
   if (!w) throw new Error('提现单不存在');
   if (userId && w.userId !== String(userId)) throw new Error('无权操作该提现单');
-  if (w.status !== 'pending_confirm') throw new Error('提现单状态不可确认');
+  if (w.status !== 'pending_confirm' || w.payClaimId || w.submissionState === 'submitting') {
+    throw new Error('提现单状态不可确认');
+  }
   w.status = 'paid'; w.reviewStage = 'paid'; w.paidAt = nowISO();
   db.cashLedger.insert({ userId: w.userId, delta: 0, bizType: 'withdraw_paid', refId: `rewardWithdraw:${w.id}`, ts: nowISO() });
   pushMsg(db, w.userId, 'reward_withdraw_result', '提现已到账',
@@ -548,21 +617,72 @@ function confirmRewardWithdraw(db, { withdrawalId, userId }) {
   return db.rewardWithdrawals.get(w.id);
 }
 
-/** 待确认超时退回跑批：pending_confirm 超确认时限 → failed 并退回余额（与佣金链路 expire 同口径） */
-function expireRewardWithdrawals(db, { now = Date.now() } = {}) {
-  if (db.switches.get('financialSafetyHold') === true) return { expiredCount: 0, paused: true };
-  // 微信真实转账须查到 FAIL/CANCELLED 才退回，不凭本地超时直接加回余额。
-  if (db._transferProvider && db._transferProvider.name === 'wechat') return { expiredCount: 0, needsRemoteVerification: true };
-  const stale = db.rewardWithdrawals.where((w) => w.status === 'pending_confirm' && w.confirmDeadline && w.confirmDeadline < now);
-  for (const w of stale) {
-    w.status = 'failed';
-    w.failReason = '确认收款超时，金额已退回余额';
-    moveCash(db, w.userId, w.fen, 'withdraw_expire_refund', `rewardWithdraw:${w.id}`);
-    pushMsg(db, w.userId, 'reward_withdraw_result', '提现确认超时已退回',
-      `¥${(w.fen / 100).toFixed(2)} 因超时未确认收款已自动退回余额，可重新申请提现。`);
-    audit(db, 'system', 'adReward.withdraw_expire_refund', { withdrawalId: w.id, fen: w.fen });
+/**
+ * 待确认超时退回跑批（安全批5②同口径）：pending_confirm 超确认时限后，
+ * 退回余额前必须先向微信查单确认未打款——SUCCESS 转已到账不退回；
+ * FAIL/CANCELLED 才退回；中间态/查单失败/无真实通道时不退回、保持待确认并写告警审计，
+ * 下轮跑批或管理员查单再处置，杜绝「微信已到账、本地又退回余额」的双付。
+ * 财务安全暂停期间不查单、不退回。mock 通道（开发态无真钱）查单无状态时按未打款退回。
+ * 返回 { expiredCount, confirmedCount, blockedCount }。
+ */
+async function expireRewardWithdrawals(db, { now = Date.now() } = {}) {
+  if (db.switches.get('financialSafetyHold') === true) {
+    return { expiredCount: 0, confirmedCount: 0, blockedCount: 0, paused: true };
   }
-  return { expiredCount: stale.length };
+  const stale = db.rewardWithdrawals.where((w) => w.status === 'pending_confirm' && !w.payClaimId && w.submissionState !== 'submitting' && w.confirmDeadline && w.confirmDeadline < now);
+  let expiredCount = 0; let confirmedCount = 0; let blockedCount = 0;
+  for (const w of stale) {
+    const provider = db._transferProvider;
+    let state = '';
+    if (provider && provider.name === 'mock') {
+      try { state = String(((await provider.queryBill({ outBillNo: `RW${w.id}` })) || {}).state || ''); } catch (_) { state = ''; }
+      if (!state) state = 'CANCELLED'; // mock 无真钱：模拟微信超时关单
+    } else if (provider && provider.name === 'wechat' && typeof provider.queryBill === 'function') {
+      try {
+        const remote = await provider.queryBill({ outBillNo: `RW${w.id}` });
+        state = String((remote && remote.state) || '');
+        if (remote && remote.code) throw new Error(`${remote.code} ${remote.message || ''}`.trim());
+      } catch (e) {
+        blockedCount += 1;
+        audit(db, 'system', 'adReward.withdraw_expire_query_failed_alert', {
+          withdrawalId: w.id, fen: w.fen, error: String(e.message || e),
+        });
+        continue;
+      }
+    } else {
+      blockedCount += 1;
+      audit(db, 'system', 'adReward.withdraw_expire_query_failed_alert', {
+        withdrawalId: w.id, fen: w.fen, error: '无真实转账通道凭证，无法查单确认未打款，不自动退回',
+      });
+      continue;
+    }
+    // await 查单期间用户可能已确认收款：终结前复查状态（事务内同步段）
+    const outcome = db.transaction(() => {
+      const row = db.rewardWithdrawals.get(w.id);
+      if (!row || row.status !== 'pending_confirm') return 'skipped';
+      row.remoteState = state || row.remoteState;
+      if (state === 'SUCCESS') return 'success';
+      if (state !== 'FAIL' && state !== 'CANCELLED') return 'blocked';
+      row.status = 'failed';
+      row.failReason = '确认收款超时，金额已退回余额';
+      moveCash(db, row.userId, row.fen, 'withdraw_expire_refund', `rewardWithdraw:${row.id}`);
+      pushMsg(db, row.userId, 'reward_withdraw_result', '提现确认超时已退回',
+        `¥${(row.fen / 100).toFixed(2)} 因超时未确认收款已自动退回余额，可重新申请提现。`);
+      audit(db, 'system', 'adReward.withdraw_expire_refund', { withdrawalId: row.id, fen: row.fen, remoteState: state });
+      return 'expired';
+    });
+    if (outcome === 'expired') expiredCount += 1;
+    else if (outcome === 'success') {
+      confirmRewardWithdraw(db, { withdrawalId: w.id, userId: w.userId });
+      confirmedCount += 1;
+    } else if (outcome === 'blocked') {
+      blockedCount += 1;
+      audit(db, 'system', 'adReward.withdraw_expire_query_pending_alert', {
+        withdrawalId: w.id, fen: w.fen, remoteState: state,
+      });
+    }
+  }
+  return { expiredCount, confirmedCount, blockedCount };
 }
 
 /**
@@ -577,7 +697,7 @@ async function syncRewardWithdrawState(db, { withdrawalId, userId } = {}) {
   const w = db.rewardWithdrawals.get(String(withdrawalId));
   if (!w) throw new Error('提现单不存在');
   if (userId && w.userId !== String(userId)) throw new Error('无权操作该提现单');
-  if (w.status !== 'pending_confirm') return w;
+  if (w.status !== 'pending_confirm' || w.payClaimId || w.submissionState === 'submitting') return w;
   const remote = await provider.queryBill({ outBillNo: `RW${w.id}` });
   const state = String((remote && remote.state) || '');
   return db.transaction(() => {
@@ -680,6 +800,7 @@ async function approveRewardWithdraw(db, { withdrawalId, operator = 'admin', ope
     throw new Error('广告奖励提现功能已关闭，存量提现请走「登记线下打款 → 第二人复核」通道');
   }
   const w = db.rewardWithdrawals.get(String(withdrawalId));
+  if (w && ['issuing', 'reconciling'].includes(w.status)) throw new Error('提现单打款处理中（或对账中），不可初审');
   if (!w || w.status !== 'pending_review') throw new Error('提现单状态不可初审');
   payableOf(db, w); // 初审即校验收款人/实名/金额口径，避免把不合规单推进到打款环节
   w.status = 'approved';
@@ -708,27 +829,36 @@ async function payRewardWithdraw(db, { withdrawalId, operator = 'admin', operato
   if (switchVal(db, 'adRewardEnabled') !== true) {
     throw new Error('广告奖励提现功能已关闭，线上打款两步均不可用；存量请走线下打款复核通道');
   }
-  const w = db.rewardWithdrawals.get(String(withdrawalId));
-  if (!w || w.status !== 'approved') throw new Error('仅「初审通过」的提现单可复核打款');
+  const cur = db.rewardWithdrawals.get(String(withdrawalId));
+  if (cur && ['issuing', 'reconciling'].includes(cur.status)) {
+    throw new Error('提现单打款处理中（或对账中），不可重复打款');
+  }
+  if (!cur || cur.status !== 'approved') throw new Error('仅「初审通过」的提现单可复核打款');
   // 历史数据保护：旧流程的 approved 可能已调用过通道但未落流水，禁止新流程直接再打一次；
   // auto 为自动打款未拿到有效流水号的保留单，允许管理员复核重试
-  if (!['first', 'auto'].includes(w.reviewStage)) {
+  if (!['first', 'auto'].includes(cur.reviewStage)) {
     throw new Error('该单为历史「已通过」数据，可能已出款且流水未知，禁止直接复核打款；请人工核对后处理');
   }
   assertIndependentReviewer(db, {
     reviewerId: operatorId, reviewerName: operator,
-    initiatorId: w.reviewedById, initiatorName: w.reviewedBy,
+    initiatorId: cur.reviewedById, initiatorName: cur.reviewedBy,
     initiatorLabel: '初审人',
   });
   if (typeof db._rewardTransferHook !== 'function') {
     throw new Error('未配置真实转账通道，禁止标记为已打款（请先接入商家转账或走线下打款流程）');
   }
-  const { paidFen } = payableOf(db, w);
-  w.lastPayBy = operator;
-  w.lastPayById = String(operatorId || '');
-  w.lastPayAttemptAt = nowISO();
-  w.lastPayAttempts = (w.lastPayAttempts || 0) + 1;
-
+  const { paidFen } = payableOf(db, cur);
+  const initiator = cur.reviewedBy;
+  // 原子占用 approved -> issuing：await 通道期间驳回/再次复核/线下登记均被拒（安全批5①）
+  const claim = claimRewardPayout(db, {
+    withdrawalId, fromStatuses: ['approved'],
+    claimFields: {
+      lastPayBy: operator, lastPayById: String(operatorId || ''),
+      lastPayAttemptAt: nowISO(), lastPayAttempts: (cur.lastPayAttempts || 0) + 1,
+    },
+  });
+  if (!claim) throw new Error('提现单打款处理中（或对账中），不可重复打款');
+  const { w, claimId } = claim;
   const t = {
     withdrawalId: w.id, userId: w.userId, fen: paidFen,
     receiverName: w.realnameName,
@@ -740,53 +870,64 @@ async function payRewardWithdraw(db, { withdrawalId, operator = 'admin', operato
   try {
     r = await db._rewardTransferHook(t);
   } catch (e) {
-    if (w.status !== 'pending_confirm') return db.rewardWithdrawals.get(w.id);
-    w.submissionState = 'unknown';
-    w.lastPayError = String(e.message || e).slice(0, 200);
-    audit(db, actorRef(operatorId, operator), 'adReward.withdraw_submit_unknown', { withdrawalId: w.id });
-    return db.rewardWithdrawals.get(w.id);
+    return finalizeClaimedPayout(db, {
+      withdrawalId: w.id, claimId,
+      apply: (row) => {
+        row.status = 'pending_confirm';
+        row.submissionState = 'unknown';
+        row.lastPayError = String(e.message || e).slice(0, 200);
+        audit(db, actorRef(operatorId, operator), 'adReward.withdraw_submit_unknown', { withdrawalId: row.id });
+      },
+    }).w;
   }
-  if (w.status !== 'pending_confirm') return db.rewardWithdrawals.get(w.id);
-  w.submissionState = 'submitted';
   const transferNo = r && r.transferNo ? String(r.transferNo).trim() : '';
   if (!transferNo || /^RTMOCK/i.test(transferNo)) {
-    // 已可能受理，只允许按固定商户单号查单。
-    w.submissionState = 'unknown';
-    w.lastPayError = '转账通道未返回有效流水号，须按原单号查单';
-    w.lastPayFailedAt = nowISO();
-    audit(db, actorRef(operatorId, operator), 'adReward.withdraw_pay_failed', {
-      withdrawalId: w.id, status: 'pending_confirm', reason: 'invalid_transfer_no',
-      transferNo: transferNo || null, retryable: false,
-    });
-    return db.rewardWithdrawals.get(w.id);
+    return finalizeClaimedPayout(db, {
+      withdrawalId: w.id, claimId, transferNo,
+      apply: (row) => {
+        row.status = 'pending_confirm';
+        row.submissionState = 'unknown';
+        row.lastPayError = '转账通道未返回有效流水号，须按原单号查单';
+        row.lastPayFailedAt = nowISO();
+        audit(db, actorRef(operatorId, operator), 'adReward.withdraw_pay_failed', {
+          withdrawalId: row.id, status: 'pending_confirm', reason: 'invalid_transfer_no',
+          transferNo: transferNo || null, retryable: false,
+        });
+      },
+    }).w;
   }
-  w.transferNo = transferNo;
-  w.paidFen = paidFen;
-  w.paidBy = operator;
-  w.paidById = String(operatorId || '');
-  w.lastPayError = '';
   // 拒审根因修复：与自动打款同口径——有 packageInfo 置「待确认收款」，确认后才记已到账
   const packageInfo = r && r.packageInfo ? String(r.packageInfo) : '';
-  if (packageInfo || (db._transferProvider?.name === 'wechat' && r.state !== 'SUCCESS')) {
-    w.status = 'pending_confirm';
-    w.packageInfo = packageInfo;
-    w.confirmDeadline = Date.now() + switchVal(db, 'transferConfirmTimeoutHours') * 3600 * 1000;
-    pushMsg(db, w.userId, 'reward_withdraw_result', '提现待确认收款',
-      `¥${(paidFen / 100).toFixed(2)} 已通过商家转账发起，请在 ${switchVal(db, 'transferConfirmTimeoutHours')} 小时内到「我的奖励」提现记录中确认收款；实际结果以微信查单为准。`);
-    audit(db, actorRef(operatorId, operator), 'adReward.withdraw_pay', {
-      withdrawalId: w.id, status: w.status, transferNo, paidFen, initiator: w.reviewedBy,
-    });
-    return db.rewardWithdrawals.get(w.id);
-  }
-  w.status = 'paid'; w.reviewStage = 'paid'; w.paidAt = nowISO();
-  // 终态流水（delta=0 仅作标记）：与申请时的冻结流水共同构成本单完整资金轨迹
-  db.cashLedger.insert({ userId: w.userId, delta: 0, bizType: 'withdraw_paid', refId: `rewardWithdraw:${w.id}`, ts: nowISO() });
-  pushMsg(db, w.userId, 'reward_withdraw_result', '提现已打款',
-    `¥${(paidFen / 100).toFixed(2)} 已通过商家转账到账（单号 ${transferNo}），请注意查收。`);
-  audit(db, actorRef(operatorId, operator), 'adReward.withdraw_pay', {
-    withdrawalId: w.id, status: w.status, transferNo, paidFen, initiator: w.reviewedBy,
-  });
-  return db.rewardWithdrawals.get(w.id);
+  return finalizeClaimedPayout(db, {
+    withdrawalId: w.id, claimId, transferNo,
+    apply: (row) => {
+      row.transferNo = transferNo;
+      row.paidFen = paidFen;
+      row.paidBy = operator;
+      row.paidById = String(operatorId || '');
+      row.lastPayError = '';
+      row.submissionState = 'submitted';
+      if (packageInfo || (db._transferProvider?.name === 'wechat' && r.state !== 'SUCCESS')) {
+        row.status = 'pending_confirm';
+        row.packageInfo = packageInfo;
+        row.confirmDeadline = Date.now() + switchVal(db, 'transferConfirmTimeoutHours') * 3600 * 1000;
+        pushMsg(db, row.userId, 'reward_withdraw_result', '提现待确认收款',
+          `¥${(paidFen / 100).toFixed(2)} 已通过商家转账发起，请在 ${switchVal(db, 'transferConfirmTimeoutHours')} 小时内到「我的奖励」提现记录中确认收款，实际结果以微信查单为准。`);
+        audit(db, actorRef(operatorId, operator), 'adReward.withdraw_pay', {
+          withdrawalId: row.id, status: row.status, transferNo, paidFen, initiator,
+        });
+        return;
+      }
+      row.status = 'paid'; row.reviewStage = 'paid'; row.paidAt = nowISO();
+      // 终态流水（delta=0 仅作标记）：与申请时的冻结流水共同构成本单完整资金轨迹
+      db.cashLedger.insert({ userId: row.userId, delta: 0, bizType: 'withdraw_paid', refId: `rewardWithdraw:${row.id}`, ts: nowISO() });
+      pushMsg(db, row.userId, 'reward_withdraw_result', '提现已打款',
+        `¥${(paidFen / 100).toFixed(2)} 已通过商家转账到账（单号 ${transferNo}），请注意查收。`);
+      audit(db, actorRef(operatorId, operator), 'adReward.withdraw_pay', {
+        withdrawalId: row.id, status: row.status, transferNo, paidFen, initiator,
+      });
+    },
+  }).w;
 }
 
 /** 审核驳回：冻结金额退回余额（仅开关开启期间可用） */
@@ -795,6 +936,8 @@ function rejectRewardWithdraw(db, { withdrawalId, note, operator = 'admin', oper
     throw new Error('广告奖励提现功能已关闭，存量提现只能走线下打款复核，不支持驳回退余额');
   }
   const w = db.rewardWithdrawals.get(String(withdrawalId));
+  // 与打款互斥（安全批5①）：已占用打款中/对账中一律拒绝驳回，绝不先退款再到账
+  if (w && ['issuing', 'reconciling'].includes(w.status)) throw new Error('提现单打款处理中（或对账中），不可驳回；请待打款结果落定或查单对账后处置');
   if (!w || w.status !== 'pending_review') throw new Error('提现单状态不可审核');
   if (!note) throw new Error('驳回必须填写原因');
   w.status = 'rejected';
@@ -829,6 +972,7 @@ function markOfflinePayout(db, { withdrawalId, voucherNo, paidAt, operator, oper
   if (!op) throw new Error('操作人必填');
   const w = db.rewardWithdrawals.get(String(withdrawalId));
   if (!w) throw new Error('提现单不存在');
+  if (['issuing', 'reconciling'].includes(w.status)) throw new Error('提现单打款处理中（或对账中），不可登记线下打款');
   if (w.status !== 'pending_review') throw new Error('仅待审核的提现单可登记线下打款');
   const voucher = String(voucherNo || '').trim();
   if (!voucher) throw new Error('线下打款凭证号必填');

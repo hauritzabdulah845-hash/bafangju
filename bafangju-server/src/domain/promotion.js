@@ -95,15 +95,70 @@ function bindReferral(db, { userId, inviterUserId, inviterId, inviterCode }) {
   });
 }
 
-/** 推广中心概览：邀请码、直推人数、推广收益汇总、绑卡状态 */
+/**
+ * 收益流水展示口径（安全批6）：方向/正负号/状态文案由服务端统一下发，
+ * 前端不再按 status 自行猜测（旧前端把 settle/rollback/withdraw_* 一律显示「待结算」且无正负号）。
+ * direction: in 入账 / out 出账·扣减 / neutral 备忘（不改变余额，如提现已发起/已确认）；
+ * signedFen 为带符号业务金额（neutral 为 0），旧 fen/yuan 保持无符号兼容。
+ */
+const FLOW_DISPLAY = {
+  frozen: { direction: 'in', statusText: '待结算', displayStatus: 'pending_settle' },
+  settle: { direction: 'in', statusText: '已结算到账', displayStatus: 'settled' },
+  balance: { direction: 'in', statusText: '已到账', displayStatus: 'arrived' },
+  dividend_daily: { direction: 'in', statusText: '分红到账', displayStatus: 'arrived' },
+  dividend_quarter: { direction: 'in', statusText: '季度分红到账', displayStatus: 'arrived' },
+  merchant_settle: { direction: 'in', statusText: '商家货款到账', displayStatus: 'arrived' },
+  rollback: { direction: 'out', statusText: '退款扣回', displayStatus: 'rolled_back' },
+  merchant_rollback: { direction: 'out', statusText: '退款扣回商家货款', displayStatus: 'rolled_back' },
+  debt_offset: { direction: 'out', statusText: '挂账冲抵', displayStatus: 'debt_offset' },
+  debt_writeoff: { direction: 'neutral', statusText: '挂账核销', displayStatus: 'debt_writeoff' },
+  withdraw_freeze: { direction: 'out', statusText: '提现申请中', displayStatus: 'withdrawing' },
+  withdraw_issue: { direction: 'neutral', statusText: '提现已发起', displayStatus: 'withdraw_issued' },
+  withdraw_confirm: { direction: 'neutral', statusText: '已确认收款', displayStatus: 'withdraw_confirmed' },
+  withdraw_done: { direction: 'neutral', statusText: '提现已全部发放', displayStatus: 'withdraw_done' },
+  withdraw_reject_refund: { direction: 'in', statusText: '提现驳回退回', displayStatus: 'refunded' },
+  withdraw_expire_refund: { direction: 'in', statusText: '超时退回', displayStatus: 'refunded' },
+  withdraw_submit_fail_refund: { direction: 'in', statusText: '打款失败退回', displayStatus: 'refunded' },
+};
+
+function flowDisplay(f) {
+  const d = FLOW_DISPLAY[f.status] || { direction: 'neutral', statusText: '收益变动', displayStatus: 'other' };
+  const fen = Number.isInteger(f.fen) ? f.fen : 0;
+  const signedFen = d.direction === 'in' ? fen : d.direction === 'out' ? -fen : 0;
+  return {
+    direction: d.direction,
+    sign: d.direction === 'in' ? '+' : d.direction === 'out' ? '-' : '',
+    signedFen,
+    signedYuan: (signedFen / 100).toFixed(2),
+    statusText: d.statusText,
+    displayStatus: d.displayStatus,
+  };
+}
+
+/**
+ * 推广中心概览：邀请码、直推人数、推广收益汇总、绑卡状态。
+ * 安全批6 聚合口径（按收益账户真值，不再按流水 status 猜）：
+ * - 待结算 frozenFen = 账户 frozenFen（分佣记账 +、结算/回滚 −，正确增减；
+ *   旧口径 Σ frozen 流水只增不减，结算后仍虚高）；
+ * - 累计到账 earnedFen = 可提现余额 + 提现冻结 + 已确认提现 − 挂账
+ *   （普通分佣 frozen→settle 入余额后全计入，团长分红直入余额同样计入；
+ *   旧口径只 Σ balance 流水，普通分佣 settle 永远不计入累计）；
+ * - 累计收益 totalEarnedFen = 累计到账 + 待结算（含尚未结算部分）。
+ * 旧字段 earnedYuan/frozenYuan/balanceFen 保留并修正为真值，新增 *Fen 与 totalEarnedYuan。
+ */
 function referralProfile(db, userId) {
-  const directs = db.users.where((u) => u.directUserId === String(userId));
+  const uid = String(userId);
+  const directs = db.users.where((u) => u.directUserId === uid);
   let financialReview = false;
-  try { financialAccounts.assertUnambiguous(db, userId); } catch (_) { financialReview = true; }
-  const flows = financialReview ? [] : db.earningFlows.where((f) => f.userId === String(userId));
-  const totalFen = flows.reduce((s, f) => s + (f.status === 'balance' ? f.fen : 0), 0);
-  const frozenFen = flows.reduce((s, f) => s + (f.status === 'frozen' ? f.fen : 0), 0);
-  const acc = db.earnings.get(String(userId)) || {};
+  try { financialAccounts.assertUnambiguous(db, uid); } catch (_) { financialReview = true; }
+  const acc = db.earnings.get(uid) || {};
+  const frozenFen = acc.frozenFen || 0;
+  const confirmedFen = db.withdrawTransfers
+    .where((t) => String(t.userId) === uid && t.status === 'confirmed')
+    .reduce((sum, t) => sum + (t.fen || 0), 0);
+  const earnedFen = Math.max(0,
+    (acc.balanceFen || 0) + (acc.withdrawFrozenFen || 0) + confirmedFen - (acc.debtFen || 0));
+  const totalEarnedFen = earnedFen + frozenFen;
   // 活跃直推：近 30 天有已支付订单
   const cutoff = Date.now() - 30 * 86400 * 1000;
   const activeDirects = new Set(
@@ -111,16 +166,23 @@ function referralProfile(db, userId) {
       o.status !== 'pending_pay' && o.status !== 'cancelled' &&
       new Date(o.createdAt || o.paidAt || 0).getTime() >= cutoff).map((o) => o.userId)
   );
-  const self = db.users.get(String(userId)) || {};
+  const self = db.users.get(uid) || {};
   return {
     inviteCode: ensureInviteCode(db, userId),
     hasInviter: !!self.directUserId,
     directCount: directs.length,
     activeDirectCount: activeDirects.size,
     financialReview,
-    earnedYuan: financialReview ? null : (totalFen / 100).toFixed(2),
+    earnedFen: financialReview ? null : earnedFen,
+    earnedYuan: financialReview ? null : (earnedFen / 100).toFixed(2),
+    frozenFen: financialReview ? null : frozenFen,
     frozenYuan: financialReview ? null : (frozenFen / 100).toFixed(2),
+    totalEarnedFen: financialReview ? null : totalEarnedFen,
+    totalEarnedYuan: financialReview ? null : (totalEarnedFen / 100).toFixed(2),
     balanceFen: financialReview ? null : (acc.balanceFen || 0),
+    withdrawFrozenFen: financialReview ? null : (acc.withdrawFrozenFen || 0),
+    dividendBalanceFen: financialReview ? null : (acc.dividendBalanceFen || 0),
+    debtFen: financialReview ? null : (acc.debtFen || 0),
     withdrawEnabled: !financialReview && db.switches.get('withdrawEnabled') === true,
   };
 }
@@ -239,7 +301,7 @@ function teamMembers(db, userId, { includeSharedProfile = false } = {}) {
     }).sort((a, b) => (a.joinedAt < b.joinedAt ? 1 : -1));
 }
 
-/** 推广收益明细：本人作为直推/间推角色的分佣记录 + 收益流水 */
+/** 推广收益明细：本人作为直推/间推角色的分佣记录 + 收益流水（带方向/正负号/状态映射，安全批6） */
 function promotionEarnings(db, userId) {
   const uid = String(userId);
   try { financialAccounts.assertUnambiguous(db, uid); }
@@ -251,13 +313,22 @@ function promotionEarnings(db, userId) {
     .map((c) => {
       const role = c.directUserId === uid ? 'direct' : 'indirect';
       const fen = (c.splitFen && c.splitFen[role]) || 0;
-      return { orderId: c.orderId, role, fen, yuan: fenToYuan(fen), status: c.status, createdAt: c.createdAt };
+      const disp = c.status === 'settled'
+        ? { direction: 'in', sign: '+', statusText: '已结算到账', displayStatus: 'settled' }
+        : c.status === 'rolled_back'
+          ? { direction: 'out', sign: '-', statusText: '已回滚', displayStatus: 'rolled_back' }
+          : { direction: 'in', sign: '+', statusText: '待结算', displayStatus: 'pending_settle' };
+      const signedFen = disp.direction === 'out' ? -fen : fen;
+      return {
+        orderId: c.orderId, role, fen, yuan: fenToYuan(fen), status: c.status, createdAt: c.createdAt,
+        ...disp, signedFen, signedYuan: (signedFen / 100).toFixed(2),
+      };
     });
   const flows = db.earningFlows.where((f) => f.userId === uid)
     .sort((a, b) => (a.ts < b.ts ? 1 : -1)).slice(0, 100);
   return {
     commissions,
-    flows: flows.map((f) => ({ ...f, yuan: fenToYuan(f.fen) })),
+    flows: flows.map((f) => ({ ...f, yuan: fenToYuan(f.fen), ...flowDisplay(f) })),
   };
 }
 
@@ -282,4 +353,4 @@ function shareRewardRecords(db, userId) {
     });
 }
 
-module.exports = { TEAM_CONTACT_CONSENT_VERSION, teamContactSharingStatus, setTeamContactSharing, TEAM_PROFILE_CONSENT_VERSION, teamProfileSharingStatus, setTeamProfileSharing, bindReferral, referralProfile, teamMembers, promotionEarnings, shareRewardRecords, resolveInviter, displayNameOf, ensureInviteCode, maskRealName };
+module.exports = { TEAM_CONTACT_CONSENT_VERSION, teamContactSharingStatus, setTeamContactSharing, TEAM_PROFILE_CONSENT_VERSION, teamProfileSharingStatus, setTeamProfileSharing, bindReferral, referralProfile, teamMembers, promotionEarnings, shareRewardRecords, resolveInviter, displayNameOf, ensureInviteCode, maskRealName, flowDisplay, FLOW_DISPLAY };
