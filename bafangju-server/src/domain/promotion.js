@@ -282,4 +282,4 @@ function shareRewardRecords(db, userId) {
     });
 }
 
-module.exports = { TEAM_CONTACT_CONSENT_VERSION, teamContactSharingStatus, setTeamContactSharing, TEAM_PROFILE_CONSENT_VERSION, teamProfileSharingStatus, setTeamProfileSharing, bindReferral, referralProfile, teamMembers, promotionEarnings, shareRewardRecords, resolveInviter, displayNameOf, ensureInviteCode };
+module.exports = { TEAM_CONTACT_CONSENT_VERSION, teamContactSharingStatus, setTeamContactSharing, TEAM_PROFILE_CONSENT_VERSION, teamProfileSharingStatus, setTeamProfileSharing, bindReferral, referralProfile, teamMembers, promotionEarnings, shareRewardRecords, resolveInviter, displayNameOf, ensureInviteCode, maskRealName };

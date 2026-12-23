@@ -14,6 +14,7 @@ const auth = require('./domain/auth');
 const pay = require('./domain/pay');
 const adminAuth = require('./domain/adminAuth');
 const adminUsers = require('./domain/adminUsers');
+const adminMembers = require('./domain/adminMembers');
 const promotion = require('./domain/promotion');
 const adminPromotion = require('./domain/adminPromotion');
 const wxmp = require('./domain/wxmp');
@@ -290,7 +291,7 @@ function buildContext({ db, UPLOAD_DIR, PRIVATE_UPLOAD_DIR }) {
 
   return {
     db, UPLOAD_DIR, PRIVATE_UPLOAD_DIR,
-    audit, svc, auth, pay, adminAuth, adminUsers, loginLimiter, userLoginLimiter, bizdate, promotion, adminPromotion, wxmp, risk, fulfillment, coupon, ad, publicCache: publicCacheFactory,
+    audit, svc, auth, pay, adminAuth, adminUsers, adminMembers, loginLimiter, userLoginLimiter, bizdate, promotion, adminPromotion, wxmp, risk, fulfillment, coupon, ad, publicCache: publicCacheFactory,
     ladder, quarter, dividend, levelDomain, nearby, orderIndex, orderArchive, wxTradeNo, wxShipping, merchant, localMerchant, userAccount,
     upload, avatarPrivacy, catalog, commission, earningLedger, financialAccounts, transfer, withdraw, ops, content, contentSecurity, adReward, adCenter, refund, config,
     fenToYuan,

@@ -17,7 +17,7 @@ module.exports = function register(app, ctx) {
   const {
     db, audit, svc, adminAuth, loginLimiter, bizdate, wxmp, risk, coupon, ad, ladder, quarter, dividend,
     commission, earningLedger, transfer, merchant, localMerchant, fulfillment, orderIndex, orderArchive, withdraw, levelDomain, catalog, ops, content,
-    fenToYuan, ensureWxRefund, PRIVATE_UPLOAD_DIR, UPLOAD_DIR, upload, adReward, adCenter, adminUsers,
+    fenToYuan, ensureWxRefund, PRIVATE_UPLOAD_DIR, UPLOAD_DIR, upload, adReward, adCenter, adminUsers, adminMembers,
     refund, applyRefundResult, syncRefundOrder, contentSecurity, wxShipping, config, adminPromotion, financialAccounts,
   } = ctx;
 
@@ -800,6 +800,54 @@ module.exports = function register(app, ctx) {
       if (!u) throw new Error('绑定用户不存在（请核对邀请码/用户ID/手机号）');
       const r = merchant.bindMerchantUser(db, { merchantId, userId: u.id, operator: req.admin.username });
       res.json({ ok: true, replay: r.replay, merchantId: r.merchant.id, boundUser: merchant.merchantBoundUserInfo(db, r.merchant) });
+    } catch (e) { res.status(400).json({ error: e.message }); }
+  });
+
+  // 超管解绑商家绑定用户（仅总账号，守卫按 /merchants/unbind-user → super 拦截）：
+  // 只解除关联，不转移商家余额；换绑 = 解绑后走上面的 bind-user。reason 必填。
+  app.post('/api/admin/merchants/unbind-user', (req, res) => {
+    try {
+      const { merchantId, reason } = req.body || {};
+      const r = merchant.adminUnbindMerchantUser(db, {
+        merchantId, reason, operator: req.admin.username, operatorId: req.admin.uid,
+      });
+      res.json({ ok: true, merchantId: r.merchant.id, oldUserId: r.oldUserId });
+    } catch (e) { res.status(400).json({ error: e.message }); }
+  });
+
+  // ---------- 用户与推广（仅总账号；守卫按 /members* → super 拦截子管理员） ----------
+  app.get('/api/admin/members', (req, res) => {
+    try {
+      res.json(adminMembers.listMembers(db, {
+        keyword: req.query.keyword, hasInviter: req.query.hasInviter,
+        isMerchant: req.query.isMerchant, page: req.query.page, pageSize: req.query.pageSize,
+      }));
+    } catch (e) { res.status(400).json({ error: e.message }); }
+  });
+  app.get('/api/admin/members/:id', (req, res) => {
+    try {
+      res.json(adminMembers.memberDetail(db, req.params.id));
+    } catch (e) { res.status(e.message === '用户不存在' ? 404 : 400).json({ error: e.message }); }
+  });
+  // 超管改上级（含无上级补绑）：只影响改动后新订单分佣；reason 必填，全审计
+  app.post('/api/admin/members/:id/rebind', (req, res) => {
+    try {
+      const { newInviterRef, reason } = req.body || {};
+      const r = adminMembers.adminRebind(db, {
+        userId: req.params.id, newInviterRef, reason,
+        operator: req.admin.username, operatorId: req.admin.uid,
+      });
+      res.json({ ok: true, ...r });
+    } catch (e) { res.status(400).json({ error: e.message }); }
+  });
+  app.post('/api/admin/members/:id/unbind', (req, res) => {
+    try {
+      const { reason } = req.body || {};
+      const r = adminMembers.adminUnbind(db, {
+        userId: req.params.id, reason,
+        operator: req.admin.username, operatorId: req.admin.uid,
+      });
+      res.json({ ok: true, ...r });
     } catch (e) { res.status(400).json({ error: e.message }); }
   });
 

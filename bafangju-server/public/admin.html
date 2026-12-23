@@ -78,6 +78,10 @@
     <svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><circle cx="8" cy="4" r="2.3"/><circle cx="3.5" cy="12" r="2"/><circle cx="12.5" cy="12" r="2"/><path d="M8 6.3v2.1M3.5 10V8.4h9V10"/></svg>
     推广关系
   </div>
+  <div class="tab" data-pane="members" data-title="用户与推广" data-sub="终端用户详情 / 推广关系链 / 超管改绑定（仅总账号可见）">
+    <svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><circle cx="5" cy="4.6" r="2.4"/><path d="M1.4 13.6c.4-2.2 1.9-3.4 3.6-3.4s3.2 1.2 3.6 3.4"/><circle cx="11.6" cy="5.6" r="1.9"/><path d="M10.2 10.4c1.9-.4 3.6.7 4.1 2.8"/></svg>
+    用户与推广
+  </div>
   <div class="tab" data-pane="content" data-title="内容与运营" data-sub="首页运营位 / 文案配置（改内容不用发版）">
     <svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M2.4 2.6h11.2v8.4H8.6L5 14.2v-3.2H2.4z"/><path d="M5 6h6M5 8.4h4"/></svg>
     内容与运营
@@ -350,6 +354,42 @@
       <button class="sm ghost" data-act="clearLocalMerchantForm">清空表单</button>
     </div>
     <table id="localMerchantsTable" style="margin-top:14px"><thead><tr><th>门店</th><th>类目/地址</th><th>已确认到店优惠</th><th>独立账号</th><th>状态</th><th>操作</th></tr></thead><tbody></tbody></table>
+  </div>
+</div>
+
+<!-- ============ 用户与推广（仅总账号） ============ -->
+<div class="pane" id="pane-members">
+  <div class="card">
+    <h3>用户列表 <span class="h3-extra">点「详情」看上级链 / 直推间推 / 订单佣金提现；改绑定仅总账号可操作且全部留审计</span></h3>
+    <div class="frow">
+      <div class="field"><div class="f-label">搜索（ID / 邀请码 / 昵称 / 手机号）</div><input id="mbKeyword" placeholder="如 1001 / ABC234 / 张三" style="width:230px" data-enter="searchMembers"></div>
+      <div class="field"><div class="f-label">上级</div>
+        <select id="mbHasInviter" style="width:130px">
+          <option value="">全部</option><option value="true">有上级</option><option value="false">无上级</option>
+        </select></div>
+      <div class="field"><div class="f-label">商家</div>
+        <select id="mbIsMerchant" style="width:130px">
+          <option value="">全部</option><option value="true">已绑商家</option><option value="false">未绑商家</option>
+        </select></div>
+      <button class="sm" data-act="searchMembers">查询</button>
+      <button class="sm plain" data-act="resetMemberSearch">重置</button>
+      <span id="mbSummary" class="muted"></span>
+    </div>
+    <div style="overflow-x:auto;">
+    <table id="membersTable" style="margin-top:12px;min-width:1080px;"><thead><tr>
+      <th style="width:210px">用户</th><th>邀请码</th><th style="width:150px">上级</th><th>直推/间推</th>
+      <th>累计消费</th><th>累计佣金</th><th>余额 / 冻结</th><th>商家</th><th>注册 / 最近活跃</th><th style="width:76px">操作</th>
+    </tr></thead><tbody></tbody></table>
+    </div>
+    <div class="frow" style="margin-top:12px;align-items:center;">
+      <button class="sm plain" id="mbPrev" data-act="memberPage" data-args="[-1]">上一页</button>
+      <span id="mbPageInfo" class="muted"></span>
+      <button class="sm plain" id="mbNext" data-act="memberPage" data-args="[1]">下一页</button>
+      <div class="field" style="margin-left:auto;"><div class="f-label">每页</div>
+        <select id="mbPageSize" style="width:90px" data-change="searchMembers">
+          <option value="20">20 条</option><option value="50">50 条</option><option value="100">100 条</option>
+        </select></div>
+    </div>
   </div>
 </div>
 
@@ -998,6 +1038,36 @@
   </div>
 </div>
 
+<!-- 用户详情抽屉（用户与推广） -->
+<div id="memberDrawer" class="drawer-mask" data-act="closeDrawer" data-args="[&quot;memberDrawer&quot;,&quot;$event&quot;]">
+  <div class="drawer" style="width:560px;">
+    <div class="drawer-h">
+      <h3 id="mbdTitle">用户详情</h3>
+      <button class="sm plain" data-act="closeDrawer" data-args="[&quot;memberDrawer&quot;]">关闭</button>
+    </div>
+    <div class="drawer-body" id="mbdBody"></div>
+  </div>
+</div>
+
+<!-- 超管改绑定弹窗（改上级 / 解绑上级 / 商家解绑共用，原因必填） -->
+<div id="rebindModal" class="modal-mask" style="display:none;">
+  <div class="modal" style="width:460px;">
+    <h3 id="rbTitle">改动绑定关系</h3>
+    <p class="muted" id="rbDesc" style="margin:-8px 0 12px;line-height:1.7;"></p>
+    <div id="rbRefWrap">
+      <div class="f-label" style="font-size:11px;color:var(--ink2);margin-bottom:4px;">新上级（邀请码 / 用户ID）</div>
+      <input id="rbRef" placeholder="如 ABC234 或 1001" style="width:100%;">
+    </div>
+    <div class="f-label" style="font-size:11px;color:var(--ink2);margin:4px 0;">改动原因（必填，写入审计日志）</div>
+    <input id="rbReason" placeholder="如：用户扫码绑错人，核实聊天记录后更正" style="width:100%;">
+    <p class="m-err" id="rbErr"></p>
+    <div class="m-btns">
+      <button class="plain" data-act="closeRebindModal">取消</button>
+      <button data-act="submitRebind">确认改动</button>
+    </div>
+  </div>
+</div>
+
 <!-- 新增商品居中宽弹窗：左表单分组 + 右小程序实时预览；关闭时保留未提交内容，成功上架后清空 -->
 <div id="createProductDrawer" class="drawer-mask prod-modal-mask" data-act="closeCreateProduct" data-args='["$event"]'>
   <div class="prod-modal">
@@ -1324,6 +1394,7 @@
 <script src="js/admin-catalog.js"></script>
 <script src="js/admin-merchants.js"></script>
 <script src="js/admin-local-merchants.js"></script>
+<script src="js/admin-members.js"></script>
 <script src="js/admin-ads.js"></script>
 <script src="js/admin-adreward.js"></script>
 <script src="js/admin-withdraw.js"></script>

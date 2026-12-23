@@ -71,6 +71,9 @@ function permsRequired(method, rawPath) {
   }
 
   if (p.startsWith('/users')) return 'super';
+  // 用户与推广（终端用户详情 + 超管改绑定）：敏感操作，仅总账号（与 /users 子管理员路径不冲突）
+  if (p === '/members' || p.startsWith('/members/')) return 'super';
+  if (p === '/merchants/unbind-user') return 'super';
   if (p === '/orders/organize') return 'super';
   if (p.startsWith('/orders')) return 'orders';
   if (p.startsWith('/refund-anomalies')) return 'orders'; // 退款异常队列与订单同权限

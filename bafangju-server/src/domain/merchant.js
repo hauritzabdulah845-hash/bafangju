@@ -227,6 +227,31 @@ function bindMerchantUser(db, { merchantId, userId, operator = 'merchant' }) {
   return { merchant: db.merchants.get(m.id), user: u, replay: false };
 }
 
+/**
+ * 超管解绑商家绑定用户（推广关系升级第一批，仅总账号经路由层拦截）：
+ * 只清 boundUserId 关联字段，不转移商家余额/冻结/挂账，不动任何资金与分佣；
+ * 解绑后商家可绑新用户、原用户可绑其他商家（换绑 = 解绑 + bindMerchantUser）。
+ * reason 必填，写审计 merchant.admin_unbind_user。
+ */
+function adminUnbindMerchantUser(db, { merchantId, reason, operator = 'admin', operatorId } = {}) {
+  const r = String(reason || '').trim();
+  if (!r) throw new Error('改动原因必填');
+  const m = db.merchants.get(String(merchantId || ''));
+  if (!m) throw new Error('商家不存在');
+  if (!m.boundUserId) throw new Error('该商家当前未绑定用户，无需解绑');
+  const oldUserId = String(m.boundUserId);
+  db.merchants.update(m.id, { boundUserId: null, boundUserAt: null });
+  const actor = operatorId != null && String(operatorId) !== ''
+    ? { id: String(operatorId), name: String(operator || '') }
+    : String(operator || 'admin');
+  audit(db, actor, 'merchant.admin_unbind_user', {
+    merchantId: m.id, userId: oldUserId, reason: r.slice(0, 200),
+    operator: String(operator || ''),
+    impact: '仅解除商家与用户账号的关联；不转移商家余额/冻结/挂账，不影响已产生订单与佣金',
+  });
+  return { merchant: db.merchants.get(m.id), oldUserId };
+}
+
 /** 商家已绑定用户的安全展示信息（脱敏展示名口径与用户端团队一致，不下发实名全名） */
 function merchantBoundUserInfo(db, merchantRow) {
   const uid = merchantRow && merchantRow.boundUserId ? String(merchantRow.boundUserId) : '';
@@ -837,4 +862,4 @@ function updateShopProfile(db, {
   };
 }
 
-module.exports = { merchantLogin, merchantLogout, merchantByToken, merchantChangePassword, updateShopProfile, issueCoupon, verifyCoupon, bookAdSlot, releaseExpiredAdSlots, adminCreateMerchant, adminUpdateMerchant, adminMerchantDetail, sanitizeAdminMerchantFields, ADMIN_MERCHANT_EDITABLE, adminResetMerchantPassword, adminSetMerchantStatus, adminResetMerchantToken, adminListMerchants, merchantAuditLogs, submitEntryApplication, reviewEntryApplication, listEntryApplications, submitProfileChange, pendingProfileChange, latestProfileChange, profileChangeView, PROFILE_CHANGE_FIELDS, sanitizeGalleryUrls, galleryOf, GALLERY_MAX, resolveUserRef, bindMerchantUser, merchantBoundUserInfo };
+module.exports = { merchantLogin, merchantLogout, merchantByToken, merchantChangePassword, updateShopProfile, issueCoupon, verifyCoupon, bookAdSlot, releaseExpiredAdSlots, adminCreateMerchant, adminUpdateMerchant, adminMerchantDetail, sanitizeAdminMerchantFields, ADMIN_MERCHANT_EDITABLE, adminResetMerchantPassword, adminSetMerchantStatus, adminResetMerchantToken, adminListMerchants, merchantAuditLogs, submitEntryApplication, reviewEntryApplication, listEntryApplications, submitProfileChange, pendingProfileChange, latestProfileChange, profileChangeView, PROFILE_CHANGE_FIELDS, sanitizeGalleryUrls, galleryOf, GALLERY_MAX, resolveUserRef, bindMerchantUser, adminUnbindMerchantUser, merchantBoundUserInfo };
