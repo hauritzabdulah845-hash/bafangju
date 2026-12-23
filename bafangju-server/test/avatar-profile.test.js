@@ -220,3 +220,56 @@ test('团队名单仅在成员授权分享时下发受控头像地址', async ()
   assertStrict.strictEqual(row.profileShared, true);
   assertStrict.strictEqual(row.avatarUrl, `/api/user/team-avatar/${member.userId}`);
 });
+
+/**
+ * 换头像点击无反应修复回归：
+ * ① chooseAvatar open-type 失败（binderror）不静默，弹窗给相册选图兜底；
+ * ② 相册选图走同一 purpose=avatar 压缩上传链路；
+ * ③ app.js 必须注册 wx.onNeedPrivacyAuthorization，privacy.onNeed 无弹窗页也 resolve。
+ */
+test('chooseAvatar 失败弹窗兜底，相册选图走同一头像上传链路', async () => {
+  const { app, page, wx, api } = setup(); app.globalData.userId = '1';
+  const calls = []; let modal = null;
+  wx.showModal = (opts) => { modal = opts; };
+  wx.chooseMedia = ({ success }) => success({ tempFiles: [{ tempFilePath: 'wxfile://album' }] });
+  wx.compressImage = ({ src, success }) => success({ tempFilePath: src });
+  wx.getFileSystemManager = () => ({ readFile: ({ success }) => success({ data: 'image' }) });
+  wx.showLoading = () => {}; wx.hideLoading = () => {}; wx.showToast = () => {};
+  api.post = (url, data) => { calls.push({ url, data }); return Promise.resolve(url === '/api/upload' ? { url: '/private-avatars/9.png' } : { userId: '1', avatarUrl: '/api/user/avatar' }); };
+  page.onChooseAvatarError({ detail: { errMsg: 'chooseAvatar:fail privacy not authorized' } });
+  assert.ok(modal && /相册/.test(modal.content), '失败必须弹窗说明并给兜底');
+  modal.success({ confirm: true }); await tick(); await tick();
+  assert.equal(calls[0].url, '/api/upload'); assert.equal(calls[0].data.purpose, 'avatar');
+  assert.equal(calls[0].data.expectedUserId, '1'); assert.equal(page.data.avatarUrl, 'wxfile://private-avatar');
+  // 空 avatarUrl 回调同样不静默
+  modal = null; page.onChooseAvatar({ detail: {} });
+  assert.ok(modal, '空回调必须弹窗兜底');
+});
+
+test('隐私授权回调已注册且无自定义弹窗时也 resolve 不挂起', async () => {
+  const appSrc = fs.readFileSync(path.join(root, 'app.js'), 'utf8');
+  assert.match(appSrc, /wx\.onNeedPrivacyAuthorization\(privacy\.onNeed\)/);
+  const loadPrivacy = (wx) => {
+    const mod = { exports: {} };
+    vm.runInNewContext(fs.readFileSync(path.join(root, 'utils/privacy.js'), 'utf8'), { wx, module: mod });
+    return mod.exports;
+  };
+  // 无弹窗挂载 + 官方弹窗同意 → resolve agree
+  let resolved = null;
+  loadPrivacy({ getStorageSync: () => '', requirePrivacyAuthorize: ({ success }) => success() })
+    .onNeed((r) => { resolved = r; });
+  assert.equal(resolved.event, 'agree');
+  // 无弹窗挂载 + 官方弹窗拒绝 → resolve disagree（不挂起）
+  resolved = null;
+  loadPrivacy({ getStorageSync: () => '', requirePrivacyAuthorize: ({ fail }) => fail() })
+    .onNeed((r) => { resolved = r; });
+  assert.equal(resolved.event, 'disagree');
+  // 有弹窗挂载 → 通知展示，同意后 resolve agree 且带 buttonId
+  const wx = { getStorageSync: () => '', setStorageSync: () => {} };
+  const privacy = loadPrivacy(wx);
+  let shown = false; privacy.subscribe((s) => { shown = s; });
+  resolved = null; privacy.onNeed((r) => { resolved = r; });
+  assert.equal(shown, true); assert.equal(resolved, null);
+  privacy.agree();
+  assert.equal(resolved.event, 'agree'); assert.equal(resolved.buttonId, 'privacy-agree');
+});

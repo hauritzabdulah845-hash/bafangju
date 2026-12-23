@@ -15,10 +15,25 @@ function notify(show) {
   listeners.slice().forEach((fn) => { try { fn(show); } catch (e) { /* ignore */ } });
 }
 
-/** 基础库回调：保存 resolve 并弹出隐私弹窗 */
+/**
+ * 基础库回调：保存 resolve 并弹出隐私弹窗。
+ * 必须在 app.js 注册 wx.onNeedPrivacyAuthorization(onNeed)：注册后基础库
+ * 不再自动弹官方弹窗，未 resolve 的隐私接口（chooseAvatar/chooseMedia/
+ * wx.login 等）会一直挂起，表现为「点了没反应」——每个分支都必须 resolve。
+ */
 function onNeed(resolve) {
-  // 无自定义弹窗挂载时不抢占响应，微信会显示官方隐私弹窗。
-  if (!listeners.length) return;
+  if (!listeners.length) {
+    // 当前页无自定义弹窗（如商家分包）：走微信官方弹窗，同意/拒绝都回 resolve
+    if (typeof wx.requirePrivacyAuthorize === 'function') {
+      wx.requirePrivacyAuthorize({
+        success: () => resolve({ event: 'agree' }),
+        fail: () => resolve({ event: 'disagree' }),
+      });
+    } else {
+      resolve({ event: 'disagree' });
+    }
+    return;
+  }
   pendingResolves.push(resolve);
   requestConsent();
 }

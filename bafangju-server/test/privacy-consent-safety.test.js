@@ -23,7 +23,10 @@ test('只有真实点击才确认；多个待决请求均按微信协议返回�
   assert.equal(results.length, 0); p.agree();
   assert.equal(results.length, 2); assert.equal(results[0].event, 'agree'); assert.equal(results[0].buttonId, 'privacy-agree');
   p.onNeed(r => results.push(r)); p.disagree(); assert.equal(results[2].event, 'disagree');
-  unsubscribe(); p.onNeed(r => results.push(r)); assert.equal(results.length, 3); // 交给微信官方弹窗
+  // 无自定义弹窗挂载：onNeed 必须 resolve（注册回调后不 resolve 会让隐私接口
+  // 挂起、表现为点了没反应）；无官方弹窗可用时只能拒绝，绝不冒充同意
+  unsubscribe(); p.onNeed(r => results.push(r));
+  assert.equal(results.length, 4); assert.equal(results[3].event, 'disagree');
   const template = fs.readFileSync(path.join(root, 'components/privacy-popup/privacy-popup.wxml'), 'utf8');
   assert.match(template, /id="privacy-agree"[^>]*open-type="agreePrivacyAuthorization"/);
 });

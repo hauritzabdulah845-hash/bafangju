@@ -273,8 +273,50 @@ Page({
   // 必须先压缩：chooseAvatar 原图常超过微信图片安全检测 1MB 上限，未压缩易进待审导致头像改不了。
   onChooseAvatar(e) {
     const filePath = (e.detail && e.detail.avatarUrl) || '';
+    if (!filePath) { this.offerAlbumFallback('没有拿到头像图片'); return; }
+    this.uploadAvatarFile(filePath);
+  },
+  // chooseAvatar 被微信拦截（如隐私指引未声明收集头像）时 open-type 失败走这里，
+  // 不许静默：说明原因并给相册选图兜底
+  onChooseAvatarError(e) {
+    const msg = (e && e.detail && e.detail.errMsg) || '';
+    this.offerAlbumFallback(/privacy|authorize|auth/i.test(msg) ? '微信未放行头像选择' : '头像选择未能打开');
+  },
+  offerAlbumFallback(reason) {
+    if (!app.globalData.userId) { wx.showToast({ title: '请先登录', icon: 'none' }); return; }
+    wx.showModal({
+      title: '换头像',
+      content: `${reason}，可以改从相册选一张图片作头像。`,
+      confirmText: '从相册选图',
+      cancelText: '取消',
+      success: (r) => { if (r.confirm) this.chooseAvatarFromAlbum(); },
+    });
+  },
+  // 兜底选图：与 chooseAvatar 同一压缩上传链路；失败一律中文提示不静默
+  chooseAvatarFromAlbum() {
+    if (!app.globalData.userId) { wx.showToast({ title: '请先登录', icon: 'none' }); return; }
+    wx.chooseMedia({
+      count: 1,
+      mediaType: ['image'],
+      sourceType: ['album', 'camera'],
+      success: (r) => {
+        const file = r.tempFiles && r.tempFiles[0];
+        if (file && file.tempFilePath) this.uploadAvatarFile(file.tempFilePath);
+        else wx.showToast({ title: '未选择图片，请重试', icon: 'none' });
+      },
+      fail: (err) => {
+        const msg = (err && err.errMsg) || '';
+        if (/cancel/i.test(msg)) return; // 用户主动取消不打扰
+        wx.showToast({
+          title: /privacy|authorize|auth/i.test(msg) ? '需同意隐私政策后才能选图' : '选图失败，请重试',
+          icon: 'none',
+        });
+      },
+    });
+  },
+  uploadAvatarFile(filePath) {
     const userId = app.globalData.userId;
-    if (!filePath || !userId) { wx.showToast({ title: filePath ? '请先登录' : '未选择头像，请重试', icon: 'none' }); return; }
+    if (!userId) { wx.showToast({ title: '请先登录', icon: 'none' }); return; }
     const upload = (path) => {
       wx.getFileSystemManager().readFile({
         filePath: path,

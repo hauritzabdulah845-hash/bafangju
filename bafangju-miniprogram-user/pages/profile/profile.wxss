@@ -12,6 +12,23 @@ page { padding-bottom: calc(124rpx + env(safe-area-inset-bottom)); box-sizing: b
 
 .grad-header .hero-avatar { width: 88rpx; height: 88rpx; border-radius: 50%; display: block; }
 
+/* 渐变带头像按钮：清掉 button 默认外观，与原 hero-icon 尺寸一致 */
+.grad-header .hero-avatar-btn {
+  padding: 0; border: none; overflow: hidden;
+}
+.grad-header .hero-avatar-btn::after { border: none; }
+/* button 内子元素不拦截点击：部分基础库点在 image/view 上不触发 open-type，
+   表现为「点头像没反应」，统一让点击落到 button 本身 */
+.grad-header .hero-avatar-btn .hero-avatar,
+.grad-header .hero-avatar-btn .hi,
+.hero-card .avatar-btn .avatar-img,
+.hero-card .avatar-btn .avatar,
+.hero-card .avatar-btn .avatar-badge { pointer-events: none; }
+/* 相册选图兜底入口 */
+.hero-card .avatar-fallback {
+  margin-top: 8rpx; font-size: 22rpx; color: #8F1F26; line-height: 1.4;
+}
+
 /* 上浮状态卡内的头像（112rpx，白底浅品牌色描边；太小用户看不出可点更换） */
 .hero-card .avatar {
   width: 112rpx; height: 112rpx; border-radius: 50%; flex-shrink: 0;

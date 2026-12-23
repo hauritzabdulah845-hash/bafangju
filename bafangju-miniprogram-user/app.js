@@ -30,7 +30,13 @@ App({
     privacyPending: false, // 隐私未同意：tab 页弹窗组件据此展示，登录推迟到同意后
   },
   onLaunch() {
-    // 隐私接口交由微信官方弹窗处理，避免非 tab 页/商家分包未挂载自定义弹窗时卡住。
+    // 注册隐私授权回调（此前从未注册，privacy.onNeed 是死代码）：未同意时调用
+    // 隐私接口（chooseAvatar/chooseMedia/wx.login 等）由基础库回调这里，
+    // tab 页弹自定义隐私弹窗、非 tab 页走官方弹窗，每条路径都 resolve，
+    // 避免接口挂起表现为「点了没反应」。
+    if (typeof wx.onNeedPrivacyAuthorization === 'function') {
+      wx.onNeedPrivacyAuthorization(privacy.onNeed);
+    }
     // 启动时仍主动请求用户在本应用弹窗中同意后再登录。
     // 商家身份恢复：老板既是顾客也是商家，两套登录态并存互不覆盖
     const savedMerchantId = wx.getStorageSync('merchantId');
