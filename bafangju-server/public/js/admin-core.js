@@ -227,6 +227,9 @@ function bindDelegate(attr, eventName) {
   document.addEventListener(eventName, (e) => {
     const el = e.target && e.target.closest ? e.target.closest('[' + attr + ']') : null;
     if (!el) return;
+    // 遮罩 data-act 只响应点击遮罩本身：弹窗内点击冒泡到遮罩时若 preventDefault，
+    // 会取消原生 file input 弹选择框、checkbox 勾选等默认行为（详情图选择文件无反应根因）。
+    if (attr === 'data-act' && el.classList.contains('drawer-mask') && e.target !== el) return;
     if (attr === 'data-act') e.preventDefault(); // 与原内联 onclick 委托口径一致（a 标签等不跳转）
     dispatchAct(el, e, attr);
   });
