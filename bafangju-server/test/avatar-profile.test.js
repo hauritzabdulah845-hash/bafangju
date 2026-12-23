@@ -42,7 +42,7 @@ test('旧版无归属及公开链接缓存不可恢复', async () => {
 });
 test('主动选择头像上传私有用途并绑定预期账号', async () => {
   const { app, page, wx, api } = setup(); app.globalData.userId = '1'; const calls = [];
-  wx.getFileSystemManager = () => ({ readFile: ({success}) => success({data:'image'}) }); wx.showLoading = () => {}; wx.hideLoading = () => {}; wx.showToast = () => {};
+  wx.compressImage = ({src,success}) => success({tempFilePath:src}); wx.getFileSystemManager = () => ({ readFile: ({success}) => success({data:'image'}) }); wx.showLoading = () => {}; wx.hideLoading = () => {}; wx.showToast = () => {};
   api.post = (url,data) => { calls.push({url,data}); return Promise.resolve(url === '/api/upload' ? { url: '/private-avatars/123.png' } : { userId: '1', avatarUrl: '/api/user/avatar' }); };
   page.onChooseAvatar({ detail: { avatarUrl: 'wxfile://input' } }); await tick(); await tick();
   assert.equal(calls[0].data.purpose,'avatar'); assert.equal(calls[0].data.expectedUserId,'1');
@@ -63,4 +63,160 @@ test('图片下载只向授权接口发送会话头，账号切换后丢弃响�
 test('账号切换时立即清除旧头像、昵称与团队数据，并使旧请求失效', async () => {
   const { app, page } = setup(); app.globalData.userId='1'; app.globalData.nickname='旧昵称'; app.globalData.avatarUrl='wxfile://old';
   app.clearAccountView(); assert.equal(app.globalData.nickname,''); assert.equal(app.globalData.avatarUrl,''); assert.equal(page.data.avatarUrl,'');
+});
+
+/**
+ * 头像更换服务端回归（与远程私有头像模型合并）：
+ * ① purpose=avatar 上传必须登录且绑定预期账号，落私有目录；
+ * ② 上传后写回个人资料，GET profile 返回受控头像接口（刷新/重进不丢）；
+ * ③ 生产环境图片安全检测待审（review）不拦截本人头像保存，risky 仍拦截；
+ * ④ 团队名单仅在成员授权分享时下发受控头像地址，未授权不下发。
+ */
+process.env.BAFANGJU_DB_DRIVER = 'memory';
+process.env.WX_APPID = '';
+process.env.WX_SECRET = '';
+process.env.ADMIN_USER = 'admin';
+process.env.ADMIN_PASSWORD = 'admin123456';
+process.env.NODE_ENV = 'development';
+
+const os = require('os');
+const TMP_ROOT = fs.mkdtempSync(path.join(os.tmpdir(), 'bfj-avatar-'));
+process.env.BAFANGJU_UPLOAD_DIR = path.join(TMP_ROOT, 'public');
+process.env.BAFANGJU_UPLOAD_PRIVATE_DIR = path.join(TMP_ROOT, 'private');
+
+const { before, after } = require('node:test');
+const assertStrict = require('node:assert');
+const { app: serverApp, db: serverDb } = require('../src/server');
+const promotion = require('../src/domain/promotion');
+
+let server;
+let base;
+
+before(async () => {
+  server = serverApp.listen(0);
+  await new Promise((resolve) => server.once('listening', resolve));
+  base = 'http://127.0.0.1:' + server.address().port;
+});
+
+after(async () => {
+  if (server) await new Promise((resolve) => server.close(resolve));
+  fs.rmSync(TMP_ROOT, { recursive: true, force: true });
+});
+
+async function api(p, { method = 'GET', token, body } = {}) {
+  const res = await fetch(base + p, {
+    method,
+    headers: {
+      'content-type': 'application/json',
+      ...(token ? { authorization: 'Bearer ' + token } : {}),
+    },
+    body: body === undefined ? undefined : JSON.stringify(body),
+  });
+  const data = await res.json().catch(() => null);
+  return { status: res.status, data };
+}
+
+const JPEG = Buffer.concat([Buffer.from([0xff, 0xd8, 0xff, 0xe0]), Buffer.alloc(300, 2)]);
+
+async function login(deviceId) {
+  const r = await api('/api/user/login', { method: 'POST', body: { deviceId } });
+  assertStrict.strictEqual(r.status, 200);
+  return r.data;
+}
+
+test('头像上传必须登录并绑定预期账号，登录后上传写回资料可读回', async () => {
+  const guest = await api('/api/upload', {
+    method: 'POST',
+    body: { dataBase64: JPEG.toString('base64'), ext: 'jpg', purpose: 'avatar' },
+  });
+  assertStrict.strictEqual(guest.status, 401);
+
+  const me = await login('avatar-dev-1');
+  const wrongAccount = await api('/api/upload', {
+    method: 'POST', token: me.token,
+    body: { dataBase64: JPEG.toString('base64'), ext: 'jpg', purpose: 'avatar', expectedUserId: '999999' },
+  });
+  assertStrict.strictEqual(wrongAccount.status, 409);
+
+  const up = await api('/api/upload', {
+    method: 'POST', token: me.token,
+    body: { dataBase64: JPEG.toString('base64'), ext: 'jpg', purpose: 'avatar', expectedUserId: String(me.userId) },
+  });
+  assertStrict.strictEqual(up.status, 200);
+  assertStrict.match(up.data.url, /^\/private-avatars\/[0-9a-f-]{36}\.jpg$/);
+  assertStrict.strictEqual(up.data.scope, 'private');
+
+  const saved = await api('/api/user/profile', {
+    method: 'POST', token: me.token,
+    body: { avatarUrl: up.data.url, expectedUserId: String(me.userId) },
+  });
+  assertStrict.strictEqual(saved.status, 200);
+  assertStrict.strictEqual(saved.data.avatarUrl, '/api/user/avatar');
+  assertStrict.strictEqual(serverDb.users.get(String(me.userId)).avatarUrl, up.data.url);
+
+  const got = await api('/api/user/profile', { token: me.token });
+  assertStrict.strictEqual(got.data.avatarUrl, '/api/user/avatar');
+});
+
+test('生产待审不拦截本人头像，risky 仍拦截', async () => {
+  const me = await login('avatar-dev-2');
+  const reviewUrl = '/private-avatars/11111111-1111-4111-8111-111111111111.jpg';
+  const riskyUrl = '/private-avatars/22222222-2222-4222-8222-222222222222.jpg';
+  for (const [mediaUrl, status] of [[reviewUrl, 'review'], [riskyUrl, 'risky']]) {
+    serverDb.contentReviews.insert({
+      kind: 'image', mediaUrl, status, provider: 'wechat',
+      targetType: 'user_avatar', targetId: String(me.userId),
+      createdAt: new Date().toISOString(), updatedAt: new Date().toISOString(),
+    });
+  }
+  process.env.NODE_ENV = 'production';
+  try {
+    serverDb.users.update(String(me.userId), { avatarPending: reviewUrl });
+    const ok = await api('/api/user/profile', {
+      method: 'POST', token: me.token,
+      body: { avatarUrl: reviewUrl, expectedUserId: String(me.userId) },
+    });
+    assertStrict.strictEqual(ok.status, 200);
+    assertStrict.strictEqual(ok.data.avatarUrl, '/api/user/avatar');
+    assertStrict.strictEqual(serverDb.users.get(String(me.userId)).avatarUrl, reviewUrl);
+
+    serverDb.users.update(String(me.userId), { avatarPending: riskyUrl });
+    const bad = await api('/api/user/profile', {
+      method: 'POST', token: me.token,
+      body: { avatarUrl: riskyUrl, expectedUserId: String(me.userId) },
+    });
+    assertStrict.strictEqual(bad.status, 422);
+  } finally {
+    process.env.NODE_ENV = 'development';
+  }
+});
+
+test('团队名单仅在成员授权分享时下发受控头像地址', async () => {
+  const inviter = await login('avatar-dev-inviter');
+  const member = await login('avatar-dev-member');
+  const boundAt = new Date().toISOString();
+  serverDb.users.update(member.userId, {
+    directUserId: String(inviter.userId),
+    boundAt,
+    avatarUrl: '/private-avatars/33333333-3333-4333-8333-333333333333.jpg',
+  });
+
+  let row = promotion.teamMembers(serverDb, inviter.userId, { includeSharedProfile: true })
+    .find((m) => String(m.id) === String(member.userId));
+  assertStrict.ok(row);
+  assertStrict.strictEqual(row.profileShared, false);
+  assertStrict.strictEqual(row.avatarUrl, '');
+
+  serverDb.users.update(member.userId, {
+    teamProfileSharing: {
+      version: promotion.TEAM_PROFILE_CONSENT_VERSION,
+      inviterId: String(inviter.userId),
+      boundAt,
+      grantedAt: new Date().toISOString(),
+    },
+  });
+  row = promotion.teamMembers(serverDb, inviter.userId, { includeSharedProfile: true })
+    .find((m) => String(m.id) === String(member.userId));
+  assertStrict.strictEqual(row.profileShared, true);
+  assertStrict.strictEqual(row.avatarUrl, `/api/user/team-avatar/${member.userId}`);
 });

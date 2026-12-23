@@ -174,7 +174,9 @@ module.exports = function register(app, ctx) {
         if (avatarUrl && (!avatarPrivacy.privateName(avatarUrl) || !current || current.avatarPending !== avatarUrl)) {
           return res.status(400).json({ error: '请使用本人新上传的私有头像' });
         }
-        if (avatarUrl) contentSecurity.assertMediaUrl(db, { url: avatarUrl, kind: 'image', targetType: 'user', targetId: req.user.id });
+        // 头像待审放行（allowReview）：生产图片检测异常/超时进入人工待审时，
+        // 不能让用户头像永远改不了；risky 仍拦截，后台复核驳回时 resolveReview 会自动清除头像。
+        if (avatarUrl) contentSecurity.assertMediaUrl(db, { url: avatarUrl, kind: 'image', targetType: 'user', targetId: req.user.id, allowReview: true });
         avatarPrivacy.protectLegacy(db, current && current.avatarUrl);
         patch.avatarUrl = avatarUrl;
         patch.avatarPending = '';

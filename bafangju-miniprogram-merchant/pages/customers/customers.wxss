@@ -10,3 +10,10 @@
   background: #FAF0F0; border-radius: 8rpx; padding: 2rpx 12rpx; margin-left: 12rpx;
   vertical-align: middle;
 }
+
+/* 客户头像：有头像显示真图，无头像/加载失败回落默认图标 */
+.cust-main { display: flex; align-items: center; min-width: 0; }
+.cust-avatar { width: 64rpx; height: 64rpx; border-radius: 50%; flex-shrink: 0; margin-right: 16rpx; }
+.cust-avatar-default {
+  background: #FAF0F0 url("data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%2032%2032%22%3E%3Cg%20fill%3D%22none%22%20stroke%3D%22%23C2410C%22%20stroke-width%3D%222%22%20stroke-linecap%3D%22round%22%20stroke-linejoin%3D%22round%22%3E%3Ccircle%20cx%3D%2216%22%20cy%3D%2211%22%20r%3D%224.5%22%2F%3E%3Cpath%20d%3D%22M8%2027c0-5%203.6-8%208-8s8%203%208%208%22%2F%3E%3C%2Fg%3E%3C/svg%3E") no-repeat center / 36rpx;
+}

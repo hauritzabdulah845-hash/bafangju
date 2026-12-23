@@ -77,6 +77,8 @@ Page({
     });
     this.loadTeamSharing();
     this.loadTeamPhone();
+    // 每次进「我的」以服务端资料为准同步昵称/头像（私有头像由 app 带会话下载并防账号切换）
+    if (app.loadProfile) app.loadProfile();
     this.loadCounts();
     this.loadUnread();
     this.loadLevel();
@@ -267,32 +269,46 @@ Page({
     const type = (e.currentTarget.dataset.type === 'terms') ? 'terms' : 'privacy';
     wx.navigateTo({ url: '/pages/agreement/agreement?type=' + type });
   },
-  // 选择头像后上传私有目录；账号变化时不得提交或覆盖其他账号。
+  // 选择头像后先压缩，再上传私有目录；账号变化时不得提交或覆盖其他账号。
+  // 必须先压缩：chooseAvatar 原图常超过微信图片安全检测 1MB 上限，未压缩易进待审导致头像改不了。
   onChooseAvatar(e) {
     const filePath = (e.detail && e.detail.avatarUrl) || '';
     const userId = app.globalData.userId;
-    if (!filePath || !userId) { if (filePath) wx.showToast({ title: '请先登录', icon: 'none' }); return; }
-    wx.getFileSystemManager().readFile({
-      filePath,
-      encoding: 'base64',
-      success: (r) => {
-        wx.showLoading({ title: '上传中', mask: true });
-        api.post('/api/upload', { dataBase64: r.data, ext: 'png', purpose: 'avatar', expectedUserId: String(userId) })
-          .then((u) => {
-            if (String(app.globalData.userId) !== String(userId)) throw new Error('账号已变化，请重新选择头像');
-            return api.post('/api/user/profile', { avatarUrl: u.url, expectedUserId: String(userId) });
-          })
-          .then((p) => {
-            // 防止上传过程中账号切换；仅保存当前账号的响应。
-            if (String(app.globalData.userId) !== String(userId) || String(p.userId) !== String(userId)) return;
-            app.setUserProfile(p, userId);
-            this.applyUserProfile();
-          })
-          .catch((err) => wx.showToast({ title: (err && err.message) || '头像上传失败', icon: 'none' }))
-          .then(() => wx.hideLoading());
-      },
-      fail: () => wx.showToast({ title: '读取头像失败', icon: 'none' }),
+    if (!filePath || !userId) { wx.showToast({ title: filePath ? '请先登录' : '未选择头像，请重试', icon: 'none' }); return; }
+    const upload = (path) => {
+      wx.getFileSystemManager().readFile({
+        filePath: path,
+        encoding: 'base64',
+        success: (r) => {
+          wx.showLoading({ title: '上传中', mask: true });
+          api.post('/api/upload', { dataBase64: r.data, ext: 'jpg', purpose: 'avatar', expectedUserId: String(userId) })
+            .then((u) => {
+              if (String(app.globalData.userId) !== String(userId)) throw new Error('账号已变化，请重新选择头像');
+              return api.post('/api/user/profile', { avatarUrl: u.url, expectedUserId: String(userId) });
+            })
+            .then((p) => {
+              if (String(app.globalData.userId) !== String(userId) || String(p.userId) !== String(userId)) return;
+              app.setUserProfile(p, userId);
+              this.applyUserProfile();
+              wx.showToast({ title: '头像已更新', icon: 'success' });
+            })
+            .catch((err) => wx.showToast({ title: (err && err.message) || '头像上传失败', icon: 'none' }))
+            .then(() => wx.hideLoading());
+        },
+        fail: () => wx.showToast({ title: '读取头像失败', icon: 'none' }),
+      });
+    };
+    wx.compressImage({
+      src: filePath,
+      quality: 80,
+      compressedWidth: 400,
+      success: (r) => upload(r.tempFilePath || filePath),
+      fail: () => upload(filePath),
     });
+  },
+  // 头像加载失败（文件被清理/网络异常）：回落默认图标，不留破图
+  onAvatarError() {
+    if (this.data.avatarUrl) this.setData({ avatarUrl: '' });
   },
   noop() {},
   // 微信昵称填写（type=nickname）：失焦或确认后保存到个人资料，键盘上方支持一键选用微信昵称

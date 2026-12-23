@@ -84,7 +84,8 @@ const LIMITS = {
   global: { perMinute: 600, perDay: 2000, bytesPerDay: 1024 * 1024 * 1024 },
 };
 
-/** 上传用途：entry=入驻证照（私有目录） / material=商品广告素材（公开目录，必须登录） */
+/** 上传用途：entry=入驻证照（私有目录） / material=商品广告素材（公开目录，必须登录）
+ *  avatar=用户头像（私有目录，必须登录且绑定预期账号；内容安全待审不拦截本人使用，后台驳回自动清除） */
 const PURPOSE = { ENTRY: 'entry', MATERIAL: 'material', AVATAR: 'avatar' };
 
 /** 带 HTTP 状态码的业务错误 */

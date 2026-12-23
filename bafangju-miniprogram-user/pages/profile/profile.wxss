@@ -12,23 +12,29 @@ page { padding-bottom: calc(124rpx + env(safe-area-inset-bottom)); box-sizing: b
 
 .grad-header .hero-avatar { width: 88rpx; height: 88rpx; border-radius: 50%; display: block; }
 
-/* 上浮状态卡内的头像（缩小到 72rpx，白底浅品牌色描边） */
+/* 上浮状态卡内的头像（112rpx，白底浅品牌色描边；太小用户看不出可点更换） */
 .hero-card .avatar {
-  width: 72rpx; height: 72rpx; border-radius: 50%; flex-shrink: 0;
-  border: 4rpx solid #FAF0F0;
-  background: #FAF0F0 url("data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%2032%2032%22%3E%3Cg%20fill%3D%22none%22%20stroke%3D%22%23C2410C%22%20stroke-width%3D%222%22%20stroke-linecap%3D%22round%22%20stroke-linejoin%3D%22round%22%3E%3Ccircle%20cx%3D%2216%22%20cy%3D%2211%22%20r%3D%224.5%22%2F%3E%3Cpath%20d%3D%22M8%2027c0-5%203.6-8%208-8s8%203%208%208%22%2F%3E%3Cpath%20d%3D%22M13%2019.8c1%20.8%202%201.2%203%201.2s2-.4%203-1.2%22%20stroke%3D%22%23C89B5A%22%2F%3E%3C%2Fg%3E%3C%2Fsvg%3E") no-repeat center / 40rpx;
+  width: 112rpx; height: 112rpx; border-radius: 50%; flex-shrink: 0;
+  border: 4rpx solid #FAF0F0; box-sizing: border-box;
+  background: #FAF0F0 url("data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%2032%2032%22%3E%3Cg%20fill%3D%22none%22%20stroke%3D%22%23C2410C%22%20stroke-width%3D%222%22%20stroke-linecap%3D%22round%22%20stroke-linejoin%3D%22round%22%3E%3Ccircle%20cx%3D%2216%22%20cy%3D%2211%22%20r%3D%224.5%22%2F%3E%3Cpath%20d%3D%22M8%2027c0-5%203.6-8%208-8s8%203%208%208%22%2F%3E%3Cpath%20d%3D%22M13%2019.8c1%20.8%202%201.2%203%201.2s2-.4%203-1.2%22%20stroke%3D%22%23C89B5A%22%2F%3E%3C%2Fg%3E%3C%2Fsvg%3E") no-repeat center / 56rpx;
 }
 
-/* 头像按钮：清掉 button 默认外观（边框/内边距/背景），只保留圆形头像 */
+/* 头像按钮：清掉 button 默认外观，只保留圆形头像 + 底部「换头像」提示条 */
 .hero-card .avatar-btn {
-  width: 72rpx; height: 72rpx; padding: 0; margin: 0; flex-shrink: 0;
+  position: relative;
+  width: 112rpx; height: 112rpx; padding: 0; margin: 0; flex-shrink: 0;
   line-height: normal; border-radius: 50%; overflow: hidden;
   background: transparent; border: none;
 }
 .hero-card .avatar-btn::after { border: none; }
 .hero-card .avatar-img {
-  width: 72rpx; height: 72rpx; border-radius: 50%; display: block;
+  width: 112rpx; height: 112rpx; border-radius: 50%; display: block;
   border: 4rpx solid #FAF0F0; box-sizing: border-box;
+}
+.hero-card .avatar-badge {
+  position: absolute; left: 0; right: 0; bottom: 0;
+  background: rgba(0,0,0,.45); color: #FFFFFF;
+  font-size: 18rpx; line-height: 30rpx; text-align: center;
 }
 
 /* 上浮状态卡内的消息入口（白底浅灰，与页面卡片一致） */

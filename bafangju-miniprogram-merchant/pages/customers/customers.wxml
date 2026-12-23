@@ -21,9 +21,13 @@
     </view>
     <view class="card">
       <view class="cust" wx:for="{{members}}" wx:key="id">
-        <view>
-          <view>{{item.idx}}. {{item.displayName || item.nickname}}<text class="merchant-tag" wx:if="{{item.isMerchant}}">商家</text></view>
-          <view class="muted">{{item.joinedAtText || ''}}</view>
+        <view class="cust-main">
+          <image wx:if="{{item.avatarFull}}" class="cust-avatar" src="{{item.avatarFull}}" mode="aspectFill" binderror="onAvatarError" data-idx="{{index}}"></image>
+          <view wx:else class="cust-avatar cust-avatar-default"></view>
+          <view>
+            <view>{{item.idx}}. {{item.displayName || item.nickname}}<text class="merchant-tag" wx:if="{{item.isMerchant}}">商家</text></view>
+            <view class="muted">{{item.joinedAtText || ''}}</view>
+          </view>
         </view>
         <view class="amount">{{item.orderCount}} 单 · ¥{{item.paidTotalYuan}}</view>
       </view>

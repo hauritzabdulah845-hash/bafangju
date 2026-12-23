@@ -21,9 +21,9 @@ module.exports = function register(app, ctx) {
       const body = req.body || {};
       const purpose = body.purpose === upload.PURPOSE.AVATAR ? upload.PURPOSE.AVATAR : (body.purpose === upload.PURPOSE.MATERIAL ? upload.PURPOSE.MATERIAL : upload.PURPOSE.ENTRY);
       identity = upload.resolveIdentity(req, db);
-      // 素材上传必须登录：游客只允许传入驻证照（避免匿名往公开目录写文件）
-      if (purpose === upload.PURPOSE.MATERIAL && identity.tier === 'guest') {
-        throw new upload.UploadError('请先登录后再上传素材', 401);
+      // 素材/头像上传必须登录：游客只允许传入驻证照（避免匿名往公开目录写文件）
+      if (purpose !== upload.PURPOSE.ENTRY && identity.tier === 'guest') {
+        throw new upload.UploadError('请先登录后再上传', 401);
       }
       // 旧用户客户端的公开素材上传即旧头像通道：拒绝而不是将头像写入公开目录。
       if (purpose === upload.PURPOSE.MATERIAL && identity.tier === 'user') throw new upload.UploadError('请升级小程序后再上传头像', 403);
@@ -52,13 +52,15 @@ module.exports = function register(app, ctx) {
       if (!priv || isAvatar) {
         security = await contentSecurity.checkImage(db, {
           buffer: buf, mime: type.mime, mediaUrl: url,
-          targetType: `${identity.tier}_upload`,
+          targetType: isAvatar ? 'user_avatar' : `${identity.tier}_upload`,
           targetId: identity.tier === 'user' || identity.tier === 'localMerchant' ? identity.id : '',
           fetchImpl: undefined, recordWhenTechnicalFail: !isAvatar,
         });
-        if (security.status === 'risky' || (isAvatar && security.status !== 'pass')) {
+        // 头像待审（review）不拦截本人使用：检测异常/超时不能让用户头像永远改不了；
+        // risky 仍拦截，后台复核驳回时自动清除头像。公开素材口径不变。
+        if (security.status === 'risky') {
           audit(db, identity.actor, 'upload.content_rejected', { purpose, url, reviewId: security.reviewId });
-          return res.status(422).json({ error: security.status === 'risky' ? '图片未通过安全检测，请更换后重试' : '头像安全检测暂不可用，请稍后重试', code: 'CONTENT_REJECTED', reviewId: security.reviewId });
+          return res.status(422).json({ error: '图片未通过安全检测，请更换后重试', code: 'CONTENT_REJECTED', reviewId: security.reviewId });
         }
       }
       if (isAvatar) {
@@ -79,7 +81,7 @@ module.exports = function register(app, ctx) {
         securityStatus: security.status,
         // 待审时把服务端原因带给商家（如「超出微信检测上限且无法自动压缩，请改用 JPG/PNG」），
         // 而不是笼统一句「审核中」，否则商家只会反复重传同一张图
-        ...(security.status === 'review'
+        ...(security.status === 'review' && !isAvatar
           ? { warning: security.error ? `素材需人工审核：${security.error}` : '素材正在安全审核，审核通过后才能发布' }
           : {}),
       });

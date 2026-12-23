@@ -11,6 +11,12 @@ const privacy = require('./utils/privacy');
 const referral = require('./utils/referral');
 const avatar = require('./utils/avatar');
 
+/** 头像展示地址：本站相对路径拼 BASE_URL，微信 CDN 外链原样使用（防双重拼接破图） */
+function fullAvatar(url) {
+  if (!url) return '';
+  return /^https?:\/\//.test(url) ? url : api.BASE_URL + url;
+}
+
 App({
   globalData: {
     userId: '',

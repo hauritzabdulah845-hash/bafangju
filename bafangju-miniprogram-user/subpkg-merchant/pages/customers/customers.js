@@ -25,10 +25,20 @@ Page({
         bound: !!(r && r.bound),
         boundUser: (r && r.boundUser) || null,
         members: ((r && r.members) || []).map((m, i) => ({
-          ...m, idx: i + 1, joinedAtText: String(m.joinedAt || '').slice(0, 10),
+          ...m,
+          idx: i + 1,
+          joinedAtText: String(m.joinedAt || '').slice(0, 10),
+          // 头像分享授权仅面向直接邀请人，商家工作台不展示成员头像，避免私有头像越权/破图
+          avatarFull: '',
         })),
       }))
       .catch(() => this.setData({ loading: false }));
+  },
+  // 客户头像加载失败：回落默认图标
+  onAvatarError(e) {
+    const idx = e.currentTarget.dataset.idx;
+    if (idx == null) return;
+    this.setData({ [`members[${idx}].avatarFull`]: '' });
   },
   bindUser() {
     if (this.data.binding) return;
