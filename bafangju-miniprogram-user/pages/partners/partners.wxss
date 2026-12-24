@@ -8,13 +8,13 @@
 .state { padding: 100rpx 36rpx; text-align: center; color: #666; font-size: 28rpx; }
 .state-sub { margin-top: 12rpx; color: #999; font-size: 24rpx; }
 .retry { display: inline-block; margin-top: 24rpx; padding: 0 30rpx; border-radius: 32rpx; background: #B02A30; color: #fff; font-size: 25rpx; line-height: 64rpx; }
-/* 方案 A 左图右文：卡片定高 296rpx，左店招定尺寸，右文固定行高单行省略，多商户等高规整 */
+/* 方案 A 左图右文：卡片定高 296rpx，左店招 296×296rpx 正方形（建议上传 1000×1000），右文固定行高单行省略，多商户等高规整 */
 .merchant-card { display: flex; height: 296rpx; margin: 20rpx 24rpx; padding: 0; border-radius: 20rpx; background: #fff; box-shadow: 0 4rpx 18rpx rgba(0,0,0,.04); overflow: hidden; box-sizing: border-box; }
-.cover { display: block; flex-shrink: 0; width: 264rpx; height: 296rpx; background: #F7F1F1; }
+.cover { display: block; flex-shrink: 0; width: 296rpx; height: 296rpx; background: #F7F1F1; }
 .placeholder { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10rpx; background: #F1F2F4; color: #B9BDC4; }
 .placeholder-icon { font-size: 56rpx; opacity: .55; }
 .placeholder-text { font-size: 23rpx; color: #A6ABB3; }
-.merchant-main { flex: 1; min-width: 0; display: flex; flex-direction: column; padding: 22rpx 24rpx 20rpx; box-sizing: border-box; }
+.merchant-main { flex: 1; min-width: 0; display: flex; flex-direction: column; padding: 22rpx 20rpx 20rpx; box-sizing: border-box; }
 .title-row { display: flex; align-items: center; gap: 14rpx; height: 44rpx; }
 .name { flex: 1; min-width: 0; font-size: 32rpx; font-weight: 700; line-height: 44rpx; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .category { flex-shrink: 0; padding: 6rpx 14rpx; border-radius: 18rpx; background: #F8EEEE; color: #8F1F26; font-size: 21rpx; }
@@ -24,9 +24,9 @@
 .intro { height: 36rpx; margin-top: 6rpx; color: #666; font-size: 25rpx; line-height: 36rpx; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .meta { height: 34rpx; margin-top: 4rpx; color: #777; font-size: 23rpx; line-height: 34rpx; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .action-row { display: flex; align-items: center; gap: 14rpx; margin-top: auto; }
-.call { flex-shrink: 0; margin: 0; padding: 0 20rpx; border: 1rpx solid #B02A30; border-radius: 28rpx; color: #8F1F26; background: #fff; font-size: 22rpx; line-height: 56rpx; }
+.call { flex-shrink: 0; margin: 0; padding: 0 16rpx; border: 1rpx solid #B02A30; border-radius: 28rpx; color: #8F1F26; background: #fff; font-size: 21rpx; line-height: 56rpx; }
 .disclaimer { margin: 26rpx 34rpx 36rpx; padding: 20rpx; border-radius: 14rpx; background: #F1F2F4; color: #777; font-size: 22rpx; line-height: 1.65; }
-.show-pass { flex-shrink: 0; margin: 0; padding: 0 20rpx; border-radius: 28rpx; background: #9F2028; color: #fff; font-size: 22rpx; line-height: 56rpx; }
+.show-pass { flex-shrink: 0; margin: 0; padding: 0 16rpx; border-radius: 28rpx; background: #9F2028; color: #fff; font-size: 21rpx; line-height: 56rpx; }
 .pass-mask { position: fixed; inset: 0; z-index: 1000; display: flex; align-items: center; justify-content: center; padding: 40rpx; background: rgba(20,18,18,.68); box-sizing: border-box; }
 .pass-card { position: relative; width: 100%; padding: 44rpx 34rpx 32rpx; box-sizing: border-box; border-radius: 28rpx; background: #fff; text-align: center; box-shadow: 0 18rpx 70rpx rgba(0,0,0,.2); }
 .pass-close { position: absolute; top: 14rpx; right: 22rpx; color: #999; font-size: 42rpx; line-height: 1; }
