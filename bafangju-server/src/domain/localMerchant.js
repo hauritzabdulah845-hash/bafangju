@@ -112,7 +112,7 @@ function adminCreate(db, input = {}) {
   if (db.localMerchants.where((m) => m.username === username).length) throw new Error('商户登录账号已存在');
   let password = String(input.password || '').trim();
   if (!password) password = crypto.randomBytes(9).toString('base64url');
-  if (password.length < 10 || password.length > 128) throw new Error('初始密码长度须为 10 至 128 位');
+  if (password.length < 6 || password.length > 128) throw new Error('初始密码长度须为 6 至 128 位');
   const row = db.localMerchants.insert({
     discountPercent: 0, ...patch, username, passwordHash: adminAuth.hashPassword(password), token: '',
     status: 'active', galleryUrls: patch.galleryUrls || [], createdAt: new Date().toISOString(),
@@ -128,7 +128,7 @@ function adminUpdate(db, input = {}) {
   if (!row) throw new Error('本地生活商户不存在');
   const patch = sanitize(input);
   const newPassword = input.password === undefined ? '' : String(input.password || '').trim();
-  if (newPassword && (newPassword.length < 10 || newPassword.length > 128)) throw new Error('初始密码长度须为 10 至 128 位');
+  if (newPassword && (newPassword.length < 6 || newPassword.length > 128)) throw new Error('初始密码长度须为 6 至 128 位');
   if (!Object.keys(patch).length && !newPassword) throw new Error('没有需要更新的内容');
   if (patch.name && db.localMerchants.where((m) => m.name === patch.name && m.id !== row.id).length) throw new Error('本地生活商户名称已存在');
   const username = input.username === undefined ? undefined : String(input.username || '').trim();
@@ -165,7 +165,7 @@ function adminResetPassword(db, { localMerchantId, password, operator = 'admin' 
   const row = db.localMerchants.get(String(localMerchantId || ''));
   if (!row) throw new Error('本地生活商户不存在');
   const initialPassword = String(password || '').trim() || crypto.randomBytes(9).toString('base64url');
-  if (initialPassword.length < 10 || initialPassword.length > 128) throw new Error('初始密码长度须为 10 至 128 位');
+  if (initialPassword.length < 6 || initialPassword.length > 128) throw new Error('初始密码长度须为 6 至 128 位');
   row.passwordHash = adminAuth.hashPassword(initialPassword);
   row.token = '';
   audit(db, operator, 'local_merchant.reset_password', { localMerchantId: row.id });
@@ -222,7 +222,7 @@ function submitApplication(db, input = {}) {
   const address = applyField(input, 'address', '门店地址', 160);
   const intro = applyField(input, 'intro', '门店简介', 120, false);
   const password = String(input.password || '');
-  if (password.length < 10 || password.length > 128) throw new Error('登录密码长度须为 10 至 128 位');
+  if (password.length < 6 || password.length > 128) throw new Error('登录密码长度须为 6 至 128 位');
   if (db.localMerchants.where((m) => m.username === phone || m.phone === phone).length) {
     throw new Error(APPLY_DUP_MESSAGE);
   }

@@ -29,7 +29,7 @@ Page({
     if (!String(d.contact || '').trim()) return wx.showToast({ title: '请填写联系人', icon: 'none' });
     if (!/^1[3-9]\d{9}$/.test(phone)) return wx.showToast({ title: '请填写 11 位手机号', icon: 'none' });
     if (!String(d.address || '').trim()) return wx.showToast({ title: '请填写门店地址', icon: 'none' });
-    if (!d.password || d.password.length < 10) return wx.showToast({ title: '登录密码至少 10 位', icon: 'none' });
+    if (!d.password || d.password.length < 6) return wx.showToast({ title: '登录密码至少 6 位', icon: 'none' });
     if (d.password !== d.password2) return wx.showToast({ title: '两次输入的密码不一致', icon: 'none' });
     this.setData({ loading: true });
     api.post('/api/local-merchant/apply', {

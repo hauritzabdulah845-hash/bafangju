@@ -49,8 +49,12 @@ test('自助申请：提交成功进待审，不进商户名录与公开名录�
   assert.match(badPhone.data.error, /11 位手机号/);
   const shortPwd = await call('POST', '/api/local-merchant/apply',
     applyBody({ phone: '13800000009', name: '短密码店', password: 'short' }));
-  assert.equal(shortPwd.status, 400);
-  assert.match(shortPwd.data.error, /10 至 128/);
+  assert.equal(shortPwd.status, 400, '5 位密码拒绝');
+  assert.match(shortPwd.data.error, /6 至 128/);
+  const sixPwd = await call('POST', '/api/local-merchant/apply',
+    applyBody({ phone: '13800000010', name: '六位密码店', password: 'abc123' }));
+  assert.equal(sixPwd.status, 200, '6 位密码通过');
+  assert.equal(sixPwd.data.status, 'pending_review');
 
   const status = await call('POST', '/api/local-merchant/apply/status',
     { phone: '13800000001', password: 'apply-pass-123' });
@@ -68,7 +72,7 @@ test('自助申请：提交成功进待审，不进商户名录与公开名录�
   assert.equal(ghost.data.error, wrong.data.error, '不存在与密码错误同文案，不泄露申请是否存在');
 
   const audit = db.auditLogs.items.filter((a) => a.action === 'local_merchant.apply');
-  assert.equal(audit.length, 1);
+  assert.equal(audit.length, 2, '含 6 位密码申请共两条提交审计');
   assert.ok(!JSON.stringify(audit[0]).includes('apply-pass-123'));
   assert.ok(!JSON.stringify(audit[0]).includes('13800000001'), '审计中手机号应脱敏');
 });

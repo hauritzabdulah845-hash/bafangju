@@ -22,7 +22,7 @@
     <view class="label">门店简介</view>
     <textarea class="input area" value="{{intro}}" placeholder="介绍服务内容，最多 120 字（选填）" maxlength="120" data-key="intro" bindinput="onInput" />
     <view class="label">设置登录密码 *</view>
-    <input class="input" value="{{password}}" password placeholder="10 至 128 位，审核通过后凭手机号+此密码登录" maxlength="128" data-key="password" bindinput="onInput" />
+    <input class="input" value="{{password}}" password placeholder="6 至 128 位，审核通过后凭手机号+此密码登录" maxlength="128" data-key="password" bindinput="onInput" />
     <view class="label">再次输入密码 *</view>
     <input class="input" value="{{password2}}" password placeholder="再次输入登录密码" maxlength="128" data-key="password2" bindinput="onInput" />
     <button class="submit" loading="{{loading}}" bindtap="submit">提交入驻申请</button>
