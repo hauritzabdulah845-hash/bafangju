@@ -4,6 +4,100 @@ let LOCAL_MERCHANT_ROWS = [];
 const lmValue = (id) => document.getElementById(id).value.trim();
 const lmSet = (id, value) => { document.getElementById(id).value = value == null ? '' : String(value); };
 
+// 店招/相册表单状态：上传走后台现有 /api/admin/upload 通道（含内容安全检测），
+// 保存时随表单提交 coverUrl/galleryUrls；移除即清空/删单张，保存后生效。
+let LM_COVER_URL = '';
+let LM_GALLERY_URLS = [];
+let LM_IMAGE_BUSY = false;
+let LM_FORM_VERSION = 0; // 切换编辑对象/清空时递增，迟到的上传结果不得落到别的商户表单
+function renderLocalMerchantImages() {
+  const preview = document.getElementById('lmCoverPreview');
+  const empty = document.getElementById('lmCoverEmpty');
+  const pickBtn = document.getElementById('lmCoverPickBtn');
+  const removeBtn = document.getElementById('lmCoverRemoveBtn');
+  if (preview) { preview.src = LM_COVER_URL || ''; preview.style.display = LM_COVER_URL ? '' : 'none'; }
+  if (empty) empty.style.display = LM_COVER_URL ? 'none' : 'flex';
+  if (pickBtn) pickBtn.textContent = LM_COVER_URL ? '更换店招' : '＋ 上传店招';
+  if (removeBtn) removeBtn.style.display = LM_COVER_URL ? '' : 'none';
+  const list = document.getElementById('lmGalleryList');
+  if (list) {
+    list.innerHTML = LM_GALLERY_URLS.map((url, i) => `
+      <div class="detail-image-item"><img src="${escHtml(url)}" alt="门店相册 ${i + 1}">
+        <span>第 ${i + 1} 张</span>
+        <button type="button" class="sm plain" data-act="removeLocalMerchantGallery" data-id="${i}">移除</button></div>`).join('');
+  }
+  const count = document.getElementById('lmGalleryCount');
+  if (count) count.textContent = LM_GALLERY_URLS.length ? `（已上传 ${LM_GALLERY_URLS.length} 张）` : '（尚未上传）';
+  const galleryBtn = document.getElementById('lmGalleryPickBtn');
+  if (galleryBtn) galleryBtn.disabled = LM_GALLERY_URLS.length >= 9;
+}
+function pickLocalMerchantCover() {
+  const el = document.getElementById('lmCoverFile');
+  if (el) el.click();
+}
+function removeLocalMerchantCover() {
+  LM_COVER_URL = '';
+  renderLocalMerchantImages();
+  toast('店招已移除，保存后生效');
+}
+function pickLocalMerchantGallery() {
+  const el = document.getElementById('lmGalleryFiles');
+  if (el) el.click();
+}
+function removeLocalMerchantGallery(index) {
+  const i = Number(index);
+  if (!Number.isInteger(i) || i < 0 || i >= LM_GALLERY_URLS.length) return;
+  LM_GALLERY_URLS.splice(i, 1);
+  renderLocalMerchantImages();
+  toast('相册照片已移除，保存后生效');
+}
+async function lmUploadImage(file) {
+  const dataBase64 = await new Promise((resolve, reject) => {
+    const fr = new FileReader();
+    fr.onload = () => resolve(fr.result);
+    fr.onerror = () => reject(new Error('图片读取失败'));
+    fr.readAsDataURL(file);
+  });
+  const up = await post('/api/admin/upload', { dataBase64 });
+  if (!up || up.error || !up.url) throw new Error((up && up.error) || '上传失败');
+  return up.url;
+}
+async function uploadLocalMerchantCover(input) {
+  const file = input.files && input.files[0];
+  input.value = '';
+  if (!file || LM_IMAGE_BUSY) return;
+  if (file.size > 4 * 1024 * 1024) return toast('图片不能超过 4MB', 'err');
+  const version = LM_FORM_VERSION;
+  LM_IMAGE_BUSY = true;
+  try {
+    const url = await lmUploadImage(file);
+    if (version !== LM_FORM_VERSION) return;
+    LM_COVER_URL = url;
+    renderLocalMerchantImages();
+    toast('店招已上传，保存后生效');
+  } catch (e) { toast('店招上传失败：' + (e.message || '网络异常'), 'err'); }
+  finally { LM_IMAGE_BUSY = false; }
+}
+async function uploadLocalMerchantGallery(input) {
+  const files = Array.from(input.files || []);
+  input.value = '';
+  if (!files.length || LM_IMAGE_BUSY) return;
+  if (files.length + LM_GALLERY_URLS.length > 9) return toast('门店相册最多 9 张', 'err');
+  if (files.some((f) => f.size > 4 * 1024 * 1024)) return toast('每张图片不能超过 4MB', 'err');
+  const version = LM_FORM_VERSION;
+  LM_IMAGE_BUSY = true;
+  try {
+    for (const file of files) {
+      const url = await lmUploadImage(file);
+      if (version !== LM_FORM_VERSION) return;
+      if (!LM_GALLERY_URLS.includes(url)) LM_GALLERY_URLS.push(url);
+      renderLocalMerchantImages();
+    }
+    toast('相册照片已上传，保存后生效');
+  } catch (e) { toast('相册上传失败：' + (e.message || '网络异常') + '；已成功上传的已保留', 'err'); }
+  finally { LM_IMAGE_BUSY = false; }
+}
+
 let LOCAL_APPLICATION_ROWS = [];
 let LOCAL_APPLICATION_FILTER = 'pending_review';
 const LM_APP_STATUS = {
@@ -65,7 +159,7 @@ async function loadLocalMerchants() {
     const body = document.querySelector('#localMerchantsTable tbody');
     body.innerHTML = LOCAL_MERCHANT_ROWS.map((m) => `
       <tr>
-        <td>${m.coverUrl ? `<img class="thumb" src="${escHtml(m.coverUrl)}" alt="店招照片">` : '<span class="tag danger">未上传店招</span>'}</td>
+        <td>${m.coverUrl ? `<img class="thumb" src="${escHtml(m.coverUrl)}" alt="店招照片">` : '<span class="tag danger">未上传店招</span>'}${Array.isArray(m.galleryUrls) && m.galleryUrls.length ? `<div class="muted">相册 ${m.galleryUrls.length} 张</div>` : ''}</td>
         <td>${escHtml(m.name)}<div class="muted">${escHtml(m.id)}</div></td>
         <td>${escHtml(m.category || '—')}<div class="muted">${escHtml(m.address || '—')}</div></td>
         <td>${Number(m.discountPercent) > 0 ? `<span style="white-space:nowrap">到店优惠 ${Number(m.discountPercent)}%</span>` : ''}${m.memberOffer ? `<div class="muted">${escHtml(m.memberOffer)}</div>` : (Number(m.discountPercent) > 0 ? '' : '尚未发布优惠')}</td>
@@ -80,14 +174,22 @@ async function loadLocalMerchants() {
   } catch (e) { toast('本地生活商户加载失败：' + e.message, 'err'); }
 }
 function clearLocalMerchantForm() {
+  LM_FORM_VERSION++;
   ['localMerchantId', 'lmName', 'lmUsername', 'lmPassword', 'lmCategory', 'lmPhone', 'lmHours',
     'lmAddress', 'lmLat', 'lmLng', 'lmIntro', 'lmOffer', 'lmDiscountPercent'].forEach((id) => lmSet(id, ''));
+  LM_COVER_URL = '';
+  LM_GALLERY_URLS = [];
+  renderLocalMerchantImages();
   const button = document.querySelector('[data-act="saveLocalMerchant"]');
   if (button) button.textContent = '新增本地生活商户';
 }
 function editLocalMerchant(id) {
   const m = LOCAL_MERCHANT_ROWS.find((row) => String(row.id) === String(id));
   if (!m) return toast('商户资料已更新，请刷新列表', 'err');
+  LM_FORM_VERSION++;
+  LM_COVER_URL = m.coverUrl || '';
+  LM_GALLERY_URLS = Array.isArray(m.galleryUrls) ? [...m.galleryUrls] : [];
+  renderLocalMerchantImages();
   lmSet('localMerchantId', m.id); lmSet('lmName', m.name); lmSet('lmUsername', m.username);
   lmSet('lmPassword', ''); lmSet('lmCategory', m.category); lmSet('lmPhone', m.phone);
   lmSet('lmHours', m.businessHours); lmSet('lmAddress', m.address); lmSet('lmLat', m.lat); lmSet('lmLng', m.lng);
@@ -104,6 +206,7 @@ async function saveLocalMerchant() {
     lat: lmValue('lmLat') === '' ? null : Number(lmValue('lmLat')),
     lng: lmValue('lmLng') === '' ? null : Number(lmValue('lmLng')),
     intro: lmValue('lmIntro'), memberOffer: lmValue('lmOffer'), discountPercent: lmValue('lmDiscountPercent'),
+    coverUrl: LM_COVER_URL, galleryUrls: [...LM_GALLERY_URLS],
   };
   const password = lmValue('lmPassword');
   if (password) payload.password = password;

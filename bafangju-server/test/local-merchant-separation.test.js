@@ -151,3 +151,46 @@ test('店招照片：商户自设后公开名录与后台列表下发 coverUrl�
   assert.equal(localMerchant.list(db).find((x) => x.id === shop.id).coverUrl, '/uploads/signboard-shop.jpg',
     '超管后台列表须拿到店招缩略图');
 });
+
+test('超管后台代管店招/相册：新建带图、编辑更换、移除清空，审计记录字段', () => {
+  const { merchant: shop } = localMerchant.adminCreate(db, {
+    name: '后台代管店招门店', username: 'admin-signboard-shop', password: 'admin-sign-pass-123',
+    category: '美业', discountPercent: 15, operator: 'admin',
+    coverUrl: '/uploads/admin-cover-a.jpg',
+    galleryUrls: ['/uploads/admin-gallery-1.jpg', '/uploads/admin-gallery-2.jpg'],
+  });
+  let row = localMerchant.list(db).find((x) => x.id === shop.id);
+  assert.equal(row.coverUrl, '/uploads/admin-cover-a.jpg', '新建时后台上传的店招须落档');
+  assert.deepEqual(row.galleryUrls, ['/uploads/admin-gallery-1.jpg', '/uploads/admin-gallery-2.jpg']);
+  const auditDetail = (a) => { try { return JSON.parse(a.detail); } catch { return {}; } };
+  const createAudit = db.auditLogs.items.filter((a) => a.action === 'local_merchant.create'
+    && String(auditDetail(a).localMerchantId) === String(shop.id)).at(-1);
+  assert.ok(createAudit, '新建须留审计');
+  assert.equal(auditDetail(createAudit).coverUrl, '/uploads/admin-cover-a.jpg', '新建审计须记录店招');
+  assert.equal(auditDetail(createAudit).galleryCount, 2, '新建审计须记录相册张数');
+
+  const replaced = localMerchant.adminUpdate(db, {
+    localMerchantId: shop.id, operator: 'admin',
+    coverUrl: '/uploads/admin-cover-b.jpg', galleryUrls: ['/uploads/admin-gallery-2.jpg'],
+  });
+  assert.ok(replaced.changed.includes('coverUrl'), '更换店招须计入变更字段');
+  assert.ok(replaced.changed.includes('galleryUrls'), '移除相册单张须计入变更字段');
+  row = localMerchant.list(db).find((x) => x.id === shop.id);
+  assert.equal(row.coverUrl, '/uploads/admin-cover-b.jpg');
+  assert.deepEqual(row.galleryUrls, ['/uploads/admin-gallery-2.jpg']);
+  const updateAudit = db.auditLogs.items.filter((a) => a.action === 'local_merchant.update'
+    && String(auditDetail(a).localMerchantId) === String(shop.id)).at(-1);
+  assert.ok(auditDetail(updateAudit).fields.includes('coverUrl'), '编辑审计须记录 coverUrl 字段');
+  assert.ok(auditDetail(updateAudit).fields.includes('galleryUrls'), '编辑审计须记录 galleryUrls 字段');
+
+  const cleared = localMerchant.adminUpdate(db, { localMerchantId: shop.id, operator: 'admin', coverUrl: '' });
+  assert.ok(cleared.changed.includes('coverUrl'), '移除店招须计入变更字段');
+  assert.equal(localMerchant.list(db).find((x) => x.id === shop.id).coverUrl, '', '移除后店招清空');
+
+  assert.throws(() => localMerchant.adminUpdate(db, {
+    localMerchantId: shop.id, operator: 'admin', coverUrl: 'https://example.com/sign.jpg',
+  }), /店招照片/, '后台代管同样拒绝外链店招');
+  assert.throws(() => localMerchant.adminUpdate(db, {
+    localMerchantId: shop.id, operator: 'admin', galleryUrls: ['https://example.com/a.jpg'],
+  }), /相册/, '后台代管同样拒绝外链相册');
+});

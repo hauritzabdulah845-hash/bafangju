@@ -118,7 +118,9 @@ function adminCreate(db, input = {}) {
     status: 'active', galleryUrls: patch.galleryUrls || [], createdAt: new Date().toISOString(),
     createdBy: String(input.operator || 'admin'),
   });
-  audit(db, input.operator || 'admin', 'local_merchant.create', { localMerchantId: row.id, name: row.name, username });
+  audit(db, input.operator || 'admin', 'local_merchant.create', { localMerchantId: row.id, name: row.name, username,
+    ...(patch.coverUrl ? { coverUrl: patch.coverUrl } : {}),
+    ...(patch.galleryUrls && patch.galleryUrls.length ? { galleryCount: patch.galleryUrls.length } : {}) });
   return { merchant: row, initialPassword: password };
 }
 function adminUpdate(db, input = {}) {

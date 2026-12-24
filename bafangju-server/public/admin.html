@@ -361,6 +361,24 @@
       <div class="field"><div class="f-label">门店简介</div><input id="lmIntro" maxlength="120" placeholder="最多 120 字"></div>
       <div class="field"><div class="f-label">平台确认的优惠说明</div><input id="lmOffer" maxlength="200" placeholder="最多 200 字"></div>
       <div class="field"><div class="f-label">商户自设优惠比例 %</div><input id="lmDiscountPercent" type="number" min="0" max="100" step="1" placeholder="0-100 整数，0=未设置"></div>
+      <div class="field" style="flex-basis:100%">
+        <div class="f-label">店招照片（顾客在合作商户页一眼认店；PNG/JPEG/WEBP，≤4MB；后台可代商户上传/更换/移除）</div>
+        <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap">
+          <img id="lmCoverPreview" alt="店招照片预览" style="display:none;width:160px;height:90px;object-fit:cover;border-radius:8px;border:1px solid #e5e7eb">
+          <div id="lmCoverEmpty" class="muted" style="width:160px;height:90px;display:flex;align-items:center;justify-content:center;border:1px dashed #d1d5db;border-radius:8px">尚未上传店招</div>
+          <button type="button" class="sm plain" id="lmCoverPickBtn" data-act="pickLocalMerchantCover">＋ 上传店招</button>
+          <button type="button" class="sm ghost" id="lmCoverRemoveBtn" data-act="removeLocalMerchantCover" style="display:none">移除店招</button>
+          <input type="file" id="lmCoverFile" accept="image/png,image/jpeg,image/webp" style="display:none" data-change="uploadLocalMerchantCover" data-args='["$el"]'>
+        </div>
+      </div>
+      <div class="field" style="flex-basis:100%">
+        <div class="f-label">门店相册（最多 9 张）<span id="lmGalleryCount" class="muted"></span></div>
+        <div id="lmGalleryList" class="detail-image-list" style="margin-top:0"></div>
+        <div style="margin-top:8px">
+          <button type="button" class="sm plain" id="lmGalleryPickBtn" data-act="pickLocalMerchantGallery">＋ 添加相册照片</button>
+          <input type="file" id="lmGalleryFiles" accept="image/png,image/jpeg,image/webp" multiple style="display:none" data-change="uploadLocalMerchantGallery" data-args='["$el"]'>
+        </div>
+      </div>
       <button class="sm" data-act="saveLocalMerchant">新增本地生活商户</button>
       <button class="sm ghost" data-act="clearLocalMerchantForm">清空表单</button>
     </div>
