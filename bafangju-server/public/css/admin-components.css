@@ -173,6 +173,10 @@ textarea { resize: vertical; }
 .thumb { width: 42px; height: 42px; border-radius: 9px; object-fit: cover; background: #F4F5F9; flex: none; border: 1px solid var(--line2); }
 .thumb-ph { width: 42px; height: 42px; border-radius: 9px; background: #F4F5F9; border: 1px solid var(--line2); display: flex; align-items: center; justify-content: center; font-size: 16px; flex: none; }
 .prod-cell { display: flex; align-items: center; gap: 10px; min-width: 0; }
+/* 类目图标统一槽位：图片与 emoji 同尺寸同行对齐，不再大图压行/混排 */
+.cat-cell { display: flex; align-items: center; gap: 10px; }
+.cat-icon-slot { width: 36px; height: 36px; border-radius: 9px; background: #F4F5F9; border: 1px solid var(--line2); display: flex; align-items: center; justify-content: center; font-size: 19px; line-height: 1; flex: none; overflow: hidden; font-family: "Segoe UI Emoji", "Apple Color Emoji", "Noto Color Emoji", sans-serif; }
+.cat-icon-slot img { width: 100%; height: 100%; object-fit: cover; display: block; }
 .prod-cell .p-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 260px; }
 
 /* 空态 */

@@ -177,7 +177,7 @@ const PAY = { WX_PAY: ['微信支付', 'blue'], FREE: ['免单·历史', 'gold']
 const OST = { pending_pay: ['待支付', ''], paid: ['已支付', 'green'], shipped: ['已发货', 'green'], done: ['已完成', 'green'], refunded: ['已退款', 'danger'], cancelled: ['已取消', ''] };
 const AST = { applying: ['售后中', 'orange'], approved: ['售后已受理', 'accent'], rejected: ['售后已驳回', 'danger'] };
 const DLV = { express: '快递', store: '到店' };
-const ICON_FALLBACK = [['餐饮', '🍜'], ['甜品|茶|饮|奶茶', '🧋'], ['生鲜|果蔬|菜', '🥬'], ['超市|便利', '🛒'], ['休闲|玩|娱乐', '🎳'], ['丽人|美|理发', '💇'], ['健康|养生|按摩', '💆'], ['酒店|旅行|住宿', '🏨'], ['亲子|儿童|乐园', '🎠'], ['家政|保洁|维修', '🧹'], ['粮油|食品', '🌾'], ['百货|家居', '🛍️']];
+const ICON_FALLBACK = [['餐饮', '🍜'], ['甜品|茶|饮|奶茶', '🥤'], ['生鲜|果蔬|菜', '🥦'], ['超市|便利', '🛒'], ['休闲|玩|娱乐', '🎳'], ['丽人|美|理发', '💇'], ['健康|养生|按摩', '💆'], ['酒店|旅行|住宿', '🏨'], ['亲子|儿童|乐园', '🎠'], ['家政|保洁|维修', '🏠'], ['粮油|食品', '🌾'], ['百货|家居', '👜']];
 const matchIcon = (name) => { for (const [kw, ic] of ICON_FALLBACK) if (kw.split('|').some((k) => (name || '').includes(k))) return ic; return '🎁'; };
 const thumbHtml = (url, name) => url ? `<img class="thumb" src="${escHtml(url)}" alt="">` : `<span class="thumb-ph">${matchIcon(name)}</span>`;
 

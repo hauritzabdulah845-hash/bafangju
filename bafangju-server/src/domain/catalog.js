@@ -90,18 +90,18 @@ function createCategory(db, { name, r, icon, operator = 'admin' }) {
  *  旧版种子的类目 PNG（public/img/icons 目录）已废弃下线，启动时统一清除残留引用。 */
 const DEFAULT_CATEGORIES = [
   { name: '餐饮美食', r: 0.20, icon: '🍜' },
-  { name: '甜点饮品', r: 0.25, icon: '🧋' },
-  { name: '生鲜果蔬', r: 0.20, icon: '🥬' },
+  { name: '甜点饮品', r: 0.25, icon: '🥤' },
+  { name: '生鲜果蔬', r: 0.20, icon: '🥦' },
   { name: '超市便利', r: 0.20, icon: '🛒' },
   { name: '休闲玩乐', r: 0.15, icon: '🎳' },
   { name: '丽人美发', r: 0.15, icon: '💇' },
   { name: '健康养生', r: 0.12, icon: '💆' },
   { name: '酒店旅行', r: 0.10, icon: '🏨' },
   { name: '亲子乐园', r: 0.15, icon: '🎠' },
-  { name: '家政服务', r: 0.15, icon: '🧹' },
+  { name: '家政服务', r: 0.15, icon: '🏠' },
   // 历史遗留类目（已存在则仅补图标）
   { name: '粮油食品', r: 0.20, icon: '🌾' },
-  { name: '百货家居', r: 0.25, icon: '🛍️' },
+  { name: '百货家居', r: 0.25, icon: '👜' },
 ];
 
 /** 启动播种：幂等补齐标准类目（按名称去重）；已存在但缺图标的类目补默认图标。r 修改不自动覆盖，遵循"运营参数不回填"。
@@ -119,6 +119,13 @@ function seedDefaultCategories(db) {
       if (!exist.icon) exist.icon = def.icon; // 仅补展示图标，不动运营已配置的 r
     }
   }
+  // 存量缺字 emoji 迁移：🧋/🥬/🧹/🛍️ 在部分 Windows 字体下显示为方框，换通用兼容字符（幂等）
+  const LEGACY_ICON_MAP = { '🧋': '🥤', '🥬': '🥦', '🧹': '🏠', '🛍️': '👜', '🛍': '👜' };
+  let migrated = 0;
+  for (const c of db.categories.all()) {
+    if (c.icon && LEGACY_ICON_MAP[c.icon]) { c.icon = LEGACY_ICON_MAP[c.icon]; migrated++; }
+  }
+  if (migrated > 0) audit(db, 'system', 'catalog.category_icon_legacy_cleanup', { migrated, reason: '缺字emoji换通用兼容字符' });
   // 清除废弃 PNG 图标的残留引用（运营自己上传的 /uploads/* 不受影响）
   let cleared = 0;
   for (const c of db.categories.all()) {

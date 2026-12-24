@@ -122,7 +122,7 @@
   .cats { display: grid; grid-template-columns: repeat(5, 1fr); gap: 20px; }
   .cat { background: #fff; border: 1px solid var(--line); border-radius: 14px; padding: 22px 12px; text-align: center; transition: box-shadow .15s; }
   .cat:hover { box-shadow: 0 6px 18px rgba(183, 121, 31,.10); }
-  .cat img { width: 44px; height: 44px; border-radius: 50%; }
+  .cat img { width: 44px; height: 44px; border-radius: 50%; object-fit: cover; display: block; margin: 0 auto; }
   .cat .n { font-size: 14px; margin-top: 10px; }
   @media (max-width: 860px) { .cats { grid-template-columns: repeat(3, 1fr); } }
   @media (max-width: 520px) { .cats { grid-template-columns: repeat(2, 1fr); } }

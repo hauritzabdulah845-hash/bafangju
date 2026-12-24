@@ -140,6 +140,27 @@ test('旧 /img/icons 类目 PNG 已废弃：种子不写 iconImage，启动幂�
   assert.ok(!fs.existsSync(path.join(PUB, 'img/icons')), '旧 PNG 目录应已删除');
 });
 
+test('类目图标统一：缺字 emoji 启动迁移，后台固定槽位渲染', () => {
+  const catalog = require('../src/domain/catalog');
+  const { createStore } = require('../src/store');
+  const db = createStore({});
+  catalog.seedDefaultCategories(db);
+  const legacy = { '甜点饮品': '🧋', '生鲜果蔬': '🥬', '家政服务': '🧹', '百货家居': '🛍️' };
+  for (const c of db.categories.all()) if (legacy[c.name]) c.icon = legacy[c.name];
+  catalog.seedDefaultCategories(db);
+  const byName = Object.fromEntries(db.categories.all().map((c) => [c.name, c.icon]));
+  assert.strictEqual(byName['甜点饮品'], '🥤');
+  assert.strictEqual(byName['生鲜果蔬'], '🥦');
+  assert.strictEqual(byName['家政服务'], '🏠');
+  assert.strictEqual(byName['百货家居'], '👜');
+  const adminJs = read(path.join(PUB, 'js/admin-catalog.js'));
+  assert.match(adminJs, /cat-icon-slot/, '后台类目图标须走固定槽位');
+  assert.ok(!adminJs.includes("thumbHtml(c.iconImage"), '后台类目不得再图片+emoji混排');
+  const adminCss = read(path.join(PUB, 'css/admin-components.css'));
+  assert.match(adminCss, /\.cat-icon-slot \{ width: 36px; height: 36px;/);
+  assert.match(adminCss, /\.cat-icon-slot img \{[^}]*object-fit: cover/);
+});
+
 /** 解码 8-bit RGBA PNG，返回尺寸与完全不透明像素的主色 RGB */
 function inspectTabbarPng(file) {
   const buf = fs.readFileSync(file);

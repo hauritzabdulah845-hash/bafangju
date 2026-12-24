@@ -72,10 +72,10 @@ async function loadCatalog() {
   renderProducts(prods);
   document.querySelector('#cats tbody').innerHTML = cats.map((c) =>
     `<tr><td>${escHtml(c.id)}</td>
-      <td>${c.iconImage ? thumbHtml(c.iconImage, c.name) : ''}${escHtml(c.icon || '')} ${escHtml(c.name)}</td><td>${escHtml(c.r)}</td><td>${escHtml(c.n)}</td>
+      <td><span class="cat-cell"><span class="cat-icon-slot">${c.iconImage ? `<img src="${escHtml(c.iconImage)}" alt="">` : escHtml(c.icon || '🎁')}</span><span>${escHtml(c.name)}</span></span></td><td>${escHtml(c.r)}</td><td>${escHtml(c.n)}</td>
       <td><input type="number" step="0.01" min="0.01" max="0.99" style="width:90px;padding:4px;" id="r_${escHtml(c.id)}" value="${escHtml(c.r)}">
           <button class="sm ghost" data-act="updateCategoryR" data-id="${escHtml(c.id)}">修改 r</button>
-          <button class="sm plain" data-act="pickCatIcon" data-id="${escHtml(c.id)}">换图标</button>
+          <button class="sm plain" data-act="pickCatIcon" data-id="${escHtml(c.id)}">换图标</button>${c.iconImage ? `<button class="sm ghost" data-act="clearCatIcon" data-id="${escHtml(c.id)}">恢复默认图标</button>` : ''}
           <input type="file" id="caticon_${escHtml(c.id)}" accept="image/png,image/jpeg,image/webp" style="display:none" data-change="uploadCatIcon" data-args="${escHtml(JSON.stringify(['$el', String(c.id)]))}"></td></tr>`).join('')
     || '<tr><td colspan="5"><div class="empty"><div class="e-icon">🗂️</div>还没有类目，先在上方新增一个</div></td></tr>';
   const msel = document.getElementById('prodMerchant');
@@ -180,6 +180,13 @@ async function uploadCatIcon(input, id) {
   if (!up || up.error || !up.url) { toast('上传失败：' + ((up && up.error) || '未知错误'), 'err'); return; }
   const res = await post('/api/admin/catalog/categories/update', { categoryId: id, iconImage: up.url });
   res.error ? toast('失败：' + res.error, 'err') : toast('类目图标已更新');
+  loadCatalog();
+}
+// 运营手动重置：清掉上传的照片图标，恢复统一 emoji 图标（不静默删运营数据）
+async function clearCatIcon(id) {
+  if (!confirm('确认清除该类目上传的图标图片，恢复默认图标？')) return;
+  const res = await post('/api/admin/catalog/categories/update', { categoryId: id, iconImage: '' });
+  res.error ? toast('失败：' + res.error, 'err') : toast('已恢复默认图标');
   loadCatalog();
 }
 async function updateCategoryR(id) {
