@@ -122,6 +122,7 @@ test('确认收款 JSAPI 参数：下发 mchId/appId，不含密钥；未配置�
 
 test('转账通道挂接：提交失败标记 submit_failed 且不阻塞记账', async () => {
   const db = createStore();
+  db.switches.set('levelQuarterRewardEnabled', true); // 本文件测开启后的等级/季度路径（总开关默认关见 level-quarter-reward.test.js）
   db.switches.set('withdrawEnabled', true);
   db.earnings.insert({ id: 'm1', balanceFen: 1000, frozenFen: 0 });
   db._transferHook = (t) => { throw new Error('缺收款人 openid（商家需先绑定收款微信）'); };
@@ -137,6 +138,7 @@ test('转账通道挂接：提交失败标记 submit_failed 且不阻塞记账',
 
 test('团队长池分配跑批：按贡献权重发放至收益余额，池守恒、幂等', () => {
   const db = createStore();
+  db.switches.set('levelQuarterRewardEnabled', true); // 本文件测开启后的等级/季度路径（总开关默认关见 level-quarter-reward.test.js）
   // 新口径（2026-12-05）：默认 commissionPlanA.leader=0 时池分配被守卫关闭；
   // 本用例测启用态的分配机制，显式把开关设回含团队长比例的方案
   db.switches.set('commissionPlanA', PLAN);
@@ -169,6 +171,7 @@ test('团队长池分配跑批：按贡献权重发放至收益余额，池守�
 
 test('季度自动核算：真实订单/广告数据 -> 三门槛 -> 发放（储备扣减守恒、每季度幂等）', () => {
   const db = createStore();
+  db.switches.set('levelQuarterRewardEnabled', true); // 本文件测开启后的等级/季度路径（总开关默认关见 level-quarter-reward.test.js）
   for (const id of ['u1', 'u2', 'u3']) db.users.insert({ id });
   db.merchants.insert({ id: 'm-u1', boundUserId: 'u1' });
   require('./helpers/quarter-level')(db, 'u1');
@@ -206,6 +209,7 @@ test('季度自动核算：真实订单/广告数据 -> 三门槛 -> 发放（�
 
 test('G11：季度归属按支付/完成时间；广告投放仅统计有效状态', () => {
   const db = createStore();
+  db.switches.set('levelQuarterRewardEnabled', true); // 本文件测开启后的等级/季度路径（总开关默认关见 level-quarter-reward.test.js）
   db.users.insert({ id: 'p1' }); db.users.insert({ id: 'p2' });
   db.merchants.insert({ id: 'm-p1', boundUserId: 'p1' });
   // 下单在 Q2、支付在 Q3 → 计入 Q3
@@ -249,6 +253,7 @@ test('季度范围解析与非法入参', () => {
 
 test('季度发放幂等（B2）：0 元跑批不锁季；已发放后重跑不重复加钱、不重复扣储备', () => {
   const db = createStore();
+  db.switches.set('levelQuarterRewardEnabled', true); // 本文件测开启后的等级/季度路径（总开关默认关见 level-quarter-reward.test.js）
   // 无资格快照先跑发放：返回 0，且不落批次（后续核算达标后仍可正常发放）
   const empty = svc.runQuarterPayout(db, { quarterLabel: '2026Q3' });
   assert.strictEqual(empty.paidFen, 0);

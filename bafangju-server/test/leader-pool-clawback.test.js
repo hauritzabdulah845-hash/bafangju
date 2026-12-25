@@ -34,6 +34,7 @@ function setupOrder(db) {
 
 test('高-9：团队长池已分配后退款，从团队长余额扣回，池不为负', () => {
   const db = createStore();
+  db.switches.set('levelQuarterRewardEnabled', true); // 本文件测开启后的等级/季度路径（总开关默认关见 level-quarter-reward.test.js）
   const order = setupOrder(db);
   const dist = commission.distributeLeaderPoolJob(db, { batchKey: 'b1' });
   assert.strictEqual(dist.paidFen, 457);
@@ -47,6 +48,7 @@ test('高-9：团队长池已分配后退款，从团队长余额扣回，池不
 
 test('高-9：团队长余额不足时挂账并限制提现，池仍不为负', () => {
   const db = createStore();
+  db.switches.set('levelQuarterRewardEnabled', true); // 本文件测开启后的等级/季度路径（总开关默认关见 level-quarter-reward.test.js）
   const order = setupOrder(db);
   commission.distributeLeaderPoolJob(db, { batchKey: 'b1' });
   db.earnings.get('L1').balanceFen = 0; // 模拟已提现花掉
@@ -59,6 +61,7 @@ test('高-9：团队长余额不足时挂账并限制提现，池仍不为负', 
 
 test('高-9：池未分配时退款只退池、不动团队长账户', () => {
   const db = createStore();
+  db.switches.set('levelQuarterRewardEnabled', true); // 本文件测开启后的等级/季度路径（总开关默认关见 level-quarter-reward.test.js）
   const order = setupOrder(db);
   assert.strictEqual(commission.leaderPoolBalanceFen(db), 457);
   svc.refundOrder(db, { orderId: order.id });
@@ -68,6 +71,7 @@ test('高-9：池未分配时退款只退池、不动团队长账户', () => {
 
 test('高-9：负池时 distributeLeaderPoolJob 跳过并留审计告警', () => {
   const db = createStore();
+  db.switches.set('levelQuarterRewardEnabled', true); // 本文件测开启后的等级/季度路径（总开关默认关见 level-quarter-reward.test.js）
   db.switches.set('commissionPlanA', PLAN); // 同上：启用团队长池后才走负池分支（默认 leader=0 时先被关闭守卫拦截）
   db.leaderPoolFlows.insert({ direction: 'out', leaderId: 'L1', fen: 100, ref: 'legacy', ts: new Date().toISOString() });
   const r = commission.distributeLeaderPoolJob(db, { batchKey: 'b2' });

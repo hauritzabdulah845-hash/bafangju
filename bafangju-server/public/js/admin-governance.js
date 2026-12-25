@@ -5,6 +5,7 @@ const SWITCH_DESCS = {
   indirectEnabled: '开启后允许间接邀请产生分佣（默认关闭，保持合规）',
   dividendEnabled: '控制排队分红功能是否对用户开放',
   quarterEnabled: '控制季度分红资格与发放流程',
+  levelQuarterRewardEnabled: '默认关：关闭期间等级（团队长）佣金不产生、不入池、不记应计，季度分红不发放，开启后不补发关闭期间的；直推佣金与排队分红不受影响。平台盈利后再开启。',
   adTaskEnabled: '微信流量主开通后开启；关闭时仅展示站内任务',
   downgradeMode: '应急降级开关：开启后暂停非核心营销功能，保障基础下单',
 };

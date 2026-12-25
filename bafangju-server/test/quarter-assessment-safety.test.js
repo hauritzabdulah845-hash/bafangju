@@ -6,6 +6,7 @@ const svc = require('../src/services');
 const quarter = require('../src/domain/quarter');
 function seed() {
   const db = createStore();
+  db.switches.set('levelQuarterRewardEnabled', true); // 本文件测开启后的等级/季度路径（总开关默认关见 level-quarter-reward.test.js）
   db.users.insert({ id: 'buyer' });
   require('./helpers/quarter-level')(db, 'buyer');
   const o = db.orders.insert({ userId: 'buyer', payType: 'WX_PAY', status: 'paid', paidFen: 600000, createdAt: '2026-08-01T00:00:00.000Z' });
@@ -29,6 +30,7 @@ test('同季重新核算不达标或无候选时，绝不沿用旧达标快照',
 });
 test('只有历史无批次的资格快照时必须重新核算', () => {
   const db = createStore();
+  db.switches.set('levelQuarterRewardEnabled', true); // 本文件测开启后的等级/季度路径（总开关默认关见 level-quarter-reward.test.js）
   db.quarterEligibility.insert({ quarter: '2026Q3', userId: 'x', eligible: true });
   assert.throws(() => svc.runQuarterPayout(db, { quarterLabel: '2026Q3' }), /重新核算/);
 });

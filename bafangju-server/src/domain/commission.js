@@ -10,6 +10,7 @@ const { splitByWeights } = require('./money');
 const { audit } = require('../store');
 const ledger = require('./earningLedger');
 const financialAccounts = require('./financialAccounts');
+const { levelQuarterRewardEnabled } = require('./config');
 
 /**
  * 计算某单分佣拆分（分）。基数 <= 0 时全为 0。
@@ -52,6 +53,13 @@ function bookCommission(db, { orderId, baseFen, plan, indirectEnabled, directUse
   const existing = db.commissionRecords.where((r) => r.orderId === orderId && r.status !== 'rolled_back')[0];
   if (existing) throw new Error(`订单 ${orderId} 已记账分佣（记录 ${existing.id}，状态 ${existing.status}），禁止重复记账`);
   const split = calcCommission(baseFen, plan, indirectEnabled);
+  // 总开关关（默认）：等级（团队长）佣金不产生——份额并入平台，不入辅导池、
+  // 不记应计，开启后不补发关闭期间的。直推/间推口径不变，资金守恒不变。
+  const levelRewardOn = levelQuarterRewardEnabled(db.switches);
+  if (!levelRewardOn && split.leader > 0) {
+    split.platform += split.leader;
+    split.leader = 0;
+  }
   const rec = db.commissionRecords.insert({
     orderId,
     baseFen,
@@ -59,7 +67,7 @@ function bookCommission(db, { orderId, baseFen, plan, indirectEnabled, directUse
     status: 'frozen', // frozen -> settled | rolled_back
     directUserId: directUserId || null,
     indirectUserId: indirectEnabled ? indirectUserId || null : null,
-    leaderUserId: leaderUserId || null,
+    leaderUserId: levelRewardOn ? (leaderUserId || null) : null,
     unattributedFen: 0,
     createdAt: new Date().toISOString(),
   });
@@ -221,6 +229,12 @@ function distributeLeaderPoolJob(db, { batchKey, coefficient = 1.0, operator = '
   const done = db.leaderPoolFlows.where((f) => f.direction === 'out' && f.ref === key);
   if (done.length > 0) {
     return { ok: true, replay: true, paidFen: done.reduce((s, f) => s + f.fen, 0), paidCount: done.length, note: `批次 ${key} 已分配，跳过` };
+  }
+  // 总开关守卫（2026-12-25）：等级佣金与季度分红总开关关时池分配整体关闭——
+  // 不发放、不写出账流水；存量池余额原样保留，开启后也只分配开启后的新入池。
+  if (!levelQuarterRewardEnabled(db.switches)) {
+    audit(db, operator, 'leader_dividend.disabled', { batchKey: key, reason: 'level_quarter_reward_off', poolFen: leaderPoolBalanceFen(db) });
+    return { ok: true, replay: false, paidFen: 0, paidCount: 0, note: '等级佣金与季度分红总开关未开启，池分配已关闭；存量池余额保留不发' };
   }
   // 提审前合规守卫（2026-12-05）：方案 A 团队长比例为 0 时池分配整体关闭——
   // 不发放、不写出账流水；存量池余额原样保留在池中（不并入其他池），待后续决策处置。

@@ -13,6 +13,7 @@ const PLAN = { platform: 0.02, leader: 0.08, direct: 0.70, indirect: 0.20 };
 
 test('中-12：同 orderId 重复记账被拒，冻结不翻倍', () => {
   const db = createStore();
+  db.switches.set('levelQuarterRewardEnabled', true); // 本文件测开启后的等级/季度路径（总开关默认关见 level-quarter-reward.test.js）
   commission.bookCommission(db, { orderId: 'o1', baseFen: 10000, plan: PLAN, indirectEnabled: false, directUserId: 'u1', leaderUserId: 'L1' });
   assert.throws(
     () => commission.bookCommission(db, { orderId: 'o1', baseFen: 10000, plan: PLAN, indirectEnabled: false, directUserId: 'u1', leaderUserId: 'L1' }),
@@ -25,6 +26,7 @@ test('中-12：同 orderId 重复记账被拒，冻结不翻倍', () => {
 
 test('中-12：结算后仍拦截重复记账；回滚后允许重新记账', () => {
   const db = createStore();
+  db.switches.set('levelQuarterRewardEnabled', true); // 本文件测开启后的等级/季度路径（总开关默认关见 level-quarter-reward.test.js）
   commission.bookCommission(db, { orderId: 'o1', baseFen: 10000, plan: PLAN, indirectEnabled: false, directUserId: 'u1', leaderUserId: null });
   commission.settleOrder(db, 'o1');
   assert.throws(
@@ -40,6 +42,7 @@ test('中-12：结算后仍拦截重复记账；回滚后允许重新记账', ()
 
 test('中-12：不同 orderId 互不影响（含联盟单 alliance: 前缀）', () => {
   const db = createStore();
+  db.switches.set('levelQuarterRewardEnabled', true); // 本文件测开启后的等级/季度路径（总开关默认关见 level-quarter-reward.test.js）
   commission.bookCommission(db, { orderId: 'o1', baseFen: 10000, plan: PLAN, indirectEnabled: false, directUserId: 'u1', leaderUserId: null });
   commission.bookCommission(db, { orderId: 'o2', baseFen: 10000, plan: PLAN, indirectEnabled: false, directUserId: 'u1', leaderUserId: null });
   commission.bookCommission(db, { orderId: 'alliance:a1', baseFen: 10000, plan: PLAN, indirectEnabled: false, directUserId: 'u1', leaderUserId: null });

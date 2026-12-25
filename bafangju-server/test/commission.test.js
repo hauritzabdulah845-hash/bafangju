@@ -20,6 +20,7 @@ test('间推默认关闭：份额转入分红池，间推不记账', () => {
 
 test('记账冻结 -> 售后期结算入余额', () => {
   const db = createStore();
+  db.switches.set('levelQuarterRewardEnabled', true); // 本文件测开启后的等级/季度路径（总开关默认关见 level-quarter-reward.test.js）
   const { toPoolFen } = commission.bookCommission(db, {
     orderId: 'o1', baseFen: 10000, plan: PLAN, indirectEnabled: false,
     directUserId: 'u_direct', leaderUserId: 'L1',
@@ -34,6 +35,7 @@ test('记账冻结 -> 售后期结算入余额', () => {
 
 test('团队长份额：有归属才入辅导池，无归属归平台留存（V3.4 修正沉淀）', () => {
   const db = createStore();
+  db.switches.set('levelQuarterRewardEnabled', true); // 本文件测开启后的等级/季度路径（总开关默认关见 level-quarter-reward.test.js）
   commission.bookCommission(db, { orderId: 'o1', baseFen: 10000, plan: PLAN, indirectEnabled: false, directUserId: 'u1', leaderUserId: 'L1' });
   const noLeader = commission.bookCommission(db, { orderId: 'o2', baseFen: 1000, plan: PLAN, indirectEnabled: false, directUserId: 'u2', leaderUserId: null });
   assert.strictEqual(commission.leaderPoolBalanceFen(db), 800); // 只有 10000×8% 进池
@@ -44,6 +46,7 @@ test('团队长份额：有归属才入辅导池，无归属归平台留存（V3
 
 test('退款按单回滚：不足部分挂账并限制提现（周期不重算）', () => {
   const db = createStore();
+  db.switches.set('levelQuarterRewardEnabled', true); // 本文件测开启后的等级/季度路径（总开关默认关见 level-quarter-reward.test.js）
   commission.bookCommission(db, { orderId: 'o2', baseFen: 1000, plan: PLAN, indirectEnabled: false, directUserId: 'u1', leaderUserId: 'L1' });
   commission.settleOrder(db, 'o2');
   // 模拟用户已提现大部分：余额清零

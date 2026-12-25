@@ -23,11 +23,13 @@ test('默认方案 A：平台10% / 直推70% / 间推20% / 团队长0%，四项�
   assert.deepStrictEqual(DEFAULTS.commissionPlanA, { platform: 0.10, leader: 0, direct: 0.70, indirect: 0.20 });
   assert.doesNotThrow(() => validateSwitchValue('commissionPlanA', DEFAULTS.commissionPlanA));
   const db = createStore();
+  db.switches.set('levelQuarterRewardEnabled', true); // 本文件测开启后的等级/季度路径（总开关默认关见 level-quarter-reward.test.js）
   assert.deepStrictEqual(db.switches.get('commissionPlanA'), DEFAULTS.commissionPlanA);
 });
 
 test('四级链实跑：团队长在册也 0 到账，直推 70% 不变，资金守恒', () => {
   const db = createStore();
+  db.switches.set('levelQuarterRewardEnabled', true); // 本文件测开启后的等级/季度路径（总开关默认关见 level-quarter-reward.test.js）
   db.categories.insert({ id: 'c1', name: '粮油食品', r: 0.2 });
   db.products.insert({
     id: 'p1', categoryId: 'c1', name: '大米', priceFen: 1000, costFen: 300,
@@ -78,6 +80,7 @@ test('四级链实跑：团队长在册也 0 到账，直推 70% 不变，资金
 
 test('存量池守卫：leader=0 时跑批不分配，存量余额保留、无出账流水、留审计', () => {
   const db = createStore();
+  db.switches.set('levelQuarterRewardEnabled', true); // 本文件测开启后的等级/季度路径（总开关默认关见 level-quarter-reward.test.js）
   // 模拟改默认前已入池的存量（旧方案记账 10000 基数 → 团队长 800 入池）
   commission.bookCommission(db, {
     orderId: 'legacy1', baseFen: 10000, plan: LEGACY_PLAN, indirectEnabled: false,
@@ -98,6 +101,7 @@ test('存量池守卫：leader=0 时跑批不分配，存量余额保留、无�
 
 test('守卫读当前开关：leader 改回 >0 后分配恢复（关闭可逆，非删代码）', () => {
   const db = createStore();
+  db.switches.set('levelQuarterRewardEnabled', true); // 本文件测开启后的等级/季度路径（总开关默认关见 level-quarter-reward.test.js）
   commission.bookCommission(db, {
     orderId: 'legacy2', baseFen: 10000, plan: LEGACY_PLAN, indirectEnabled: false,
     directUserId: 'u1', leaderUserId: 'L1',

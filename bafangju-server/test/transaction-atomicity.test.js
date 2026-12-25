@@ -40,6 +40,7 @@ function sabotageOnce(obj, method, message = '注入异常：中途中断') {
 
 test('高-6：内存驱动事务中途抛错，多表写全部回滚（新增/修改/删除/开关/审计）', () => {
   const db = createStore();
+  db.switches.set('levelQuarterRewardEnabled', true); // 本文件测开启后的等级/季度路径（总开关默认关见 level-quarter-reward.test.js）
   db.users.insert({ id: 'u1', nickname: '原名' });
   db.earnings.insert({ id: 'u1', balanceFen: 1000, frozenFen: 0 });
   const auditBefore = db.auditLogs.length;
@@ -62,6 +63,7 @@ test('高-6：内存驱动事务中途抛错，多表写全部回滚（新增/�
 
 test('高-6：内存驱动事务成功提交，返回值透传', () => {
   const db = createStore();
+  db.switches.set('levelQuarterRewardEnabled', true); // 本文件测开启后的等级/季度路径（总开关默认关见 level-quarter-reward.test.js）
   const r = db.transaction(() => {
     db.users.insert({ id: 'u1', nickname: '甲' });
     return 42;
@@ -72,6 +74,7 @@ test('高-6：内存驱动事务成功提交，返回值透传', () => {
 
 test('高-6：嵌套事务内层失败只回滚内层，外层捕获后可继续提交', () => {
   const db = createStore();
+  db.switches.set('levelQuarterRewardEnabled', true); // 本文件测开启后的等级/季度路径（总开关默认关见 level-quarter-reward.test.js）
   db.transaction(() => {
     db.users.insert({ id: 'outer', nickname: '外层' });
     assert.throws(() => db.transaction(() => {
@@ -128,6 +131,7 @@ test('高-6：SQLite 嵌套事务 SAVEPOINT 内层回滚不影响外层落盘', 
 
 test('高-6：幂等 fn 中途抛错不留半截、占位清除，重试只生效一次', () => {
   const db = createStore();
+  db.switches.set('levelQuarterRewardEnabled', true); // 本文件测开启后的等级/季度路径（总开关默认关见 level-quarter-reward.test.js）
   db.earnings.insert({ id: 'u1', balanceFen: 0, frozenFen: 0 });
   let calls = 0;
   assert.throws(() => db.idempotency.run('k1', () => {
@@ -156,6 +160,7 @@ test('高-6：幂等 fn 中途抛错不留半截、占位清除，重试只生�
 
 test('高-6：幂等同键重入（fn 内再 run 同键）被拒绝', () => {
   const db = createStore();
+  db.switches.set('levelQuarterRewardEnabled', true); // 本文件测开启后的等级/季度路径（总开关默认关见 level-quarter-reward.test.js）
   assert.throws(() => db.idempotency.run('k2', () => {
     db.idempotency.run('k2', () => 1);
   }), /处理中/);
@@ -166,6 +171,7 @@ test('高-6：幂等同键重入（fn 内再 run 同键）被拒绝', () => {
 
 test('高-6：崩溃残留 processing 键可重跑（内存模拟 + SQLite 重启回收）', () => {
   const db = createStore();
+  db.switches.set('levelQuarterRewardEnabled', true); // 本文件测开启后的等级/季度路径（总开关默认关见 level-quarter-reward.test.js）
   // 模拟崩溃残留：手动塞 processing 占位（非本进程在途）
   db.idempotency.keys.set('k3', { state: 'processing', ts: Date.now() - 60000 });
   const r = db.idempotency.run('k3', () => 'recovered');
@@ -193,6 +199,7 @@ test('高-6：崩溃残留 processing 键可重跑（内存模拟 + SQLite 重�
 
 test('高-6：settleOrder 收益账户缺失时建账兜底入账并告警，不再中断', () => {
   const db = createStore();
+  db.switches.set('levelQuarterRewardEnabled', true); // 本文件测开启后的等级/季度路径（总开关默认关见 level-quarter-reward.test.js）
   commission.bookCommission(db, { orderId: 'o-miss', baseFen: 10000, plan: PLAN, indirectEnabled: false, directUserId: 'u1', leaderUserId: null });
   db.earnings.delete('u1'); // 模拟账户丢失
   const rec = commission.settleOrder(db, 'o-miss');
@@ -205,6 +212,7 @@ test('高-6：settleOrder 收益账户缺失时建账兜底入账并告警，不
 
 test('高-6：settleDue 单条记录异常只隔离自身，其余照常结算', () => {
   const db = createStore();
+  db.switches.set('levelQuarterRewardEnabled', true); // 本文件测开启后的等级/季度路径（总开关默认关见 level-quarter-reward.test.js）
   db.users.insert({ id: 'buyer', nickname: '买家' });
   const paidAt = new Date(Date.now() - 200 * 3600 * 1000).toISOString();
   for (const oid of ['o-good', 'o-bad']) {
@@ -233,6 +241,7 @@ test('高-6：settleDue 单条记录异常只隔离自身，其余照常结算',
 
 function setupShop() {
   const db = createStore();
+  db.switches.set('levelQuarterRewardEnabled', true); // 本文件测开启后的等级/季度路径（总开关默认关见 level-quarter-reward.test.js）
   db.categories.insert({ id: 'c1', name: '粮油食品', r: 0.2 });
   db.products.insert({ id: 'p1', categoryId: 'c1', name: '大米', priceFen: 1000, costFen: 300, deliveryType: 'store', status: 'on_sale' });
   db.users.insert({ id: 'u1', nickname: 'u1' });
@@ -286,6 +295,7 @@ test('高-6：refundOrder 中途中断整段回滚，重试只回滚一次', () 
 
 test('高-6：applyWithdraw 中途中断不扣余额不建单，重试只扣一次', () => {
   const db = createStore();
+  db.switches.set('levelQuarterRewardEnabled', true); // 本文件测开启后的等级/季度路径（总开关默认关见 level-quarter-reward.test.js）
   db.switches.set('withdrawEnabled', true);
   db.earnings.insert({ id: 'u1', balanceFen: 100000, frozenFen: 0 });
   const restore = sabotageOnce(db.earningFlows, 'insert');
@@ -305,6 +315,7 @@ test('高-6：applyWithdraw 中途中断不扣余额不建单，重试只扣一�
 
 test('高-6：issueQueuedWithdrawals 中途中断不建转账单不扣 remainingFen，重试只发一次', () => {
   const db = createStore();
+  db.switches.set('levelQuarterRewardEnabled', true); // 本文件测开启后的等级/季度路径（总开关默认关见 level-quarter-reward.test.js）
   db.switches.set('withdrawEnabled', true);
   db.switches.set('withdrawPerTxnLimitFen', 50000);
   db.switches.set('withdrawDailyLimitFen', 200000);
@@ -326,6 +337,7 @@ test('高-6：issueQueuedWithdrawals 中途中断不建转账单不扣 remaining
 
 test('高-6：dailyPayout 中途中断不误标队位不入账，重试只发一次', () => {
   const db = createStore();
+  db.switches.set('levelQuarterRewardEnabled', true); // 本文件测开启后的等级/季度路径（总开关默认关见 level-quarter-reward.test.js）
   for (const [i, u] of ['a', 'b'].entries()) {
     db.queueSlots.insert({ userId: u, periodId: `p${i}`, status: 'waiting', grantedAt: new Date(2026, 0, 1, 0, 0, i).toISOString() });
     db.earnings.insert({ id: u, balanceFen: 0, frozenFen: 0, dividendBalanceFen: 0 });
@@ -349,6 +361,7 @@ test('高-6：dailyPayout 中途中断不误标队位不入账，重试只发一
 
 test('高-6：runQuarterPayout 中途中断整段回滚（不卡 paying、不半截入账），重试只发一次', () => {
   const db = createStore();
+  db.switches.set('levelQuarterRewardEnabled', true); // 本文件测开启后的等级/季度路径（总开关默认关见 level-quarter-reward.test.js）
   db.users.insert({ id: 'q1' });
   db.merchants.insert({ id: 'm-q1', boundUserId: 'q1' });
   require('./helpers/quarter-level')(db, 'q1');

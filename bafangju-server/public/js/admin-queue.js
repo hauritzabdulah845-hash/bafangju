@@ -122,7 +122,7 @@ async function runQuarterPayoutAuto() {
   if (r.error) { el.textContent = '发放失败：' + r.error; toast('发放失败', 'err'); return; }
   el.textContent = `② ${q} 发放完成`;
   document.getElementById('quarterDetail').textContent =
-    `发放 ${r.paidCount ?? r.count ?? '-'} 人 · 合计 ${yuan(r.paidFen ?? r.totalFen ?? 0)}${r.idempotent ? ' · 已跳过（本季已发过）' : ''}`;
+    `发放 ${r.paidCount ?? r.count ?? '-'} 人 · 合计 ${yuan(r.paidFen ?? r.totalFen ?? 0)}${r.idempotent ? ' · 已跳过（本季已发过）' : ''}${r.note ? ' · ' + r.note : ''}`;
   toast('季度分红发放完成');
 }
 async function loadLeaderPool() {
@@ -140,7 +140,7 @@ async function runLeaderDividend() {
   const r = await post('/api/admin/jobs/leader-dividend', { batchKey: batchKey || undefined });
   const el = document.getElementById('leaderResult');
   if (r.error) { el.textContent = '失败：' + r.error; toast('分配失败', 'err'); return; }
-  el.textContent = `批次 ${r.batchKey} 分配完成：${r.paidCount ?? r.count ?? '-'} 人 / ${yuan(r.paidFen ?? r.totalFen ?? 0)}`;
+  el.textContent = `批次 ${r.batchKey} 分配完成：${r.paidCount ?? r.count ?? '-'} 人 / ${yuan(r.paidFen ?? r.totalFen ?? 0)}${r.note ? ' · ' + r.note : ''}`;
   toast('辅导分红分配完成');
   loadLeaderPool();
 }

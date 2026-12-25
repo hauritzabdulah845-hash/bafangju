@@ -806,6 +806,7 @@ function buildScaleCoefficients(db, rows, overrides = {}) {
  */
 function runQuarterPayout(db, { quarterLabel, operator = 'admin' }) {
   if (db.switches.get('financialSafetyHold') === true) throw new Error('财务安全暂停中，暂不可发放季度分红');
+  if (db.switches.get('levelQuarterRewardEnabled') !== true) throw new Error('等级佣金与季度分红总开关未开启，暂不发放季度分红（关闭期间不累计、开启后不补发）');
   quarterRange(quarterLabel); // 季度格式前置校验
   const existing = db.quarterPayouts.where((p) => p.quarter === quarterLabel)[0];
   if (existing) {
@@ -1045,6 +1046,8 @@ function currentRules(db) {
     version: String(db.switches.get('rulesVersion') || '2026-10-24') + '-product-wallet-2',
     clientRevision: 'product-wallet-2',
     updatedAt: String(db.switches.get('rulesUpdatedAt') || ''),
+    // 规则页据此动态展示等级佣金/季度分红是否已开启（默认关，见 config）
+    levelQuarterRewardEnabled: db.switches.get('levelQuarterRewardEnabled') === true,
   };
 }
 

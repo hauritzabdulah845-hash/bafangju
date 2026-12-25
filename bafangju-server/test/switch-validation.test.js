@@ -91,6 +91,7 @@ test('高-5：calcCommission 比例和>1 产生负平台份额时抛错，不再
 
 test('高-5：runQuarterPayout 在 ratio 被直写为 2 时入账前抛错，用户未得款、储备未扣', () => {
   const db = createStore();
+  db.switches.set('levelQuarterRewardEnabled', true); // 本文件测开启后的等级/季度路径（总开关默认关见 level-quarter-reward.test.js）
   db.users.insert({ id: 'u1', nickname: 'u1' });
   require('./helpers/quarter-level')(db, 'u1');
   quarter.reserveDeposit(db, { source: 'trade_service_fee', fen: 100000, ref: 'seed' });
@@ -106,6 +107,7 @@ test('高-5：runQuarterPayout 在 ratio 被直写为 2 时入账前抛错，用
 
 test('高-5：提现拆笔遇非正单笔限额抛错而非死循环', () => {
   const db = createStore();
+  db.switches.set('levelQuarterRewardEnabled', true); // 本文件测开启后的等级/季度路径（总开关默认关见 level-quarter-reward.test.js）
   db.users.insert({ id: 'u1', nickname: 'u1' });
   db.earnings.insert({ id: 'u1', balanceFen: 100000, frozenFen: 0 });
   const { request } = withdraw.applyWithdraw(db, { userId: 'u1', fen: 5000, idempotencyKey: 'k1' });

@@ -8,6 +8,7 @@
  */
 const { splitByWeights } = require('./money');
 const ledger = require('./earningLedger');
+const { levelQuarterRewardEnabled } = require('./config');
 
 /** 储备专户划入（平台真实收益，仅限来源白名单） */
 const RESERVE_SOURCES = ['trade_service_fee', 'ad_revenue', 'other_approved'];
@@ -75,6 +76,7 @@ function assessQuarterEligibility(db, { quarter, candidates, thresholds, userLev
  */
 function quarterPayout(db, { quarter, poolFen, weights, scaleCoefficients, weightConfig }) {
   if (db.switches.get('financialSafetyHold') === true) throw new Error('财务安全暂停中，暂不可发放季度分红');
+  if (!levelQuarterRewardEnabled(db.switches)) throw new Error('等级佣金与季度分红总开关未开启，暂不发放季度分红（关闭期间不累计、开启后不补发）');
   // 高-6：逐人入账整段事务（嵌套于 runQuarterPayout 时为 SAVEPOINT），中途中断不留半截入账
   return db.transaction(() => quarterPayoutInner(db, { quarter, poolFen, weights, scaleCoefficients, weightConfig }));
 }

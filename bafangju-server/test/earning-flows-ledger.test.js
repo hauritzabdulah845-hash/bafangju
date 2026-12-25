@@ -17,6 +17,7 @@ const PLAN = { platform: 0.02, leader: 0.08, direct: 0.70, indirect: 0.20 };
 
 test('中-14：排队分红入账写 earningFlows（dividend_daily + ref），消费余额可对账', () => {
   const db = createStore();
+  db.switches.set('levelQuarterRewardEnabled', true); // 本文件测开启后的等级/季度路径（总开关默认关见 level-quarter-reward.test.js）
   db.queueSlots.insert({ userId: 'a', periodId: 'p0', status: 'waiting', grantedAt: new Date(2026, 0, 1).toISOString() });
   db.earnings.insert({ id: 'a', balanceFen: 0, frozenFen: 0, dividendBalanceFen: 0 });
   db.dividendPoolFlows.insert({ direction: 'in', fen: 100000, ts: new Date().toISOString() });
@@ -30,6 +31,7 @@ test('中-14：排队分红入账写 earningFlows（dividend_daily + ref），�
 
 test('中-14：季度分红入账写 earningFlows（dividend_quarter + ref）', () => {
   const db = createStore();
+  db.switches.set('levelQuarterRewardEnabled', true); // 本文件测开启后的等级/季度路径（总开关默认关见 level-quarter-reward.test.js）
   quarter.reserveDeposit(db, { source: 'ad_revenue', fen: 1000000, ref: 'seed' });
   const payouts = quarter.quarterPayout(db, {
     quarter: '2026Q3', poolFen: 600000,
@@ -46,6 +48,7 @@ test('中-14：季度分红入账写 earningFlows（dividend_quarter + ref）', 
 
 test('中-14：FREE 免单退款扣回已发分红时补写 earningFlows', () => {
   const db = createStore();
+  db.switches.set('levelQuarterRewardEnabled', true); // 本文件测开启后的等级/季度路径（总开关默认关见 level-quarter-reward.test.js）
   db.categories.insert({ id: 'c1', name: '粮油食品', r: 0.2 });
   db.products.insert({ id: 'p1', categoryId: 'c1', name: '大米', priceFen: 1000, costFen: 300, deliveryType: 'store', status: 'on_sale' });
   db.users.insert({ id: 'u1', nickname: 'u1' });
@@ -71,6 +74,7 @@ test('中-14：FREE 免单退款扣回已发分红时补写 earningFlows', () =>
 
 test('中-14：提现发放/确认/完成补写 earningFlows，余额仅凭流水可对账', () => {
   const db = createStore();
+  db.switches.set('levelQuarterRewardEnabled', true); // 本文件测开启后的等级/季度路径（总开关默认关见 level-quarter-reward.test.js）
   db.switches.set('withdrawEnabled', true);
   db.switches.set('withdrawPerTxnLimitFen', 50000);
   db.switches.set('withdrawDailyLimitFen', 200000);

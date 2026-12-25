@@ -14,6 +14,7 @@ function seedSlots(db, users) {
 
 test('每日分红：活跃校验跳过、席数=实际名单、金额守恒、T-1 快照口径', () => {
   const db = createStore();
+  db.switches.set('levelQuarterRewardEnabled', true); // 本文件测开启后的等级/季度路径（总开关默认关见 level-quarter-reward.test.js）
   const users = ['a', 'b', 'c'];
   seedSlots(db, users);
   db.dividendPoolFlows.insert({ direction: 'in', fen: 100000, ts: new Date().toISOString() });
@@ -39,6 +40,7 @@ test('每日分红：活跃校验跳过、席数=实际名单、金额守恒、T
 
 test('每日分红：同一用户同日仅结算 1 个队位（§4.12-2）', () => {
   const db = createStore();
+  db.switches.set('levelQuarterRewardEnabled', true); // 本文件测开启后的等级/季度路径（总开关默认关见 level-quarter-reward.test.js）
   for (let i = 0; i < 3; i++) {
     db.queueSlots.insert({ userId: 'u1', periodId: `p${i}`, status: 'waiting', grantedAt: new Date(2026, 0, 1, i).toISOString() });
   }
@@ -55,6 +57,7 @@ test('每日分红：同一用户同日仅结算 1 个队位（§4.12-2）', () 
 
 test('每日分红：最大席数限制', () => {
   const db = createStore();
+  db.switches.set('levelQuarterRewardEnabled', true); // 本文件测开启后的等级/季度路径（总开关默认关见 level-quarter-reward.test.js）
   const users = Array.from({ length: 10 }, (_, i) => `u${i}`);
   seedSlots(db, users);
   db.dividendPoolFlows.insert({ direction: 'in', fen: 1000000 });
@@ -67,6 +70,7 @@ test('每日分红：最大席数限制', () => {
 
 test('暂停发放开关：池内资金留存、队位保留（§12.5 降级方案）', () => {
   const db = createStore();
+  db.switches.set('levelQuarterRewardEnabled', true); // 本文件测开启后的等级/季度路径（总开关默认关见 level-quarter-reward.test.js）
   seedSlots(db, ['a']);
   db.switches.set('queueDividendEnabled', false);
   const r = dividend.dailyPayout(db, {
@@ -80,6 +84,7 @@ test('暂停发放开关：池内资金留存、队位保留（§12.5 降级方�
 
 test('每日分红同日幂等（S3）：重跑不重复发钱，同一用户同日只占一个队位', () => {
   const db = createStore();
+  db.switches.set('levelQuarterRewardEnabled', true); // 本文件测开启后的等级/季度路径（总开关默认关见 level-quarter-reward.test.js）
   db.queueSlots.insert({ userId: 'u1', periodId: 'p1', status: 'waiting', grantedAt: '2026-01-01T00:00:00.000Z' });
   db.queueSlots.insert({ userId: 'u1', periodId: 'p2', status: 'waiting', grantedAt: '2026-01-01T00:00:01.000Z' });
   db.queueSlots.insert({ userId: 'u2', periodId: 'p3', status: 'waiting', grantedAt: '2026-01-01T00:00:02.000Z' });
@@ -103,6 +108,7 @@ test('每日分红同日幂等（S3）：重跑不重复发钱，同一用户同
 
 test('日结跑批同日幂等（S3）：幂等键持久化，重启后同日重跑不再触发资金步骤', () => {
   const db = createStore();
+  db.switches.set('levelQuarterRewardEnabled', true); // 本文件测开启后的等级/季度路径（总开关默认关见 level-quarter-reward.test.js）
   const createDailyJobs = require('../src/daily-jobs');
   let payoutCalls = 0;
   const noop = () => {};
@@ -128,6 +134,7 @@ test('日结跑批同日幂等（S3）：幂等键持久化，重启后同日重
 
 test('储备专户：仅白名单来源可划入', () => {
   const db = createStore();
+  db.switches.set('levelQuarterRewardEnabled', true); // 本文件测开启后的等级/季度路径（总开关默认关见 level-quarter-reward.test.js）
   quarter.reserveDeposit(db, { source: 'ad_revenue', fen: 1000000, ref: 'wx_ad_2026Q4' });
   assert.throws(() => quarter.reserveDeposit(db, { source: 'user_deposit', fen: 100 }), /not allowed/);
   assert.strictEqual(quarter.reserveBalanceFen(db), 1000000);
@@ -135,6 +142,7 @@ test('储备专户：仅白名单来源可划入', () => {
 
 test('贡献分单位参考价值 = 储备×0.6÷流通分总量（只读公示）', () => {
   const db = createStore();
+  db.switches.set('levelQuarterRewardEnabled', true); // 本文件测开启后的等级/季度路径（总开关默认关见 level-quarter-reward.test.js）
   quarter.reserveDeposit(db, { source: 'ad_revenue', fen: 100000000, ref: 'q4' }); // 100 万元
   db.contributions.insert({ id: 'u1', weight: 6000000 });
   db.contributions.insert({ id: 'u2', weight: 4000000 });
@@ -150,6 +158,7 @@ test('贡献分单位参考价值 = 储备×0.6÷流通分总量（只读公示�
 
 test('季度分红资格三门槛：同时达标（V3.3 §4.8-6）', () => {
   const db = createStore();
+  db.switches.set('levelQuarterRewardEnabled', true); // 本文件测开启后的等级/季度路径（总开关默认关见 level-quarter-reward.test.js）
   const thresholds = {
     consumptionFenByLevel: { V1: 500000, V2: 3000000, V3: 15000000 },
     activeRatio: 0.15,
@@ -172,6 +181,7 @@ test('季度分红资格三门槛：同时达标（V3.3 §4.8-6）', () => {
 
 test('季度分红权重：业绩60%+活跃25%+广告贡献15%，×规模系数封顶3，金额守恒', () => {
   const db = createStore();
+  db.switches.set('levelQuarterRewardEnabled', true); // 本文件测开启后的等级/季度路径（总开关默认关见 level-quarter-reward.test.js）
   db.earnings.insert({ id: 'a', balanceFen: 0, frozenFen: 0, dividendBalanceFen: 0 });
   db.earnings.insert({ id: 'b', balanceFen: 0, frozenFen: 0, dividendBalanceFen: 0 });
   const payouts = quarter.quarterPayout(db, {
@@ -190,6 +200,7 @@ test('季度分红权重：业绩60%+活跃25%+广告贡献15%，×规模系数�
 
 test('一分预算仅首位获得一分，其余队位保留且不产生零元发放', () => {
   const db = createStore();
+  db.switches.set('levelQuarterRewardEnabled', true); // 本文件测开启后的等级/季度路径（总开关默认关见 level-quarter-reward.test.js）
   seedSlots(db, ['a', 'b', 'c']);
   db.dividendPoolFlows.insert({ direction: 'in', fen: 1 });
   const r = dividend.dailyPayout(db, {
@@ -204,7 +215,9 @@ test('一分预算仅首位获得一分，其余队位保留且不产生零元�
 });
 
 test('发放以真实池流水为上限，拒绝错误比例，不能使用陈旧传入余额超发', () => {
-  const db = createStore(); seedSlots(db, ['a']);
+  const db = createStore();
+  db.switches.set('levelQuarterRewardEnabled', true); // 本文件测开启后的等级/季度路径（总开关默认关见 level-quarter-reward.test.js）
+  seedSlots(db, ['a']);
   const args = { date: '2026-11-02', poolBalanceFen: 100, dailyRatio: 1, maxSeats: 1, isUserActive: () => true };
   assert.strictEqual(dividend.dailyPayout(db, args).paidFen, 0);
   db.dividendPoolFlows.insert({ direction: 'in', fen: 3 });

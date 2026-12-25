@@ -14,6 +14,11 @@ const DEFAULTS = {
   freeOrderRefundEnabled: false,
   // 季度分红：贡献分单位参考价值公示开关（只读公示，无任何兑付入口）
   contributionValuePublishEnabled: true,
+  // 等级佣金与季度分红总开关（Niat 2026-12-25 决策）：默认关。
+  // 平台盈利前等级（团队长）佣金与季度分红都不发：关闭期间团队长份额并入平台、
+  // 不入辅导池、不记应计，季度分红发放入口直接拦截；开启后只发开启后的，
+  // 关闭期间的不补发。直推佣金与排队分红不受此开关影响。
+  levelQuarterRewardEnabled: false,
   // 储备专户季度可分配比例（安全系数 0.6）
   reserveDistributableRatio: 0.6,
   // 排队分红参数（默认值，后台可配置）
@@ -348,8 +353,14 @@ function assertComplianceAtStartup(db, opts = {}) {
   return result;
 }
 
+/** 等级佣金与季度分红总开关是否开启（缺失/非 true 一律视为关，默认关口径） */
+function levelQuarterRewardEnabled(switches) {
+  return switchGet(switches, 'levelQuarterRewardEnabled') === true;
+}
+
 module.exports = {
   DEFAULTS, validateSwitchValue, WRITABLE_SWITCH_KEYS, isWritableSwitchKey,
+  levelQuarterRewardEnabled,
   COMPLIANCE_BASELINE, PLAN_ROLES, PLAN_ROLE_LABELS,
   evaluateCompliance, assertComplianceAtStartup,
 };
