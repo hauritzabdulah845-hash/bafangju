@@ -13,6 +13,7 @@ const { audit } = require('../store');
 const promotion = require('./promotion');
 const svc = require('../services');
 const risk = require('./risk');
+const financialAccounts = require('./financialAccounts');
 
 const IMPACT_NOTE = '仅影响改动后新订单分佣；已冻结/已结算佣金、提现与商家结算不变；等级有效人数与团队长归属实时按新关系计算；绑定贡献值不补发、不扣回';
 
@@ -98,7 +99,11 @@ function briefUser(db, idx, u) {
   const merchant = idx.merchantByUser.get(String(u.id)) || null;
   const oa = idx.orderAgg.get(String(u.id)) || { count: 0, paidFen: 0 };
   const ca = idx.commAgg.get(String(u.id)) || { totalFen: 0 };
-  const acc = db.earnings.get(String(u.id)) || {};
+  // 收益口径收尾：用户账本用纯用户ID、商家账本用 merchant:<id>；同号历史混合账本
+  // 待核对时绝不把混合余额当用户余额展示（与推广中心 financialReview 口径一致）。
+  let financialReview = false;
+  try { financialAccounts.assertUnambiguous(db, String(u.id)); } catch (_) { financialReview = true; }
+  const acc = financialReview ? {} : (db.earnings.get(String(u.id)) || {});
   return {
     id: String(u.id),
     nickname: u.nickname || '',
@@ -113,9 +118,11 @@ function briefUser(db, idx, u) {
     orderCount: oa.count,
     paidTotalFen: oa.paidFen,
     commissionTotalFen: ca.totalFen,
-    balanceFen: acc.balanceFen || 0,
-    frozenFen: acc.frozenFen || 0,
-    debtFen: acc.debtFen || 0,
+    financialReview,
+    earningsAccountId: String(u.id),
+    balanceFen: financialReview ? null : (acc.balanceFen || 0),
+    frozenFen: financialReview ? null : (acc.frozenFen || 0),
+    debtFen: financialReview ? null : (acc.debtFen || 0),
     isMerchant: !!merchant,
     merchantId: merchant ? String(merchant.id) : null,
     merchantName: merchant ? merchant.name : null,
@@ -259,7 +266,7 @@ function memberDetail(db, userId) {
 
   const myOrders = db.orders.where((o) => String(o.userId) === uid)
     .sort((a, b) => String(b.createdAt || '').localeCompare(String(a.createdAt || '')));
-  const acc = db.earnings.get(uid) || {};
+  const acc = brief.financialReview ? {} : (db.earnings.get(uid) || {});
   const ca = idx.commAgg.get(uid) || { directFen: 0, indirectFen: 0, leaderFen: 0, totalFen: 0 };
   const flows = db.earningFlows.where((f) => String(f.userId) === uid)
     .sort((a, b) => String(b.ts || '').localeCompare(String(a.ts || ''))).slice(0, 30)
@@ -311,17 +318,23 @@ function memberDetail(db, userId) {
     },
     commission: {
       directFen: ca.directFen, indirectFen: ca.indirectFen, leaderFen: ca.leaderFen, totalFen: ca.totalFen,
-      balanceFen: acc.balanceFen || 0, frozenFen: acc.frozenFen || 0,
-      withdrawFrozenFen: acc.withdrawFrozenFen || 0, debtFen: acc.debtFen || 0,
+      financialReview: brief.financialReview,
+      earningsAccountId: uid,
+      balanceFen: brief.financialReview ? null : (acc.balanceFen || 0),
+      frozenFen: brief.financialReview ? null : (acc.frozenFen || 0),
+      withdrawFrozenFen: brief.financialReview ? null : (acc.withdrawFrozenFen || 0),
+      debtFen: brief.financialReview ? null : (acc.debtFen || 0),
       withdrawBlocked: !!acc.withdrawBlocked,
       receiverBound: !!acc.receiverOpenid,
-      recentFlows: flows,
+      recentFlows: brief.financialReview ? [] : flows,
     },
-    withdraws,
-    transfers,
+    withdraws: brief.financialReview ? [] : withdraws,
+    transfers: brief.financialReview ? [] : transfers,
     merchant: merchant ? {
       id: String(merchant.id), name: merchant.name, status: merchant.status,
       boundUserAt: merchant.boundUserAt || null,
+      earningsAccountId: financialAccounts.merchantAccountId(merchant.id),
+      financialIsolationState: financialAccounts.ensureMerchantIsolation(db, merchant.id),
     } : null,
     contribution: { weight: contribution.weight || 0 },
     level,
@@ -393,4 +406,114 @@ function adminUnbind(db, { userId, reason, operator = 'admin', operatorId } = {}
   return { userId: uid, oldInviterId };
 }
 
-module.exports = { listMembers, memberDetail, adminRebind, adminUnbind, IMPACT_NOTE };
+/**
+ * 推广关系树：以某用户为根向下展开（默认 4 层、最多 200 个节点，防大团队拖垮后台）。
+ * 环保护按路径判重；超层/超量时节点带 truncatedChildren 明示还有多少直推未展开，
+ * 不静默截断。节点只给汇总（订单/消费/累计佣金），不下发手机号/openid。
+ */
+function memberTree(db, userId, { depth = 4, maxNodes = 200 } = {}) {
+  const uid = String(userId || '');
+  const idx = buildIndex(db);
+  const root = idx.byId.get(uid);
+  if (!root) throw new Error('用户不存在');
+  const maxDepth = Math.min(8, Math.max(1, Math.floor(Number(depth) || 4)));
+  const cap = Math.min(500, Math.max(10, Math.floor(Number(maxNodes) || 200)));
+  let used = 0;
+  let truncated = false;
+  const build = (u, level, path) => {
+    used += 1;
+    const kids = directOf(idx, u.id)
+      .slice()
+      .sort((a, b) => String(a.createdAt || '').localeCompare(String(b.createdAt || '')));
+    const oa = idx.orderAgg.get(String(u.id)) || { count: 0, paidFen: 0 };
+    const ca = idx.commAgg.get(String(u.id)) || { totalFen: 0 };
+    const node = {
+      id: String(u.id),
+      displayName: promotion.displayNameOf(u),
+      nickname: u.nickname || '',
+      status: u.status || 'active',
+      isMerchant: idx.merchantByUser.has(String(u.id)),
+      depth: level,
+      directCount: kids.length,
+      orderCount: oa.count,
+      paidTotalFen: oa.paidFen,
+      commissionTotalFen: ca.totalFen,
+      children: [],
+      truncatedChildren: 0,
+      cycle: false,
+    };
+    if (level >= maxDepth) {
+      node.truncatedChildren = kids.length;
+      if (kids.length) truncated = true;
+      return node;
+    }
+    for (const kid of kids) {
+      if (path.has(String(kid.id))) {
+        node.children.push({
+          id: String(kid.id), displayName: promotion.displayNameOf(kid), nickname: kid.nickname || '',
+          status: kid.status || 'active', isMerchant: idx.merchantByUser.has(String(kid.id)),
+          depth: level + 1, directCount: directOf(idx, kid.id).length,
+          orderCount: 0, paidTotalFen: 0, commissionTotalFen: 0,
+          children: [], truncatedChildren: 0, cycle: true,
+        });
+        continue;
+      }
+      if (used >= cap) {
+        node.truncatedChildren += 1;
+        truncated = true;
+        continue;
+      }
+      path.add(String(kid.id));
+      node.children.push(build(kid, level + 1, path));
+      path.delete(String(kid.id));
+    }
+    return node;
+  };
+  const tree = build(root, 0, new Set([uid]));
+  return { tree, depth: maxDepth, nodeCount: used, truncated };
+}
+
+/**
+ * 批量改绑：把多位用户一次性改绑到同一新上级（超管，reason 必填，逐人审计）。
+ * 全量预校验后才落账：任一人不合格整批拒绝、不改一半；新上级不能在名单内，
+ * 其上级链也不能经过名单中任何人（否则整批改完会成环）。上限 100 人/批。
+ * 口径与单人改绑一致：只影响改动后新订单分佣，贡献值不补发不扣回。
+ */
+function adminBulkRebind(db, { userIds, newInviterRef, reason, operator = 'admin', operatorId } = {}) {
+  const r = assertReason(reason);
+  const ids = [...new Set((Array.isArray(userIds) ? userIds : []).map((x) => String(x || '').trim()).filter(Boolean))];
+  if (!ids.length) throw new Error('请先勾选要改绑的用户');
+  if (ids.length > 100) throw new Error('单批最多改绑 100 人，请分批操作');
+  const inviter = promotion.resolveInviter(db, newInviterRef);
+  if (!inviter) throw new Error('新上级不存在（请核对邀请码/用户ID）');
+  const newId = String(inviter.id);
+  if (inviter.status === 'deleted') throw new Error('新上级已注销，不能绑定');
+  if (ids.includes(newId)) throw new Error('新上级不能同时出现在待改绑名单里');
+  // 新上级上级链经过名单中任何人 → 整批改完后该人指向新上级、新上级链又回到该人，成环
+  const idSet = new Set(ids);
+  const seen = new Set();
+  let cur = inviter;
+  while (cur) {
+    const cid = String(cur.id);
+    if (idSet.has(cid)) throw new Error('新上级是名单中某位用户的下级，批量改绑会形成环，已拒绝');
+    if (seen.has(cid)) break;
+    seen.add(cid);
+    cur = cur.directUserId ? db.users.get(String(cur.directUserId)) : null;
+  }
+  for (const uid of ids) {
+    const user = db.users.get(uid);
+    if (!user) throw new Error(`用户 ${uid} 不存在，整批未改动`);
+    if (user.status === 'deleted') throw new Error(`用户 ${uid} 已注销，整批未改动`);
+    if (String(user.directUserId || '') === newId) throw new Error(`用户 ${uid} 已绑定此上级，整批未改动`);
+  }
+  const results = db.transaction(() => ids.map((uid) => adminRebind(db, {
+    userId: uid, newInviterRef: newId, reason: r, operator, operatorId,
+  })));
+  audit(db, actorOf(operator, operatorId), 'promotion.admin_bulk_rebind', {
+    userIds: ids, newInviterId: newId, count: ids.length, reason: r,
+    operator: String(operator || ''), impact: IMPACT_NOTE,
+  });
+  return { count: ids.length, newInviterId: newId, results };
+}
+
+module.exports = { listMembers, memberDetail, memberTree, adminRebind, adminUnbind, adminBulkRebind, IMPACT_NOTE };

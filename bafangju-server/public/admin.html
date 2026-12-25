@@ -404,8 +404,15 @@
       <button class="sm plain" data-act="resetMemberSearch">重置</button>
       <span id="mbSummary" class="muted"></span>
     </div>
+    <div class="frow" style="margin-top:10px;align-items:flex-end;">
+      <div class="field"><div class="f-label">批量改绑：新上级（邀请码 / 用户ID）</div><input id="mbBulkRef" placeholder="勾选用户后填写" style="width:200px"></div>
+      <div class="field"><div class="f-label">改动原因（必填，逐人留审计）</div><input id="mbBulkReason" placeholder="如：团队整编" style="width:220px"></div>
+      <button class="sm" data-act="submitBulkRebind">批量改绑</button>
+      <span id="mbBulkInfo" class="muted">未勾选用户（单批最多 100 人，只影响新订单分佣）</span>
+    </div>
     <div style="overflow-x:auto;">
     <table id="membersTable" style="margin-top:12px;min-width:1080px;"><thead><tr>
+      <th style="width:34px"><input type="checkbox" id="mbCheckAll" data-change="toggleMemberCheckAll" data-args='["$checked"]' aria-label="全选本页用户"></th>
       <th style="width:210px">用户</th><th>邀请码</th><th style="width:150px">上级</th><th>直推/间推</th>
       <th>累计消费</th><th>累计佣金</th><th>余额 / 冻结</th><th>商家</th><th>注册 / 最近活跃</th><th style="width:76px">操作</th>
     </tr></thead><tbody></tbody></table>

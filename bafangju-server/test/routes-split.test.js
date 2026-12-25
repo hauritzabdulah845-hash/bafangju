@@ -47,6 +47,7 @@ GET /api/admin/local-merchants
 GET /api/admin/local-merchants/applications
 GET /api/admin/members
 GET /api/admin/members/:id
+GET /api/admin/members/:id/tree
 GET /api/admin/merchant-applications
 GET /api/admin/merchants
 GET /api/admin/merchants/audit
@@ -127,6 +128,7 @@ GET /api/user/promotion/profile
 GET /api/user/promotion/qrcode
 GET /api/user/promotion/share-rewards
 GET /api/user/promotion/team
+GET /api/user/promotion/team-summary
 GET /api/user/account/cancellation-check
 GET /api/user/team-contact-sharing
 POST /api/user/team-contact-sharing
@@ -189,6 +191,7 @@ POST /api/admin/local-merchants/update
 POST /api/admin/local-merchants/applications/review
 POST /api/admin/merchants/create
 POST /api/admin/merchants/update
+POST /api/admin/members/bulk-rebind
 POST /api/admin/members/:id/rebind
 POST /api/admin/members/:id/unbind
 POST /api/admin/merchants/bind-user
@@ -341,7 +344,7 @@ function indexOfMiddleware(fnName) {
   return -1;
 }
 
-test('路由清单与维护基线完全一致（远程基线 + 用户与推广第一批新增 5 条）', () => {
+test('路由清单与维护基线完全一致（远程基线 + 用户与推广第一批 5 条 + 关系树/批量改绑/团队汇总 3 条）', () => {
   const actual = collectRoutes();
   assert.strictEqual(actual.length, EXPECTED_ROUTES.length, `路由总数应为 ${EXPECTED_ROUTES.length}，实际 ${actual.length}`);
   const missing = EXPECTED_ROUTES.filter((r) => !actual.includes(r));

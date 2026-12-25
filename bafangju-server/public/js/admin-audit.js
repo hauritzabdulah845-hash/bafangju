@@ -247,6 +247,7 @@ const AUDIT_META = {
   'address.delete': ['info', '删除收货地址', 'user'],
   'promotion.bind_referral': ['info', '绑定推荐关系', 'user'],
   'promotion.admin_rebind': ['warn', '超管改上级', 'user'],
+  'promotion.admin_bulk_rebind': ['warn', '超管批量改上级', 'user'],
   'promotion.admin_unbind': ['warn', '超管解绑上级', 'user'],
   'rules.confirm': ['info', '规则确认', 'user'],
   'message.broadcast': ['info', '群发公告消息', 'user'],

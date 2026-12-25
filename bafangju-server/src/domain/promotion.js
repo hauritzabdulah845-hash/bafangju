@@ -294,11 +294,62 @@ function teamMembers(db, userId, { includeSharedProfile = false } = {}) {
         avatarUrl: shared && require('./avatarPrivacy').hasLocalAvatar(u) ? `/api/user/team-avatar/${encodeURIComponent(u.id)}` : '',
         ...(contact.enabled ? { contactPhone: contact.phone } : {}),
         isMerchant: merchantUserIds.has(String(u.id)),
+        directCount: db.users.where((x) => x.directUserId === String(u.id)).length,
         joinedAt: u.boundAt || u.createdAt, // 绑定时间（老数据无 boundAt 时回退注册时间）
         orderCount: orders.length,
         paidTotalYuan: fenToYuan(orders.reduce((s, o) => s + (o.paidFen || 0), 0)),
       };
     }).sort((a, b) => (a.joinedAt < b.joinedAt ? 1 : -1));
+}
+
+/**
+ * 我的团队汇总（用户团队页）：直推/间推/全部下级人数与直推消费汇总。
+ * 间推及更深层只给人数不给名单——成员的资料分享同意只对直接邀请人有效，
+ * 不能因为是上上级就看到姓名/头像/手机号。环保护按已访集合判重。
+ */
+function teamSummary(db, userId) {
+  const uid = String(userId);
+  const children = new Map();
+  for (const u of db.users.all()) {
+    if (!u.directUserId) continue;
+    const k = String(u.directUserId);
+    if (!children.has(k)) children.set(k, []);
+    children.get(k).push(u);
+  }
+  const directs = children.get(uid) || [];
+  const indirects = directs.flatMap((d) => children.get(String(d.id)) || []);
+  const seen = new Set([uid]);
+  let frontier = directs;
+  let totalTeam = 0;
+  while (frontier.length) {
+    const next = [];
+    for (const u of frontier) {
+      if (seen.has(String(u.id))) continue;
+      seen.add(String(u.id));
+      totalTeam += 1;
+      next.push(...(children.get(String(u.id)) || []));
+    }
+    frontier = next;
+  }
+  const merchantUserIds = new Set(db.merchants.all().map((m) => m.boundUserId).filter(Boolean).map(String));
+  const directIds = new Set(directs.map((d) => String(d.id)));
+  let directOrderCount = 0;
+  let directPaidFen = 0;
+  for (const o of db.orders.all()) {
+    if (!directIds.has(String(o.userId || ''))) continue;
+    if (o.status === 'pending_pay' || o.status === 'cancelled') continue;
+    directOrderCount += 1;
+    directPaidFen += o.paidFen || 0;
+  }
+  return {
+    directCount: directs.length,
+    indirectCount: indirects.length,
+    totalTeam,
+    directMerchantCount: directs.filter((d) => merchantUserIds.has(String(d.id))).length,
+    directOrderCount,
+    directPaidFen,
+    directPaidYuan: fenToYuan(directPaidFen),
+  };
 }
 
 /** 推广收益明细：本人作为直推/间推角色的分佣记录 + 收益流水（带方向/正负号/状态映射，安全批6） */
@@ -353,4 +404,4 @@ function shareRewardRecords(db, userId) {
     });
 }
 
-module.exports = { TEAM_CONTACT_CONSENT_VERSION, teamContactSharingStatus, setTeamContactSharing, TEAM_PROFILE_CONSENT_VERSION, teamProfileSharingStatus, setTeamProfileSharing, bindReferral, referralProfile, teamMembers, promotionEarnings, shareRewardRecords, resolveInviter, displayNameOf, ensureInviteCode, maskRealName, flowDisplay, FLOW_DISPLAY };
+module.exports = { TEAM_CONTACT_CONSENT_VERSION, teamContactSharingStatus, setTeamContactSharing, TEAM_PROFILE_CONSENT_VERSION, teamProfileSharingStatus, setTeamProfileSharing, bindReferral, referralProfile, teamMembers, teamSummary, promotionEarnings, shareRewardRecords, resolveInviter, displayNameOf, ensureInviteCode, maskRealName, flowDisplay, FLOW_DISPLAY };

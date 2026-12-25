@@ -856,6 +856,23 @@ module.exports = function register(app, ctx) {
       res.json(adminMembers.memberDetail(db, req.params.id));
     } catch (e) { res.status(e.message === '用户不存在' ? 404 : 400).json({ error: e.message }); }
   });
+  // 推广关系树（向下展开，深度/节点数服务端封顶，截断明示）
+  app.get('/api/admin/members/:id/tree', (req, res) => {
+    try {
+      res.json(adminMembers.memberTree(db, req.params.id, { depth: req.query.depth }));
+    } catch (e) { res.status(e.message === '用户不存在' ? 404 : 400).json({ error: e.message }); }
+  });
+  // 批量改绑：多位用户改绑到同一新上级，全量预校验、整批拒绝或整批生效，逐人审计
+  app.post('/api/admin/members/bulk-rebind', (req, res) => {
+    try {
+      const { userIds, newInviterRef, reason } = req.body || {};
+      const r = adminMembers.adminBulkRebind(db, {
+        userIds, newInviterRef, reason,
+        operator: req.admin.username, operatorId: req.admin.uid,
+      });
+      res.json({ ok: true, ...r });
+    } catch (e) { res.status(400).json({ error: e.message }); }
+  });
   // 超管改上级（含无上级补绑）：只影响改动后新订单分佣；reason 必填，全审计
   app.post('/api/admin/members/:id/rebind', (req, res) => {
     try {

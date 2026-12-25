@@ -384,6 +384,10 @@ module.exports = function register(app, ctx) {
     res.set('Cache-Control', 'private, no-store');
     res.json(promotion.teamMembers(db, req.user.id, { includeSharedProfile: true }));
   });
+  app.get('/api/user/promotion/team-summary', requireUser, (req, res) => {
+    res.set('Cache-Control', 'private, no-store');
+    res.json(promotion.teamSummary(db, req.user.id));
+  });
   app.get('/api/user/promotion/earnings', requireUser, (req, res) => {
     res.json(promotion.promotionEarnings(db, req.user.id));
   });

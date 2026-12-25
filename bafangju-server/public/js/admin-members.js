@@ -3,6 +3,7 @@
 let MB_PAGE = 1;
 let MB_PAGES = 1;
 let MB_CURRENT_ID = '';
+const MB_SELECTED = new Set(); // 批量改绑勾选（跨页保留，提交/重置时清空）
 
 const mbTime = (t) => (t ? escHtml(String(t).slice(0, 16).replace('T', ' ')) : '-');
 const mbAvatar = (u) => (u.avatarUrl
@@ -26,7 +27,8 @@ async function loadMembers() {
   document.getElementById('mbPrev').disabled = d.page <= 1;
   document.getElementById('mbNext').disabled = d.page >= d.pages;
   document.querySelector('#membersTable tbody').innerHTML = (d.list || []).map((u) => `<tr>
-      <td>${mbAvatar(u)}<b>${escHtml(u.displayName)}</b>${u.status === 'deleted' ? ' <span class="tag danger">已注销</span>' : ''}
+      <td><input type="checkbox" ${MB_SELECTED.has(String(u.id)) ? 'checked' : ''} data-change="toggleMemberSelect" data-args="${escHtml(JSON.stringify([String(u.id), '$checked']))}" aria-label="勾选用户 ${escHtml(u.id)}"></td>
+      <td>${mbAvatar(u)}<b>${escHtml(u.displayName)}</b>${u.status === 'deleted' ? ' <span class="tag danger">已注销</span>' : ''}${u.financialReview ? ' <span class="tag danger">账目待核对</span>' : ''}
         <div class="muted" style="margin-left:38px;">ID ${escHtml(u.id)}${u.nickname && u.nickname !== u.displayName ? ' · ' + escHtml(u.nickname) : ''}${u.phoneMasked ? ' · ' + escHtml(u.phoneMasked) : ''}</div></td>
       <td>${u.inviteCode ? `<span class="tag blue">${escHtml(u.inviteCode)}</span>` : '<span class="muted">未生成</span>'}</td>
       <td>${u.inviter
@@ -35,12 +37,13 @@ async function loadMembers() {
       <td><b>${u.directCount}</b> / ${u.indirectCount}</td>
       <td>${yuan(u.paidTotalFen)}<div class="muted">${u.orderCount} 单</div></td>
       <td class="money">${yuan(u.commissionTotalFen)}</td>
-      <td>${yuan(u.balanceFen)}<div class="muted">冻结 ${yuan(u.frozenFen)}${u.debtFen ? ' · <span class="warn">挂账 ' + yuan(u.debtFen) + '</span>' : ''}</div></td>
+      <td>${u.financialReview ? '<span class="warn">历史混合账本待核对</span>' : `${yuan(u.balanceFen)}<div class="muted">冻结 ${yuan(u.frozenFen)}${u.debtFen ? ' · <span class="warn">挂账 ' + yuan(u.debtFen) + '</span>' : ''}</div>`}</td>
       <td>${u.isMerchant ? `<span class="tag green">商家</span><div class="muted">${escHtml(u.merchantName || '')}</div>` : '<span class="muted">—</span>'}</td>
       <td class="muted">${mbTime(u.createdAt)}<div>活跃 ${mbTime(u.lastActiveAt)}</div></td>
       <td><button class="sm plain" data-act="showMember" data-id="${escHtml(u.id)}">详情</button></td>
     </tr>`).join('')
-    || '<tr><td colspan="10"><div class="empty"><div class="e-icon">👥</div>没有符合条件的用户</div></td></tr>';
+    || '<tr><td colspan="11"><div class="empty"><div class="e-icon">👥</div>没有符合条件的用户</div></td></tr>';
+  mbBulkInfo();
 }
 function searchMembers() { MB_PAGE = 1; loadMembers(); }
 function resetMemberSearch() {
@@ -53,6 +56,44 @@ function memberPage(delta) {
   const next = Math.min(MB_PAGES, Math.max(1, MB_PAGE + delta));
   if (next === MB_PAGE) return;
   MB_PAGE = next;
+  loadMembers();
+}
+function mbBulkInfo() {
+  const el = document.getElementById('mbBulkInfo');
+  if (el) el.textContent = MB_SELECTED.size
+    ? `已勾选 ${MB_SELECTED.size} 人（单批最多 100 人，只影响新订单分佣）`
+    : '未勾选用户（单批最多 100 人，只影响新订单分佣）';
+}
+function toggleMemberSelect(id, checked) {
+  if (checked) MB_SELECTED.add(String(id)); else MB_SELECTED.delete(String(id));
+  mbBulkInfo();
+}
+function toggleMemberCheckAll(checked) {
+  document.querySelectorAll('#membersTable tbody input[type="checkbox"][data-change="toggleMemberSelect"]')
+    .forEach((box) => {
+      box.checked = !!checked;
+      const args = JSON.parse(box.dataset.args || '[]');
+      if (args[0]) toggleMemberSelect(args[0], !!checked);
+    });
+}
+async function submitBulkRebind() {
+  const ref = document.getElementById('mbBulkRef').value.trim();
+  const reason = document.getElementById('mbBulkReason').value.trim();
+  if (!MB_SELECTED.size) { toast('先勾选要改绑的用户', 'err'); return; }
+  if (MB_SELECTED.size > 100) { toast('单批最多 100 人，请分批', 'err'); return; }
+  if (!ref) { toast('填写新上级的邀请码或用户ID', 'err'); return; }
+  if (!reason) { toast('改动原因必填', 'err'); return; }
+  if (!confirm(`把勾选的 ${MB_SELECTED.size} 人全部改绑到「${ref}」名下？\n仅影响改动后新订单分佣，已结算佣金/提现不变，逐人留审计。`)) return;
+  const r = await post('/api/admin/members/bulk-rebind', {
+    userIds: [...MB_SELECTED], newInviterRef: ref, reason,
+  });
+  if (r.error) { toast('批量改绑失败：' + r.error, 'err'); return; }
+  MB_SELECTED.clear();
+  document.getElementById('mbBulkRef').value = '';
+  document.getElementById('mbBulkReason').value = '';
+  const all = document.getElementById('mbCheckAll');
+  if (all) all.checked = false;
+  toast(`已批量改绑 ${r.count} 人`);
   loadMembers();
 }
 
@@ -69,6 +110,7 @@ const MB_WST = { pending_review: '待发放', approved: '发放中', issuing: '�
 const MB_TST = { transferred_pending_confirm: '待确认收款', confirmed: '已确认', expired_refunded: '超时退回', submit_failed: '提交失败' };
 const MB_HIST = {
   'promotion.bind_referral': '绑定邀请人', 'promotion.admin_rebind': '超管改上级',
+  'promotion.admin_bulk_rebind': '超管批量改上级',
   'promotion.admin_unbind': '超管解绑上级', 'merchant.bind_user': '商家绑定用户',
   'merchant.admin_unbind_user': '超管解绑商家',
 };
@@ -82,6 +124,32 @@ function mbMiniTable(head, rows, empty) {
 }
 function mbPersonLink(p) {
   return `<a href="#" data-act="showMember" data-id="${escHtml(p.id)}" style="color:var(--accent);text-decoration:none;">${escHtml(p.displayName)}</a> <span class="muted">ID ${escHtml(p.id)}</span>${p.isMerchant ? ' <span class="tag green">商家</span>' : ''}${p.status === 'deleted' ? ' <span class="tag danger">已注销</span>' : ''}`;
+}
+
+// 推广关系树渲染：逐层缩进，截断/环明示，点名字跳到该用户详情
+function mbTreeNodeHtml(n) {
+  const indent = '　'.repeat(Math.min(n.depth, 8));
+  const tags = `${n.isMerchant ? ' <span class="tag green">商家</span>' : ''}${n.status === 'deleted' ? ' <span class="tag danger">已注销</span>' : ''}${n.cycle ? ' <span class="tag danger">关系成环，已停止展开</span>' : ''}`;
+  const stats = n.cycle ? '' : ` <span class="muted">直推 ${n.directCount} 人 · ${n.orderCount} 单 ${yuan(n.paidTotalFen)} · 累计佣金 ${yuan(n.commissionTotalFen)}</span>`;
+  const trunc = n.truncatedChildren ? `<div class="muted" style="padding:2px 0;">${indent}　…还有 ${n.truncatedChildren} 位直推未展开（点该用户名字看其关系树）</div>` : '';
+  return `<div style="padding:3px 0;">${indent}${n.depth ? '└ ' : ''}<a href="#" data-act="showMember" data-id="${escHtml(n.id)}" style="color:var(--accent);text-decoration:none;">${escHtml(n.displayName)}</a> <span class="muted">ID ${escHtml(n.id)}</span>${tags}${stats}</div>`
+    + (n.children || []).map(mbTreeNodeHtml).join('') + trunc;
+}
+async function loadMemberTree(id) {
+  const el = document.getElementById('mbTree');
+  if (!el) return;
+  try {
+    const d = await authed('/api/admin/members/' + encodeURIComponent(id) + '/tree?depth=4').then((r) => r.json());
+    if (MB_CURRENT_ID !== String(id)) return; // 已切到其他用户，丢弃过期结果
+    const box = document.getElementById('mbTree');
+    if (!box) return;
+    if (d.error || !d.tree) { box.innerHTML = `<span class="warn">关系树加载失败：${escHtml(d.error || '未知错误')}</span>`; return; }
+    box.innerHTML = mbTreeNodeHtml(d.tree)
+      + (d.truncated ? `<div class="muted" style="margin-top:4px;">已展开 ${d.nodeCount} 个节点（向下 ${d.depth} 层），超出部分已在对应节点标注未展开人数。</div>` : '');
+  } catch (e) {
+    const box = document.getElementById('mbTree');
+    if (box && MB_CURRENT_ID === String(id)) box.innerHTML = '<span class="warn">关系树加载失败，请关闭详情重试</span>';
+  }
 }
 
 async function showMember(id) {
@@ -124,6 +192,7 @@ async function showMember(id) {
        ${d.merchant ? `<button class="sm ghost" data-act="openMerchantUnbind" data-id="${escHtml(d.merchant.id)}" data-p1="${escHtml(d.merchant.name)}">解绑商家</button>` : ''}
      </div>` +
     mbSection('上级链', chainHtml) +
+    mbSection('推广关系树（向下 4 层）', '<div id="mbTree"><span class="muted">加载中…</span></div>') +
     mbSection(`直推好友（${d.directs.length} 人）`,
       mbMiniTable(['好友', '订单 / 消费', '给我贡献佣金', '其直推'], downRows(d.directs), '暂无直推好友')) +
     mbSection(`间推好友（${d.indirects.length} 人）`,
@@ -133,7 +202,9 @@ async function showMember(id) {
         <td>${escHtml(MB_OST[o.status] || o.status)}</td><td>${yuan(o.paidFen)}</td><td class="muted">${mbTime(o.createdAt)}</td></tr>`), '暂无订单')) +
     mbSection('佣金收益',
       row('三角色累计', `直推 <b class="money">${yuan(d.commission.directFen)}</b> · 间推 <b class="money">${yuan(d.commission.indirectFen)}</b> · 团长 <b class="money">${yuan(d.commission.leaderFen)}</b>`) +
-      row('账户', `余额 <b class="money">${yuan(d.commission.balanceFen)}</b> · 冻结 ${yuan(d.commission.frozenFen)} · 提现冻结 ${yuan(d.commission.withdrawFrozenFen)}${d.commission.debtFen ? ' · <span class="warn">挂账 ' + yuan(d.commission.debtFen) + '</span>' : ''}${d.commission.withdrawBlocked ? ' · <span class="warn">提现已封</span>' : ''}`) +
+      (d.commission.financialReview
+        ? row('账户', '<span class="warn">历史商家/用户同号混合账本待核对，余额与流水暂不展示，资金操作已拦截</span>')
+        : row('账户', `用户账本 ${escHtml(d.commission.earningsAccountId || u.id)} · 余额 <b class="money">${yuan(d.commission.balanceFen)}</b> · 冻结 ${yuan(d.commission.frozenFen)} · 提现冻结 ${yuan(d.commission.withdrawFrozenFen)}${d.commission.debtFen ? ' · <span class="warn">挂账 ' + yuan(d.commission.debtFen) + '</span>' : ''}${d.commission.withdrawBlocked ? ' · <span class="warn">提现已封</span>' : ''}`)) +
       row('收款微信', d.commission.receiverBound ? '<span class="tag green">已绑定</span>' : '<span class="tag orange">未绑定</span>') +
       mbMiniTable(['流水', '金额', '时间'], d.commission.recentFlows.map((f) => `<tr><td>${escHtml(MB_FLOW[f.status] || f.status)}<div class="muted">${escHtml(f.ref)}</div></td>
         <td>${yuan(f.fen)}</td><td class="muted">${mbTime(f.ts)}</td></tr>`), '暂无收益流水')) +
@@ -147,6 +218,7 @@ async function showMember(id) {
         <td>${escHtml(MB_HIST[h.action] || h.action)}<div class="muted">${h.oldInviterId ? '原上级 ' + escHtml(h.oldInviterId) + ' → ' : ''}${h.newInviterId ? '新上级 ' + escHtml(h.newInviterId) : ''}${h.merchantId ? '商家 ' + escHtml(h.merchantId) : ''}</div></td>
         <td>${escHtml(h.actor || '-')}${h.reason ? '<div class="muted">' + escHtml(h.reason) + '</div>' : ''}</td></tr>`), '暂无绑定变更记录'));
   document.getElementById('memberDrawer').classList.add('on');
+  loadMemberTree(id);
 }
 
 // ---------- 改绑定弹窗（改上级 / 解绑上级 / 商家解绑共用） ----------

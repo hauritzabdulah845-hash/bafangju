@@ -292,6 +292,8 @@ test('HTTP 权限：子管理员访问 members 与商家解绑一律 403，总�
   for (const [method, path, body] of [
     ['GET', '/api/admin/members'],
     ['GET', `/api/admin/members/${u2.id}`],
+    ['GET', `/api/admin/members/${u2.id}/tree`],
+    ['POST', '/api/admin/members/bulk-rebind', { userIds: [String(u2.id)], newInviterRef: String(u1.id), reason: 'x' }],
     ['POST', `/api/admin/members/${u2.id}/rebind`, { newInviterRef: String(u1.id), reason: 'x' }],
     ['POST', `/api/admin/members/${u2.id}/unbind`, { reason: 'x' }],
     ['POST', '/api/admin/merchants/unbind-user', { merchantId: '1', reason: 'x' }],
@@ -315,4 +317,105 @@ test('HTTP 权限：子管理员访问 members 与商家解绑一律 403，总�
   });
   assert.strictEqual(unbind.status, 200, JSON.stringify(unbind.data));
   assert.strictEqual(appDb.users.get(String(u2.id)).directUserId, null);
+});
+
+test('批量改绑：整批生效逐人审计；任一不合格整批拒绝不改一半', () => {
+  const db = createStore({});
+  const { root, a, b, buyer, orphan } = seedChain(db);
+  const newBoss = seedUser(db, { nickname: '新上级' });
+
+  const r = adminMembers.adminBulkRebind(db, {
+    userIds: [String(a.id), String(orphan.id)], newInviterRef: String(newBoss.id),
+    reason: '团队整编', operator: 'admin',
+  });
+  assert.strictEqual(r.count, 2);
+  assert.strictEqual(db.users.get(String(a.id)).directUserId, String(newBoss.id));
+  assert.strictEqual(db.users.get(String(orphan.id)).directUserId, String(newBoss.id));
+  const audits = db.auditLogs.items.filter((x) => x.action === 'promotion.admin_bulk_rebind');
+  assert.strictEqual(audits.length, 1);
+  assert.strictEqual(JSON.parse(audits[0].detail).count, 2);
+
+  // 名单里有人已绑此上级 → 整批拒绝，另一人也不动
+  const other = seedUser(db, { nickname: '待改绑者' });
+  assert.throws(() => adminMembers.adminBulkRebind(db, {
+    userIds: [String(other.id), String(a.id)], newInviterRef: String(newBoss.id), reason: 'x', operator: 'admin',
+  }), /已绑定此上级/);
+  assert.strictEqual(db.users.get(String(other.id)).directUserId || null, null);
+
+  // 新上级是名单中某人的下级（buyer 在 b 链下）→ 成环拒绝
+  assert.throws(() => adminMembers.adminBulkRebind(db, {
+    userIds: [String(b.id)], newInviterRef: String(buyer.id), reason: 'x', operator: 'admin',
+  }), /形成环/);
+  // 新上级在名单内 / 无 reason / 空名单
+  assert.throws(() => adminMembers.adminBulkRebind(db, {
+    userIds: [String(root.id)], newInviterRef: String(root.id), reason: 'x', operator: 'admin',
+  }), /不能同时出现在/);
+  assert.throws(() => adminMembers.adminBulkRebind(db, {
+    userIds: [String(other.id)], newInviterRef: String(newBoss.id), reason: ' ', operator: 'admin',
+  }));
+  assert.throws(() => adminMembers.adminBulkRebind(db, {
+    userIds: [], newInviterRef: String(newBoss.id), reason: 'x', operator: 'admin',
+  }), /勾选/);
+});
+
+test('关系树：向下展开、超层截断明示、环节点标记不死循环', () => {
+  const db = createStore({});
+  const { root, a, b, buyer } = seedChain(db);
+  const full = adminMembers.memberTree(db, root.id, { depth: 4 });
+  assert.strictEqual(full.nodeCount, 4);
+  assert.strictEqual(full.truncated, false);
+  assert.strictEqual(full.tree.children[0].id, String(a.id));
+  assert.strictEqual(full.tree.children[0].children[0].children[0].id, String(buyer.id));
+
+  const shallow = adminMembers.memberTree(db, root.id, { depth: 1 });
+  assert.strictEqual(shallow.truncated, true);
+  assert.strictEqual(shallow.tree.children[0].truncatedChildren, 1, 'a 的直推 b 未展开应明示');
+  assert.strictEqual(shallow.tree.children[0].children.length, 0);
+
+  // 存量环：root 的上级被改成 buyer（buyer→b→a→root→buyer）
+  db.users.update(String(root.id), { directUserId: String(buyer.id) });
+  const cyc = adminMembers.memberTree(db, root.id, { depth: 8 });
+  const leaf = cyc.tree.children[0].children[0].children[0].children[0];
+  assert.strictEqual(leaf.id, String(root.id));
+  assert.strictEqual(leaf.cycle, true);
+  assert.throws(() => adminMembers.memberTree(db, 'no-such-user'), /用户不存在/);
+  void b;
+});
+
+test('团队汇总：直推/间推/全部下级人数与直推消费，间推只给人数', () => {
+  const db = createStore({});
+  const { root, a, b, buyer } = seedChain(db);
+  const m = merchant.adminCreateMerchant(db, { name: '汇总测试店', password: 'pass123456', operator: 'test' }).merchant;
+  merchant.bindMerchantUser(db, { merchantId: m.id, userId: a.id, operator: 'test' });
+  db.orders.insert({ userId: String(a.id), name: '米', status: 'done', paidFen: 3000, createdAt: new Date().toISOString() });
+  db.orders.insert({ userId: String(a.id), name: '待付', status: 'pending_pay', paidFen: 9000, createdAt: new Date().toISOString() });
+  db.orders.insert({ userId: String(buyer.id), name: '油', status: 'done', paidFen: 5000, createdAt: new Date().toISOString() });
+
+  const s = promotion.teamSummary(db, root.id);
+  assert.strictEqual(s.directCount, 1);
+  assert.strictEqual(s.indirectCount, 1);
+  assert.strictEqual(s.totalTeam, 3);
+  assert.strictEqual(s.directMerchantCount, 1);
+  assert.strictEqual(s.directOrderCount, 1, '只算直推已付订单');
+  assert.strictEqual(s.directPaidFen, 3000);
+  assert.ok(!('members' in s) && !JSON.stringify(s).includes('阿强'), '汇总不得带间推名单资料');
+  void b;
+});
+
+test('账目待核对：同号历史混合账本在列表/详情不展示余额与流水', () => {
+  const db = createStore({});
+  const u = seedUser(db, { nickname: '同号用户' });
+  db.merchants.insert({ id: String(u.id), name: '同号旧商家', status: 'active', boundUserId: String(u.id) });
+  db.earnings.insert({ id: String(u.id), balanceFen: 12345, frozenFen: 100, debtFen: 0 });
+  db.earningFlows.insert({ userId: String(u.id), fen: 12345, status: 'merchant_settle', ref: 'x', ts: new Date().toISOString() });
+
+  const list = adminMembers.listMembers(db, { keyword: '同号用户' });
+  assert.strictEqual(list.list[0].financialReview, true);
+  assert.strictEqual(list.list[0].balanceFen, null);
+  const detail = adminMembers.memberDetail(db, u.id);
+  assert.strictEqual(detail.commission.financialReview, true);
+  assert.strictEqual(detail.commission.balanceFen, null);
+  assert.deepStrictEqual(detail.commission.recentFlows, []);
+  assert.strictEqual(detail.merchant.earningsAccountId, 'merchant:' + String(u.id));
+  assert.strictEqual(detail.merchant.financialIsolationState, 'review');
 });
